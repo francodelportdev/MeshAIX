@@ -1,49 +1,67 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Canvas, type RootState } from "@react-three/fiber";
+import { BenchmarkScene } from "./benchmark/BenchmarkScene";
+import { LEVELS } from "./benchmark/levels";
+import { runBenchmark, type LevelResult } from "./benchmark/runBenchmark";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+const MAX_PIXEL_RATIO = Number(import.meta.env.VITE_MAX_PIXEL_RATIO ?? Infinity);
+// Window managers may maximize the window, so the canvas size must not depend on it.
+const CANVAS_SIZE = import.meta.env.VITE_FILL_WINDOW ? "h-full w-full" : "h-[800px] w-[1280px]";
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+async function printResult(result: LevelResult): Promise<void> {
+  const report = JSON.stringify(result);
+  if (isTauri()) {
+    await invoke("print_benchmark_result", { report });
+    return;
   }
+  console.info(report);
+}
+
+function App() {
+  const [renderState, setRenderState] = useState<RootState | null>(null);
+  const [level, setLevel] = useState(LEVELS[0]);
+  const [results, setResults] = useState<LevelResult[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!renderState) return;
+    const controller = new AbortController();
+    const showError = (cause: unknown) => {
+      if (!controller.signal.aborted) setError(String(cause));
+    };
+    runBenchmark(renderState, controller.signal, setLevel, (result) => {
+      setResults((previous) => [...previous, result]);
+      printResult(result).catch(showError);
+    }).catch(showError);
+    return () => controller.abort();
+  }, [renderState]);
+
+  const isDone = results.length === LEVELS.length;
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <main className="relative h-screen w-screen overflow-hidden bg-neutral-900">
+      <div className={CANVAS_SIZE}>
+        <Canvas
+          dpr={Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO)}
+          camera={{ fov: 50 }}
+          onCreated={setRenderState}
+        >
+          <BenchmarkScene level={level} />
+        </Canvas>
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+      <section className="absolute left-4 top-4 rounded bg-black/70 p-3 font-mono text-sm text-white">
+        <p>{isDone ? "Done" : `Measuring ${level.triangles.toLocaleString("en")} triangles`}</p>
+        {results.map((result) => (
+          <p key={result.triangles}>
+            {result.triangles.toLocaleString("en")}: {result.averageFps.toFixed(1)} FPS, p95{" "}
+            {result.p95FrameMs.toFixed(1)} ms, slow {result.slowFramePercent.toFixed(1)}%, synced{" "}
+            {result.syncedFrameMs.toFixed(1)} ms
+          </p>
+        ))}
+        {error && <p className="text-red-400">{error}</p>}
+      </section>
     </main>
   );
 }

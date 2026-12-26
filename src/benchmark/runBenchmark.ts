@@ -1,0 +1,106 @@
+import type { RootState } from "@react-three/fiber";
+import { median, summarizeFrames, type FrameStats } from "./frameStats";
+import { LEVELS, type BenchmarkLevel } from "./levels";
+
+const WARMUP_MS = 5_000;
+const MEASURE_MS = 30_000;
+const RUNS_PER_LEVEL = 3;
+const SYNCED_FRAMES = 60;
+
+export interface LevelResult extends FrameStats {
+  triangles: number;
+  renderedTriangles: number;
+  syncedFrameMs: number;
+  fpsPerRun: number[];
+  canvasPixels: string;
+  devicePixelRatio: number;
+  renderer: string;
+  userAgent: string;
+  hiddenDuringTest: boolean;
+}
+
+function recordFrames(durationMs: number, signal: AbortSignal): Promise<number[]> {
+  return new Promise((resolve, reject) => {
+    const timestamps: number[] = [];
+    function onFrame(time: number) {
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      timestamps.push(time);
+      if (time - timestamps[0] >= durationMs) {
+        resolve(timestamps);
+        return;
+      }
+      requestAnimationFrame(onFrame);
+    }
+    requestAnimationFrame(onFrame);
+  });
+}
+
+function measureSyncedFrameMs({ gl, scene, camera }: RootState): number {
+  const context = gl.getContext();
+  const pixel = new Uint8Array(4);
+  const start = performance.now();
+  for (let frame = 0; frame < SYNCED_FRAMES; frame++) {
+    gl.render(scene, camera);
+    // Reading a pixel blocks until the GPU finishes, which vsync-limited FPS cannot show.
+    context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+  }
+  return (performance.now() - start) / SYNCED_FRAMES;
+}
+
+function readRendererName({ gl }: RootState): string {
+  const context = gl.getContext();
+  const info = context.getExtension("WEBGL_debug_renderer_info");
+  return String(context.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER));
+}
+
+async function measureLevel(
+  level: BenchmarkLevel,
+  state: RootState,
+  signal: AbortSignal,
+): Promise<LevelResult> {
+  let hiddenDuringTest = document.hidden;
+  const onVisibilityChange = () => {
+    hiddenDuringTest ||= document.hidden;
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  try {
+    const runs: FrameStats[] = [];
+    for (let run = 0; run < RUNS_PER_LEVEL; run++) {
+      await recordFrames(WARMUP_MS, signal);
+      runs.push(summarizeFrames(await recordFrames(MEASURE_MS, signal)));
+    }
+    const { width, height } = state.gl.domElement;
+    return {
+      triangles: level.triangles,
+      renderedTriangles: state.gl.info.render.triangles,
+      averageFps: median(runs.map((run) => run.averageFps)),
+      p95FrameMs: median(runs.map((run) => run.p95FrameMs)),
+      slowFramePercent: median(runs.map((run) => run.slowFramePercent)),
+      syncedFrameMs: measureSyncedFrameMs(state),
+      fpsPerRun: runs.map((run) => run.averageFps),
+      canvasPixels: `${width}x${height}`,
+      devicePixelRatio: window.devicePixelRatio,
+      renderer: readRendererName(state),
+      userAgent: navigator.userAgent,
+      hiddenDuringTest,
+    };
+  } finally {
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+  }
+}
+
+/** Measures every level in order, reporting each one as it starts and finishes. */
+export async function runBenchmark(
+  state: RootState,
+  signal: AbortSignal,
+  onLevelStart: (level: BenchmarkLevel) => void,
+  onLevelEnd: (result: LevelResult) => void,
+): Promise<void> {
+  for (const level of LEVELS) {
+    onLevelStart(level);
+    onLevelEnd(await measureLevel(level, state, signal));
+  }
+}
