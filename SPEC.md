@@ -267,6 +267,8 @@ Tiempo real significa:
 - Cambios del inspector y texturas: se ven al instante, sin pasar por el agente.
 - Cambios de forma: se ven cada vez que termina un `set_parts`. Pedir al agente que construya por etapas para que el modelo vaya apareciendo.
 
+**Meta de rendimiento:** al menos 50 FPS con 100.000 triángulos a 1280x800.
+
 Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detalle técnico plegado.
 
 ## 9. Texturas y UV
@@ -301,15 +303,17 @@ mi-barco.meshaix/
 
 ## 12. Etapas
 
-Cada etapa va en su rama y termina cuando se cumple su criterio.
+Cada etapa termina cuando se cumple su criterio.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
-Listo cuando: compila y gira con fluidez en Fedora y en Windows. En Linux, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir.
+Listo cuando: compila y gira con fluidez en Fedora y en Windows. En Linux, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
+Estado: Fedora cumple la meta y se sigue con Tauri; falta medir en Windows. Ver `docs/decisions/0001-keep-tauri.md`.
+Temporal: `src/benchmark/` y el canvas de tamaño fijo se usan en la medición final de esta etapa y se quitan al empezar la etapa 1b.
 
 **1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas.
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas.
 
-**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
+**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/` y el canvas de tamaño fijo.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta.
 
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar.
@@ -340,12 +344,12 @@ Estas reglas se copian a `AGENTS.md` en la raíz del repositorio en la etapa 0, 
 
 ### Git
 
-La rama principal es `main`. El agente crea las demás ramas. El dueño del proyecto hace los commits, las subidas, los pull requests y las uniones a `main`.
+La rama principal es `master`. El agente crea las demás ramas. El dueño del proyecto hace los commits, las subidas, los pull requests y las uniones a `master`.
 
 El agente, en cada tarea:
 
-1. Comprueba que no haya cambios sin commit y que la tarea anterior ya esté en `main`. Si no, para y avisa.
-2. Crea la rama desde `main`: `feat/part-selection`, `fix/glb-export`, `docs/providers`.
+1. Comprueba que no haya cambios sin commit y que la tarea anterior ya esté en `master`. Si no, para y avisa.
+2. Crea la rama desde `master`: `feat/part-selection`, `fix/glb-export`, `docs/providers`.
 3. Hace los cambios y corre formato, análisis y pruebas.
 4. Deja los cambios sin commit y para. Entrega: qué cambió, cómo probarlo y un mensaje de commit sugerido, en inglés y con Conventional Commits (`feat: add part selection`).
 5. Espera a que el dueño confirme que ya lo unió antes de empezar la siguiente tarea.
