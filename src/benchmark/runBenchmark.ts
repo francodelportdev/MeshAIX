@@ -24,7 +24,7 @@ function recordFrames(durationMs: number, signal: AbortSignal): Promise<number[]
     const timestamps: number[] = [];
     function onFrame(time: number) {
       if (signal.aborted) {
-        reject(signal.reason);
+        reject(new Error("Benchmark cancelled"));
         return;
       }
       timestamps.push(time);
