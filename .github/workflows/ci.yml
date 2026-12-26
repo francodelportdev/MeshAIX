@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fedora:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    container: fedora:45
+    timeout-minutes: 45
+    steps:
+      # Without git, checkout downloads an archive instead of cloning the repository.
+      - run: dnf install -y curl gcc git librsvg2-devel tar unzip webkit2gtk4.1-devel xz
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/check
+
+  windows:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/check
+
+  macos:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/check
