@@ -1,0 +1,398 @@
+# MeshAIX: especificación v0.1
+
+Mesh (malla 3D) + AI (inteligencia artificial) + X (xtreme). App para crear modelos 3D con agentes.
+
+- Nombre visible: `MeshAIX`.
+- Repositorio, paquetes y servidor MCP: `meshaix`, en minúsculas.
+- Carpeta de proyecto: `.meshaix`.
+- MeshAIX tiene motor de geometría propio. No usa el binario ni el código de Sculta, que solo sirvió de inspiración.
+
+## 1. Objetivo
+
+App de escritorio de código abierto para que alguien que no sabe modelar cree modelos 3D para videojuegos hablando con un agente. Cada usuario conecta el modelo de IA que quiera. Ve el resultado en tiempo real, importa texturas, las nombra en el chat y exporta.
+
+**Prueba de éxito:** el usuario importa `madera.png`, escribe "haceme un barco con esa madera en el casco y una campana dorada", lo ve aparecer, toca la campana, pide "más grande" y exporta un `.glb` que abre con su textura en Godot.
+
+## 2. Alcance
+
+| Entra en v0.1 | Queda para después |
+|---|---|
+| Chat con cualquier modelo: API compatible con OpenAI, API de Anthropic, modelos locales o Claude Code | Varios agentes trabajando a la vez |
+| Visor 3D y selección de piezas | Escultura manual con pincel |
+| Inspector de piezas, materiales y texturas | Pintar texturas, editor de UV |
+| Importar PNG, JPG, WebP, GLB, OBJ, STL | Importar FBX y .blend |
+| Exportar GLB, OBJ, STL | FBX, USDZ, STEP |
+| Deshacer y rehacer | Personajes, esqueleto y animación |
+| Linux, Windows y macOS | Conexión con Blender y otros programas |
+
+## 3. Tecnología
+
+- Escritorio: Tauri 2 (Rust).
+- Interfaz: React, TypeScript, Tailwind.
+- Visor: Three.js con React Three Fiber.
+- Motor de geometría: propio, en Rust, dentro de la app (sección 6). Para unir y cortar sólidos usa la librería Manifold (Apache-2.0).
+- Agente: capa de proveedores intercambiables (sección 7). Ningún modelo es obligatorio.
+- Licencia: GPL-3.0-or-later por defecto. Sin Sculta ya no es obligatoria; el dueño la confirma antes de publicar. Incluir los avisos de las librerías usadas.
+
+## 4. Arquitectura
+
+```
+Usuario -> Chat -> Proveedor (API, local o Claude Code)
+                        |
+                        v
+              Herramientas de la app -> Motor propio (Rust)
+                        |                          |
+               Estado del proyecto        Geometría binaria
+                        |                          |
+                        +------------+-------------+
+                                     v
+                            Visor 3D + Inspector
+```
+
+**Regla central:** la app es dueña del estado. El agente nunca edita archivos del proyecto; solo llama a las herramientas de la app. Los cambios manuales del inspector y los del agente pasan por los mismos comandos, y por eso comparten el historial de deshacer.
+
+La geometría y las texturas van separadas:
+
+- El motor genera la forma de cada pieza a partir de su receta (sección 6).
+- La app aplica las texturas encima y arma el archivo final.
+
+Así se puede cambiar una textura sin regenerar el modelo, y regenerar el modelo sin perder las texturas.
+
+## 5. IDs únicos
+
+Cada textura, malla importada y pieza tiene:
+
+- `id`: interno y permanente, por ejemplo `tex_01JG7K3M`. No cambia nunca.
+- `alias`: legible, único y editable, por ejemplo `@madera-vieja`. Sale del nombre del archivo.
+- `tags`: palabras para encontrarlo, por ejemplo `madera, tabla, marrón`.
+
+El usuario ve y escribe el alias. El proyecto y el agente guardan el `id`. Renombrar un alias no rompe nada.
+
+### Detección mientras se escribe
+
+1. **Con `@`:** abre una lista con miniaturas. Al elegir, inserta una referencia exacta.
+2. **Sin `@`:** la app compara el texto con alias y tags (sin distinguir mayúsculas ni tildes, tolerando errores leves). Si coincide, muestra una sugerencia con miniatura.
+3. **"Esta pieza" o "esto":** se refiere a la pieza seleccionada en el visor.
+
+Reglas:
+
+- La detección corre localmente, sin llamar al agente. Esperar 150 ms después de la última tecla.
+- Una sugerencia no se aplica sola: el usuario la acepta con Tab o un toque.
+- Si hay dos candidatos parecidos, mostrar los dos. No adivinar.
+- Si el usuario envía sin aceptar, el agente recibe el texto original y la lista de recursos, y decide o pregunta.
+
+Mensaje que recibe el agente:
+
+```json
+{
+  "text": "Poné @madera-vieja en el casco",
+  "references": [
+    { "token": "@madera-vieja", "type": "texture", "id": "tex_01JG7K3M" }
+  ],
+  "selected_part_id": "part_01JG7M9Q"
+}
+```
+
+## 6. Herramientas de la app
+
+Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling) para las APIs y como servidor MCP para Claude Code u otros agentes con MCP.
+
+| Herramienta | Entrada | Qué hace |
+|---|---|---|
+| `get_scene` | ninguna | Devuelve piezas con su receta, materiales y selección |
+| `list_assets` | `query?`, `type?` | Busca texturas y mallas |
+| `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas. Devuelve el `part_id` y el alias de cada una |
+| `delete_part` | `part_id` | Borra una pieza |
+| `assign_texture` | `part_id`, `texture_id`, `channel`, `scale?`, `rotation?` | Aplica una textura |
+| `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
+| `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala |
+| `render_preview` | `view?` | Devuelve una imagen para que el agente revise su trabajo. Solo si el modelo acepta imágenes |
+
+- `channel`: `base_color`, `normal`, `roughness`, `metallic`.
+- Todo ID inexistente devuelve un error claro; nunca se ignora.
+- `set_parts` aplica todo o nada. Si falla, el modelo anterior sigue visible y el agente recibe el error para corregirlo. Máximo 3 intentos por pedido.
+
+### Motor de geometría
+
+Crate de Rust `meshaix-geometry`, sin dependencias de Tauri ni de la interfaz, para poder probarlo solo.
+
+**Receta:** cada pieza se describe con JSON, no con un lenguaje nuevo. Así lo entiende cualquier modelo y se valida con un esquema antes de ejecutar.
+
+```json
+{
+  "alias": "chest-body",
+  "shape": {
+    "op": "subtract",
+    "from": { "op": "box", "size": [0.8, 0.5, 0.4] },
+    "tools": [
+      { "op": "box", "size": [0.7, 0.4, 0.4], "position": [0, 0, 0.1] }
+    ]
+  }
+}
+```
+
+Operaciones de v0.1:
+
+| Grupo | Operaciones |
+|---|---|
+| Formas básicas | `box`, `sphere`, `cylinder`, `cone`, `torus` |
+| Desde un perfil 2D | `extrude`, `revolve` |
+| Combinar | `union`, `subtract`, `intersect` |
+| Repetir | `mirror`, `linear_array`, `radial_array` |
+| Cualquier forma | `position`, `rotation`, `scale` |
+
+Bordes redondeados, curvas y suavizado quedan para después.
+
+**Geometría binaria:** el motor entrega al visor los datos en binario (posiciones, normales, UV e índices), no en JSON. Usar la respuesta binaria de Tauri y cargarla directo en `BufferGeometry`.
+
+```
+header:    magic "MAIX", format version, vertex count, index count
+positions: f32 x 3 per vertex
+normals:   f32 x 3 per vertex
+uvs:       f32 x 2 per vertex
+indices:   u32
+```
+
+- Little-endian y bloques alineados a 4 bytes.
+- Una pieza por mensaje: cambiar la tapa no reenvía todo el cofre.
+- Es un formato interno, para el visor y la caché. Para compartir se exporta GLB.
+
+**Convenciones**
+
+- `rotation`: `[x, y, z]` en grados, equivalente a `THREE.Euler` con orden `XYZ`. Las pruebas comparan el resultado de Rust con el de Three.js.
+- Orden de aplicación: escala, rotación, posición.
+- `box`, `sphere`, `cylinder`, `cone` y `torus`: centro de su caja envolvente en el origen. El eje de `cylinder`, `cone` y `torus` es Z.
+- `extrude`: perfil en el plano XY, tal como se escribe; la altura va sobre Z, centrada en `z = 0`.
+- `revolve`: perfil en el plano XZ con `x >= 0`, girado alrededor de Z.
+- El visor convierte de Z hacia arriba a Y hacia arriba en un único nodo raíz.
+
+**Reglas del motor**
+
+- Unidades en metros y eje Z hacia arriba. Convertir a Y hacia arriba al exportar GLB.
+- La misma receta da siempre el mismo resultado.
+- Manifold queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
+- Rechazar medidas nulas, negativas o no numéricas con un mensaje que el agente pueda corregir.
+- Límite de triángulos y de tiempo por pieza, para que una receta mala no cuelgue la app.
+- No copiar código de Sculta.
+
+### Piezas
+
+- El `part_id` lo crea la app y no cambia al modificar la receta.
+- Todo campo `part_id` acepta el ID o el alias. La app lo resuelve y guarda siempre el ID.
+- El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID.
+- En `set_parts`, si la referencia existe se reemplaza la receta; si no existe, se crea la pieza con ese alias.
+- Las acciones se ejecutan en orden, así que una acción puede usar el alias de una pieza creada antes en la misma lista. Esto permite crear y pintar en un solo mensaje en modo básico.
+- Al borrar una pieza, su textura sigue en la biblioteca.
+- Las transformaciones manuales se guardan aparte de la receta y no se pierden al regenerar.
+
+### Deshacer y cancelar
+
+- Un pedido al agente es un solo paso de deshacer, sin importar cuántas herramientas use.
+- Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo.
+- Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
+- Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
+- Mientras el agente trabaja, el visor se puede mover pero el inspector queda en solo lectura, para no mezclar cambios.
+- Un pedido que no cambió nada no agrega un paso.
+
+## 7. Proveedores de IA
+
+| Adaptador | Qué cubre | Quién maneja el ciclo del agente |
+|---|---|---|
+| `openai_compatible` | DeepSeek, OpenAI, OpenRouter, Ollama, LM Studio, llama.cpp y cualquier servidor con ese formato | La app |
+| `anthropic` | API de Claude | La app |
+| `claude_code` | Claude Code instalado por el usuario | Claude Code, por MCP |
+
+Orden: primero `openai_compatible`, porque con un solo adaptador cubre la mayoría.
+
+### Configuración
+
+El usuario completa nombre, URL base, API key (opcional en modelos locales) y modelo. Incluir plantillas con la URL ya cargada y un campo libre para cualquier otra.
+
+El botón **Probar conexión** verifica, en este orden:
+
+1. Que el servidor responde y la clave es válida.
+2. Que el modelo sabe usar herramientas, con una llamada de prueba.
+3. Si acepta imágenes.
+
+Resultado en lenguaje simple: "Funciona completo", "Funciona en modo básico" o "No funciona", con el motivo.
+
+### Ciclo del agente para APIs
+
+1. Enviar instrucciones, estado resumido de la escena, mensaje y herramientas.
+2. Si el modelo pide una herramienta, validar los argumentos, ejecutarla y devolver el resultado.
+3. Repetir hasta que responda sin pedir herramientas. Máximo 20 pasos por pedido, configurable.
+
+### Modo básico
+
+Para modelos que solo chatean, sin herramientas: el modelo responde con un bloque JSON que contiene una lista de acciones con los mismos nombres y campos de la sección 6. La app lo valida y lo ejecuta. Si es inválido, le devuelve el error y reintenta hasta 3 veces.
+
+### Reglas
+
+- Guardar las API keys en el llavero del sistema operativo. Nunca en `project.json`, en registros ni en el repositorio.
+- Las llamadas salen desde Rust, no desde la interfaz.
+- Avisar qué se envía al proveedor: mensajes, recetas, nombres de piezas y de texturas, y las vistas previas si el modelo acepta imágenes.
+- Mostrar los tokens usados cuando el proveedor los informe.
+- Incluir en las instrucciones una guía corta de las operaciones del motor, con dos o tres ejemplos completos.
+- Cambiar de proveedor no cambia el proyecto.
+
+### Claude Code (opcional)
+
+```bash
+claude -p "<mensaje>" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --mcp-config <config-de-la-app.json> \
+  --allowedTools "mcp__meshaix__*" \
+  --permission-mode dontAsk \
+  --append-system-prompt-file <instrucciones.md> \
+  --resume <session_id>
+```
+
+- Omitir `--resume` en el primer mensaje; guardar el `session_id` que devuelve.
+- Pasar los argumentos como lista, nunca armando un texto para la shell.
+- Ejecutar en una carpeta vacía de la app, no en la carpeta del usuario.
+- `--bare` no usa el login de suscripción: necesita API key. La documentación dice que será el modo por defecto de `-p`, así que probarlo con cada versión.
+- Si Claude Code no está instalado o no tiene sesión, mostrar una pantalla que explique cómo resolverlo.
+- Mostrar botón de cancelar, con el comportamiento definido en la sección 6.
+- Antes de publicar este adaptador, revisar los términos vigentes de Anthropic para apps de terceros.
+
+## 8. Interfaz
+
+- **Izquierda:** biblioteca de texturas y mallas, con miniatura y alias. Arrastrar y soltar para importar.
+- **Centro:** visor. Orbitar, acercar, tocar una pieza para seleccionarla, arrastrar una textura sobre una pieza.
+- **Derecha:** inspector de la pieza (alias, posición, rotación, escala, color, metal, rugosidad, texturas, repetición).
+- **Abajo:** chat, con el progreso en palabras simples ("Armando el casco").
+
+Tiempo real significa:
+
+- Cambios del inspector y texturas: se ven al instante, sin pasar por el agente.
+- Cambios de forma: se ven cada vez que termina un `set_parts`. Pedir al agente que construya por etapas para que el modelo vaya apareciendo.
+
+Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detalle técnico plegado.
+
+## 9. Texturas y UV
+
+El motor genera las UV junto con la forma. En v0.1:
+
+- Por defecto, usa UV por proyección de caja. Sirve para madera, piedra, metal y otros patrones repetidos.
+- Si la malla importada ya trae UV, se respetan.
+- Dibujos que deben caer en un lugar exacto (una cara, un logo) quedan fuera de v0.1.
+
+## 10. Importar y exportar
+
+- Las mallas importadas se pueden mover, escalar y texturizar. **No** se puede cambiar su forma con el agente en v0.1.
+- Preguntar la escala cuando el formato no trae unidades (STL, OBJ).
+- **GLB:** recomendado para juegos. Texturas incluidas, metros, eje Y hacia arriba.
+- **OBJ:** con `.mtl` y carpeta de texturas. Puede perder propiedades del material.
+- **STL:** solo forma. Avisar que no lleva texturas ni color.
+- Validar archivos al importar: tipo real, tamaño máximo configurable, y sin acceso a rutas fuera del archivo elegido.
+
+## 11. Formato del proyecto
+
+```
+mi-barco.meshaix/
+  project.json        # version, parts, materials, assignments, transforms
+  model.json          # part recipes
+  assets/textures/
+  assets/meshes/
+  cache/              # generated binary geometry, safe to delete
+```
+
+`project.json` lleva un número de versión desde el primer día. Guardado automático y escritura atómica (archivo temporal y después renombrar).
+
+## 12. Etapas
+
+Cada etapa va en su rama y termina cuando se cumple su criterio.
+
+**0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
+Listo cuando: compila y gira con fluidez en Fedora y en Windows. En Linux, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir.
+
+**1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas.
+Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas.
+
+**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
+Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta.
+
+**2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar.
+Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
+
+**2b. Más proveedores.** Modo básico, adaptadores `anthropic` y `claude_code`, servidor MCP.
+Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyecto.
+
+**3. Texturas e IDs.** Importar, alias, `@`, sugerencias, proyección UV.
+Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar el alias no rompe la asignación.
+
+**4. Importar y exportar.** Mallas importadas y los tres formatos.
+Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
+
+**5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
+Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.
+
+## 13. Reglas para el código
+
+Estas reglas se copian a `AGENTS.md` en la raíz del repositorio en la etapa 0, para que las lea cualquier agente. `CLAUDE.md` solo remite a ese archivo.
+
+### Trabajo por partes
+
+- Una etapa a la vez, dividida en tareas chicas. Una rama y un pull request por tarea.
+- Cada tarea deja la app funcionando y con las pruebas en verde.
+- No sumar funciones, dependencias ni abstracciones que la tarea actual no necesite.
+- Al cerrar una etapa, parar, resumir lo hecho y esperar confirmación para la siguiente.
+
+### Git
+
+La rama principal es `main`. El agente crea las demás ramas. El dueño del proyecto hace los commits, las subidas, los pull requests y las uniones a `main`.
+
+El agente, en cada tarea:
+
+1. Comprueba que no haya cambios sin commit y que la tarea anterior ya esté en `main`. Si no, para y avisa.
+2. Crea la rama desde `main`: `feat/part-selection`, `fix/glb-export`, `docs/providers`.
+3. Hace los cambios y corre formato, análisis y pruebas.
+4. Deja los cambios sin commit y para. Entrega: qué cambió, cómo probarlo y un mensaje de commit sugerido, en inglés y con Conventional Commits (`feat: add part selection`).
+5. Espera a que el dueño confirme que ya lo unió antes de empezar la siguiente tarea.
+
+El agente nunca ejecuta `git commit`, `git push`, `git merge`, `git rebase`, `git reset --hard` ni `gh pr`. Tampoco descarta cambios que no hizo.
+
+Si una tarea conviene separarla en varios commits, indica qué archivos van en cada uno. Mantener `.gitignore` al día y avisar si aparece una clave, un `.env` o un archivo personal entre los cambios.
+
+### Código
+
+- Todo en inglés: nombres, comentarios, commits y documentación técnica.
+- Cada función hace una sola cosa y su nombre lo dice. Si hace falta un comentario para explicar qué hace, primero mejorar el nombre o dividirla.
+- Preferir retornos tempranos a condiciones anidadas.
+- Tipos explícitos en los límites entre módulos. Sin `any` en TypeScript ni `unwrap()` de Rust fuera de las pruebas.
+- Los errores se manejan o se devuelven con contexto; nunca se silencian.
+- Sin código muerto, código comentado ni `TODO` sin un issue asociado.
+- Formato y análisis automáticos en CI: Prettier, ESLint, `rustfmt` y Clippy.
+
+### Comentarios
+
+- En inglés, de una sola línea y solo cuando el motivo no se ve en el código.
+- Explican por qué, no qué.
+- Sin encabezados decorativos, separadores ni comentarios que repitan el código.
+
+```ts
+// Bad: loop through the parts and check if each one has a texture
+// Good: STL has no units, so ask the user for the scale
+```
+
+### Documentación
+
+La explicación larga va en archivos, no en comentarios:
+
+- `README.md`: qué es, captura, instalación y primer modelo. En inglés, con versión en español.
+- `docs/architecture.md`: módulos, flujo de datos y dónde va cada cosa.
+- `docs/providers.md`: cómo conectar un modelo y cómo agregar un adaptador.
+- `docs/decisions/`: una nota breve por decisión importante, con el motivo y lo descartado.
+- `CONTRIBUTING.md`: cómo compilar, probar y enviar cambios.
+- API pública de cada módulo: una línea de documentación por función exportada.
+
+La documentación se actualiza en el mismo pull request que cambia el comportamiento.
+
+### Pruebas y verificación
+
+- Pruebas automáticas para: ciclo del agente con un proveedor simulado, operaciones del motor, formato binario, detección de referencias, deshacer, guardar y abrir, exportar GLB.
+- Verificar las opciones de Claude Code y la API de Manifold contra la versión instalada, y la de cada API contra su documentación. No de memoria.
+
+## 14. Primer mensaje para el agente que programe la app
+
+> Leé SPEC.md completo. Creá AGENTS.md con las reglas de la sección 13 y seguilas siempre. Vos solo creás las ramas; los commits, las subidas y los merges los hago yo. Implementá solo la etapa 0. Antes de escribir código, dividila en tareas chicas y decime qué versiones vas a usar y qué riesgos ves. Al terminar cada tarea, pará y pasame el mensaje de commit sugerido. Al terminar la etapa, mostrame cómo comprobar el criterio "Listo cuando" y esperá mi confirmación para seguir con la etapa 1.
