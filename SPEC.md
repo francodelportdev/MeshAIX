@@ -303,7 +303,7 @@ mi-barco.meshaix/
 
 ## 12. Etapas
 
-Cada etapa va en su rama y termina cuando se cumple su criterio.
+Cada etapa termina cuando se cumple su criterio.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Fedora y en Windows. En Linux, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
