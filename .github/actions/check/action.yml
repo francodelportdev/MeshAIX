@@ -16,7 +16,7 @@ runs:
         components: clippy, rustfmt
     - uses: Swatinem/rust-cache@v2
       with:
-        workspaces: src-tauri
+        workspaces: .
     - run: bun install --frozen-lockfile
       shell: bash
     - run: bun run format:check
@@ -25,14 +25,11 @@ runs:
       shell: bash
     - run: bun run test
       shell: bash
-    - run: cargo fmt --check
+    - run: cargo fmt --all --check
       shell: bash
-      working-directory: src-tauri
     - run: bun run tauri build --debug --no-bundle
       shell: bash
-    - run: cargo clippy --all-targets -- -D warnings
+    - run: cargo clippy --workspace --all-targets -- -D warnings
       shell: bash
-      working-directory: src-tauri
-    - run: cargo test
+    - run: cargo test --workspace
       shell: bash
-      working-directory: src-tauri
