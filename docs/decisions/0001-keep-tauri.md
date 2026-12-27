@@ -49,4 +49,4 @@ Conditions: Fedora 45, GNOME on Wayland, Intel HD Graphics 520, Mesa 26.2.8, Web
 
 ## Temporary code
 
-`src/benchmark/` and the fixed-size canvas in `src/App.tsx` exist only for these measurements. They will be used for the final stage 0 measurement and removed when stage 1b starts, along with the `print_benchmark_result` command and the `VITE_FILL_WINDOW` and `VITE_MAX_PIXEL_RATIO` build options.
+`src/benchmark/` and the fixed-size canvas in `src/benchmark/Benchmark.tsx` exist only for these measurements. They will be used for the final stage 0 measurement and removed when stage 1b starts, along with the `print_benchmark_result` command and the `VITE_FILL_WINDOW` and `VITE_MAX_PIXEL_RATIO` build options.
