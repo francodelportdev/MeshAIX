@@ -324,13 +324,13 @@ Cada etapa termina cuando se cumple su criterio. Un control aparece recién en l
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
-Estado: la primera medición en Fedora cumple la meta y se sigue con Tauri; falta la medición final en Linux. Windows se mide en la etapa 5. Ver `docs/decisions/0001-keep-tauri.md`.
-Temporal: `src/benchmark/` y el canvas de tamaño fijo se usan en la medición final de esta etapa y se quitan al empezar la etapa 1b.
+Estado: criterios cumplidos en Linux y se sigue con Tauri. Windows se mide en la etapa 5. Ver `docs/stage-0-results.md` y `docs/decisions/0001-keep-tauri.md`.
+Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo se usaron en las mediciones de esta etapa y se quitan al empezar la etapa 1b.
 
-**1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas.
+**1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas. Normales suaves en superficies curvas, conservando filosos los bordes de los cortes.
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas.
 
-**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/` y el canvas de tamaño fijo.
+**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
 Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar y ayuda).
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta.
 
@@ -350,7 +350,7 @@ Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar e
 Del diseño: pestaña Mallas, importar mallas con el mismo botón y Exportar, con el aviso de piezas ocultas.
 Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
 
-**5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
+**5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia. Completar `THIRD_PARTY_NOTICES.md` con las librerías de toda la app.
 Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros. Revisar esa versión antes de publicar, porque el soporte estándar de la 22.04 termina en 2027.
 Windows: antes de publicar ahí, medir y cumplir la meta de rendimiento de la sección 8. La prueba se recupera del historial de Git.
 Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.
