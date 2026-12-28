@@ -25,6 +25,10 @@ The agent never runs `git commit`, `git push`, `git merge`, `git rebase`, `git r
 
 If a task is better split into several commits, say which files go in each one. Keep `.gitignore` up to date and warn if a key, a `.env` or a personal file shows up among the changes.
 
+## Interface
+
+Every interface task follows [docs/design/README.md](docs/design/README.md) and its reference images. If it disagrees with `SPEC.md`, stop and ask the owner. Do not show controls that do nothing yet: add each one in its stage.
+
 ## Code
 
 - Everything in English: names, comments, commits and technical documentation.

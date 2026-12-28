@@ -257,10 +257,20 @@ claude -p "<mensaje>" \
 
 ## 8. Interfaz
 
+El aspecto y el comportamiento en pantalla están en [`docs/design/README.md`](docs/design/README.md). Toda tarea de interfaz sigue ese documento. Si contradice esta especificación, parar y preguntar.
+
 - **Izquierda:** biblioteca de texturas y mallas, con miniatura y alias. Arrastrar y soltar para importar.
 - **Centro:** visor. Orbitar, acercar, tocar una pieza para seleccionarla, arrastrar una textura sobre una pieza.
 - **Derecha:** inspector de la pieza (alias, posición, rotación, escala, color, metal, rugosidad, texturas, repetición).
 - **Abajo:** chat, con el progreso en palabras simples ("Armando el casco").
+
+Además:
+
+- **Temas:** claro y oscuro. La primera vez usa el del sistema; después recuerda el que elija el usuario.
+- **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica.
+- **Eliminar pieza:** sin pedir confirmación, porque se puede deshacer.
+- **Acabados rápidos:** mate, satinado, pulido y metal. Cada uno fija los valores de metal y rugosidad.
+- **Ayuda del inspector:** un botón `?` muestra una explicación corta de cada sección abierta y recuerda la elección.
 
 Tiempo real significa:
 
@@ -303,7 +313,7 @@ mi-barco.meshaix/
 
 ## 12. Etapas
 
-Cada etapa termina cuando se cumple su criterio.
+Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
@@ -314,18 +324,23 @@ Temporal: `src/benchmark/` y el canvas de tamaño fijo se usan en la medición f
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas.
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/` y el canvas de tamaño fijo.
+Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar y ayuda).
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta.
 
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar.
+Del diseño: chat, botón Cancelar y ventana para conectar el modelo.
 Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
 
 **2b. Más proveedores.** Modo básico, adaptadores `anthropic` y `claude_code`, servidor MCP.
+Del diseño: opciones de API de Claude y Claude Code en la ventana de conexión.
 Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyecto.
 
 **3. Texturas e IDs.** Importar, alias, `@`, sugerencias, proyección UV.
+Del diseño: biblioteca de texturas, controles de textura, texturas avanzadas, `@` y sugerencias.
 Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar el alias no rompe la asignación.
 
 **4. Importar y exportar.** Mallas importadas y los tres formatos.
+Del diseño: Importar y Exportar.
 Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
 
 **5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
