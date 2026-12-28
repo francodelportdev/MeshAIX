@@ -3,11 +3,17 @@
 mod boolean;
 mod maix;
 mod mesh;
+mod recipe;
 mod shading;
+mod shape;
 mod solid;
+mod transform;
 
 pub use boolean::{BooleanBackend, BooleanError, ManifoldBackend};
 pub use maix::{DecodeError, EncodeError, decode_maix, encode_maix};
 pub use mesh::{Mesh, Vertex};
+pub use recipe::{RecipeError, parse_shape};
 pub use shading::flat_shaded_mesh;
+pub use shape::{Geometry, Shape, build_solid};
 pub use solid::{Solid, cuboid};
+pub use transform::Transform;

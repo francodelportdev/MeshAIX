@@ -2,21 +2,23 @@ mod benchmark;
 
 use std::error::Error;
 
-use meshaix_geometry::{BooleanBackend, ManifoldBackend, cuboid, encode_maix, flat_shaded_mesh};
+use meshaix_geometry::{build_solid, encode_maix, flat_shaded_mesh, parse_shape};
+use tauri::async_runtime::spawn_blocking;
 use tauri::ipc::Response;
 
-fn build_cut_cube() -> Result<Vec<u8>, Box<dyn Error>> {
-    let cube = cuboid([1.0; 3]);
-    let hole = cuboid([0.5, 0.5, 2.0]);
-    let solid = ManifoldBackend.subtract(&cube, &hole)?;
+fn build_shape_mesh(recipe: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let solid = build_solid(&parse_shape(recipe)?);
     Ok(encode_maix(&flat_shaded_mesh(&solid))?)
 }
 
 #[tauri::command]
-fn cut_cube_mesh() -> Result<Response, String> {
-    build_cut_cube()
-        .map(Response::new)
-        .map_err(|error| error.to_string())
+async fn shape_mesh(recipe: String) -> Result<Response, String> {
+    // The engine may take seconds, so it must not run on the thread that draws the window.
+    let bytes =
+        spawn_blocking(move || build_shape_mesh(&recipe).map_err(|error| error.to_string()))
+            .await
+            .map_err(|error| error.to_string())??;
+    Ok(Response::new(bytes))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -26,7 +28,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             benchmark::print_benchmark_result,
             benchmark::benchmark_mesh,
-            cut_cube_mesh
+            shape_mesh
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
