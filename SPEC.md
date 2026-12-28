@@ -23,7 +23,7 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 | Importar PNG, JPG, WebP, GLB, OBJ, STL | Importar FBX y .blend |
 | Exportar GLB, OBJ, STL | FBX, USDZ, STEP |
 | Deshacer y rehacer | Personajes, esqueleto y animación |
-| Linux, Windows y macOS | Conexión con Blender y otros programas |
+| Linux (plataforma principal), Windows y macOS | Conexión con Blender y otros programas |
 
 ## 3. Tecnología
 
@@ -306,8 +306,8 @@ mi-barco.meshaix/
 Cada etapa termina cuando se cumple su criterio.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
-Listo cuando: compila y gira con fluidez en Fedora y en Windows. En Linux, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
-Estado: Fedora cumple la meta y se sigue con Tauri; falta medir en Windows. Ver `docs/decisions/0001-keep-tauri.md`.
+Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
+Estado: la primera medición en Fedora cumple la meta y se sigue con Tauri; falta la medición final en Linux. Windows se mide en la etapa 5. Ver `docs/decisions/0001-keep-tauri.md`.
 Temporal: `src/benchmark/` y el canvas de tamaño fijo se usan en la medición final de esta etapa y se quitan al empezar la etapa 1b.
 
 **1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas.
@@ -329,6 +329,8 @@ Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar e
 Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
 
 **5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
+Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros. Revisar esa versión antes de publicar, porque el soporte estándar de la 22.04 termina en 2027.
+Windows: antes de publicar ahí, medir y cumplir la meta de rendimiento de la sección 8. La prueba se recupera del historial de Git.
 Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.
 
 ## 13. Reglas para el código
