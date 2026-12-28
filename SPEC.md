@@ -18,8 +18,8 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 | Entra en v0.1 | Queda para después |
 |---|---|
 | Chat con cualquier modelo: API compatible con OpenAI, API de Anthropic, modelos locales o Claude Code | Varios agentes trabajando a la vez |
-| Visor 3D y selección de piezas | Escultura manual con pincel |
-| Inspector de piezas, materiales y texturas | Pintar texturas, editor de UV |
+| Visor 3D con sombras y reflejos, y selección de piezas | Escultura manual con pincel |
+| Inspector de piezas, materiales y texturas, con una docena de texturas incluidas | Pintar texturas, editor de UV |
 | Importar PNG, JPG, WebP, GLB, OBJ, STL | Importar FBX y .blend |
 | Exportar GLB, OBJ, STL | FBX, USDZ, STEP |
 | Deshacer y rehacer | Personajes, esqueleto y animación |
@@ -64,6 +64,7 @@ Cada textura, malla importada y pieza tiene:
 
 - `id`: interno y permanente, por ejemplo `tex_01JG7K3M`. No cambia nunca.
 - `alias`: legible y único, por ejemplo `@madera-vieja`. En texturas y mallas sale del nombre del archivo y se puede editar. En piezas se genera a partir del nombre (sección 6).
+- Una textura agrupa sus mapas (color, relieve, rugosidad y metal) bajo un solo `id` y alias.
 - `tags`: palabras para encontrarlo, por ejemplo `madera, tabla, marrón`.
 
 El usuario ve y escribe el alias. El proyecto y el agente guardan el `id`. Renombrar un alias no rompe nada.
@@ -101,12 +102,12 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 |---|---|---|
 | `get_scene` | ninguna | Devuelve piezas con su nombre, alias, receta y materiales, cuáles están ocultas y la selección |
 | `list_assets` | `query?`, `type?` | Busca texturas y mallas |
-| `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas. Devuelve el `part_id` y el alias de cada una |
+| `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas. Devuelve medidas, límites y avisos |
 | `delete_part` | `part_id` | Borra una pieza |
-| `assign_texture` | `part_id`, `texture_id`, `channel`, `scale?`, `rotation?` | Aplica una textura |
+| `assign_texture` | `part_id`, `texture_id`, `channel?`, `repeat?`, `rotation?` | Aplica una textura con todos sus mapas. Con `channel`, solo ese. `repeat` va de 0,25 a 12; 1 es el tamaño real |
 | `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
 | `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje |
-| `render_preview` | `view?` | Devuelve una imagen para que el agente revise su trabajo. Solo si el modelo acepta imágenes |
+| `render_preview` | `view?` | Devuelve una imagen con 4 vistas: frente, derecha, atrás e izquierda, con la cámara un poco elevada. Con `view`, solo esa. Solo si el modelo acepta imágenes |
 
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
@@ -136,12 +137,36 @@ Operaciones de v0.1:
 | Grupo | Operaciones |
 |---|---|
 | Formas básicas | `box`, `sphere`, `cylinder`, `cone`, `torus` |
-| Desde un perfil 2D | `extrude`, `revolve` |
+| Desde un perfil 2D | `extrude`, `revolve`, `loft`, `sweep` |
 | Combinar | `union`, `subtract`, `intersect` |
 | Repetir | `mirror`, `linear_array`, `radial_array` |
 | Cualquier forma | `position`, `rotation`, `scale` |
 
-Bordes redondeados, curvas y suavizado quedan para después.
+`edge_radius`, `loft` y `sweep` llegan en la etapa 1c:
+
+```json
+{ "op": "box", "size": [0.8, 0.5, 0.4], "edge_radius": 0.02 }
+{ "op": "cylinder", "radius": 0.3, "height": 0.8, "edge_radius": 0.02 }
+{
+  "op": "loft",
+  "sections": [
+    { "z": 0, "profile": [[-0.2, -0.1], [0.2, -0.1], [0.2, 0.1], [-0.2, 0.1]] },
+    { "z": 0.3, "profile": [[-0.3, -0.2], [0.3, -0.2], [0.3, 0.2], [-0.3, 0.2]] }
+  ]
+}
+{
+  "op": "sweep",
+  "profile": { "circle": 0.01 },
+  "path": [[-0.1, 0, 0], [0, 0, 0.08], [0.1, 0, 0]],
+  "smooth": true
+}
+```
+
+- `edge_radius`: redondea todos los bordes. Es opcional; sin él quedan filosos. En `box`, como máximo la mitad del lado menor. En `cylinder`, como máximo el radio o la mitad de la altura, lo que sea menor.
+- `loft`: une dos o más secciones, con `z` creciente. Todas tienen la misma cantidad de puntos, en el mismo orden, o todas son círculos. Los extremos quedan cerrados.
+- `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
+- `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, o `{ "circle": radio }`.
+- Si una forma se cruza a sí misma, por ejemplo en una curva muy cerrada, se rechaza con un error.
 
 **Geometría binaria:** el motor entrega al visor los datos en binario (posiciones, normales, UV e índices), no en JSON. Usar la respuesta binaria de Tauri y cargarla directo en `BufferGeometry`.
 
@@ -164,6 +189,8 @@ indices:   u32
 - `box`, `sphere`, `cylinder`, `cone` y `torus`: centro de su caja envolvente en el origen. El eje de `cylinder`, `cone` y `torus` es Z.
 - `extrude`: perfil en el plano XY, tal como se escribe; la altura va sobre Z, centrada en `z = 0`.
 - `revolve`: perfil en el plano XZ con `x >= 0`, girado alrededor de Z.
+- `loft` y `sweep`: quedan en las coordenadas escritas, sin centrar.
+- El frente de un modelo mira hacia `-Y`. Al exportar queda en `+Z`, el frente de glTF.
 - El visor convierte de Z hacia arriba a Y hacia arriba en un único nodo raíz.
 
 **Reglas del motor**
@@ -181,8 +208,8 @@ indices:   u32
 - Todo campo `part_id` acepta el ID o el alias. La app lo resuelve y guarda siempre el ID.
 - Cada pieza tiene un nombre visible ("Casco"), que es el único campo que edita el usuario. La app genera el alias a partir de él, en minúsculas, sin tildes y con guiones: `casco`. Si el usuario elige un nombre cuyo alias ya existe, la app agrega un número: `casco-2`.
 - Al cambiar el nombre cambia el alias. El `part_id` no cambia nunca.
-- El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID.
-- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea.
+- El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID, ni ser `ground`, que es el piso.
+- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea. Al crear, `shape` es obligatorio. Al modificar puede ir `shape`, `place` o los dos; lo que no se envía queda como estaba.
 - Si ya existe una pieza con el alias de un `name`, o dos piezas nuevas de la misma lista generan el mismo, `set_parts` devuelve un error y no aplica nada. El error dice qué alias está ocupado, el `part_id` de la pieza que lo usa (si ya existe) y cómo seguir: usar `part_id` para modificarla u otro `name` para crear.
 - La app nunca agrega un número al alias de una pieza que crea el agente, así que el agente lo sabe de antemano.
 - Las acciones se ejecutan en orden, así que una acción puede usar el alias de una pieza creada antes en la misma lista. Esto permite crear y pintar en un solo mensaje en modo básico.
@@ -190,6 +217,171 @@ indices:   u32
 - Las transformaciones manuales se guardan aparte de la receta y no se pierden al regenerar.
 - La escala de una pieza es uniforme en v0.1, de 1 a 10000 %. No afecta al `scale` de las recetas, que es parte de la forma.
 - Ocultar una pieza no la borra. El estado se guarda en el proyecto.
+
+### Ubicación relativa
+
+Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente no calcula coordenadas.
+
+```json
+"place": { "on": "cofre", "align": { "x": "center", "y": "min" }, "offset": [0, 0, 0] }
+"place": { "to": "tapa", "align": { "x": "center", "y": "before", "z": "max" } }
+```
+
+| Campo | Qué hace |
+|---|---|
+| `on` | Apoya la pieza sobre otra. Si `align` no dice otra cosa, la centra en X e Y |
+| `to` | Toma otra pieza como referencia, sin apoyarla. Los ejes que no están en `align` no se mueven |
+| `align` | Por eje: `min`, `center` o `max` igualan ese lado o el centro; `before` y `after` la pegan por fuera, del lado menor o mayor |
+| `offset` | Corrimiento en metros después de ubicar, por ejemplo para meter hacia adentro las patas de una mesa. Opcional |
+
+- Lleva `on` o `to`, nunca los dos. Con `on` no se puede alinear Z.
+- La referencia es un ID, un alias o `ground`, el piso en `z = 0`. Respecto del piso, X e Y se alinean con el origen. Puede ser una pieza de la misma lista, en cualquier orden.
+- La relación queda guardada por `part_id`, así que renombrar no la rompe.
+- **Cálculo:** usa los límites de cada receta, es decir, la caja recta que contiene la forma, sin las transformaciones de `transform_part` ni del inspector. Una rotación dentro de la receta es parte de la forma: cambia sus límites, pero no gira a las demás.
+- **Si cambia la receta de la base:** la app vuelve a ubicar las piezas que dependen de ella, en el mismo paso de deshacer. Solo cambia su posición, no su forma.
+- **Grupo:** las piezas con `place` siguen a su base. Al mover, girar o escalar la base con `transform_part` o el inspector, la transformación se aplica a todo el grupo, incluidas las piezas que dependen de otras del grupo. El piso no forma grupo.
+- Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
+- En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
+- `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
+- Una referencia inexistente o circular devuelve un error y no se aplica nada.
+
+### Escala y giro de una pieza
+
+Al escalar con `transform_part` o el inspector, un punto queda fijo en el modelo, aunque la pieza esté girada:
+
+- **Base de un grupo**, sin `place` o ubicada respecto de `ground`: el centro de la base de todo el grupo. Así sigue apoyada en el piso.
+- **Pieza ubicada respecto de otra:** su punto de contacto, según cada eje de `align`:
+
+| Ubicación | Qué queda fijo |
+|---|---|
+| `on` | La cara de abajo; en X e Y, lo que diga `align` o el centro |
+| `before`, `after` | La cara que toca a la otra pieza |
+| `min`, `max` | Ese lado |
+| `center`, o un eje sin `align` | El centro |
+
+El giro usa siempre el origen de la receta. Si un mismo pedido trae `position` y `scale`, vale esa posición.
+
+**Apoyar en el piso** es un botón del inspector para cuando algo queda hundido o en el aire. Sube o baja el grupo entero hasta que su punto más bajo toca `z = 0`. Es un paso de deshacer.
+
+### Respuesta de `set_parts`
+
+Incluye las piezas enviadas y las que se movieron por depender de ellas:
+
+```json
+{
+  "parts": [
+    {
+      "part_id": "part_01JG7M9Q",
+      "alias": "cofre",
+      "size": [0.8, 0.5, 0.4],
+      "bounds": { "min": [-0.4, -0.25, 0], "max": [0.4, 0.25, 0.4] }
+    }
+  ],
+  "warnings": [
+    { "type": "floating", "part_ids": ["part_01JG7MB2"], "message": "'tapa' does not touch any other part. Nearest: 'cofre', 0.05 m away." }
+  ]
+}
+```
+
+- Medidas y límites en metros, con todas las transformaciones aplicadas.
+- `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
+- `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
+- Los avisos miran todo el modelo y no bloquean. Las tolerancias se fijan en la etapa 1 con pruebas.
+
+### Ejemplo completo: cofre con tapa
+
+```json
+{
+  "parts": [
+    {
+      "name": "Cofre",
+      "shape": {
+        "op": "subtract",
+        "from": { "op": "box", "size": [0.8, 0.5, 0.4], "edge_radius": 0.02 },
+        "tools": [
+          { "op": "box", "size": [0.7, 0.4, 0.4], "position": [0, 0, 0.1] }
+        ]
+      },
+      "place": { "on": "ground" }
+    },
+    {
+      "name": "Tapa",
+      "shape": { "op": "box", "size": [0.84, 0.54, 0.1], "edge_radius": 0.02 },
+      "place": { "on": "cofre" }
+    },
+    {
+      "name": "Cierre",
+      "shape": { "op": "box", "size": [0.08, 0.02, 0.12] },
+      "place": { "to": "tapa", "align": { "x": "center", "y": "before", "z": "max" } }
+    }
+  ]
+}
+```
+
+El cofre ocupa de 0 a 0,4 m de alto, la tapa de 0,4 a 0,5 y el cierre cuelga por delante, de 0,38 a 0,5. Antes de la etapa 1c, el mismo ejemplo funciona sin `edge_radius`.
+
+Si después el cofre pasa a medir 0,6 m de alto, el agente envía solo la receta nueva del cofre. La tapa sube sola, de 0,6 a 0,7 m, y el cierre la sigue. Si en cambio cambia el ancho, la tapa se vuelve a centrar pero conserva su medida: el agente ve los nuevos límites en la respuesta y tiene que agrandarla.
+
+Si el usuario gira o agranda el cofre en el inspector, la tapa y el cierre giran o se agrandan con él.
+
+### Segundo ejemplo: mesa de cuatro patas
+
+```json
+{
+  "parts": [
+    {
+      "name": "Tablero",
+      "shape": { "op": "box", "size": [1.2, 0.7, 0.04] },
+      "place": { "on": "ground", "offset": [0, 0, 0.7] }
+    },
+    {
+      "name": "Pata 1",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "min", "y": "min", "z": "before" }, "offset": [0.05, 0.05, 0] }
+    },
+    {
+      "name": "Pata 2",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "max", "y": "min", "z": "before" }, "offset": [-0.05, 0.05, 0] }
+    },
+    {
+      "name": "Pata 3",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "min", "y": "max", "z": "before" }, "offset": [0.05, -0.05, 0] }
+    },
+    {
+      "name": "Pata 4",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "max", "y": "max", "z": "before" }, "offset": [-0.05, -0.05, 0] }
+    }
+  ]
+}
+```
+
+El tablero es la base: queda de 0,7 a 0,74 m de alto y cada pata va debajo, de 0 a 0,7 m, a 5 cm de los bordes.
+
+Si el tablero pasa de 1,2 a 1,6 m de ancho, el agente envía solo la receta nueva del tablero:
+
+```json
+{ "parts": [{ "part_id": "tablero", "shape": { "op": "box", "size": [1.6, 0.7, 0.04] } }] }
+```
+
+| Pieza | X antes | X después |
+|---|---|---|
+| Tablero | de -0,6 a 0,6 | de -0,8 a 0,8 |
+| Patas 1 y 3 | de -0,55 a -0,5 | de -0,75 a -0,7 |
+| Patas 2 y 4 | de 0,5 a 0,55 | de 0,7 a 0,75 |
+
+Las patas se corren 20 cm hacia afuera, siguen a 5 cm de los bordes y conservan su grosor. En cambio, escalar el tablero en el inspector agranda la mesa entera, con las patas incluidas.
+
+Si el usuario agranda solo la pata 1 al 150 %, quedan fijos los lados `min` en X e Y y la cara de arriba, que toca el tablero:
+
+| Pata 1 | X | Y | Z |
+|---|---|---|---|
+| Al 100 % | de -0,55 a -0,5 | de -0,3 a -0,25 | de 0 a 0,7 |
+| Al 150 % | de -0,55 a -0,475 | de -0,3 a -0,225 | de -0,35 a 0,7 |
+
+La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el piso. **Apoyar en el piso** sube la mesa entera 35 cm: la pata 1 toca el piso y las otras tres quedan en el aire, todavía unidas al tablero.
 
 ### Deshacer y cancelar
 
@@ -266,7 +458,7 @@ claude -p "<mensaje>" \
 El aspecto y el comportamiento en pantalla están en [`docs/design/README.md`](docs/design/README.md). Toda tarea de interfaz sigue ese documento. Si contradice esta especificación, parar y preguntar.
 
 - **Izquierda:** piezas arriba y biblioteca abajo, con pestañas Texturas y Mallas, miniatura y alias. Botón Importar, o arrastrar y soltar.
-- **Centro:** visor. Orbitar, acercar, tocar una pieza para seleccionarla, arrastrar una textura sobre una pieza.
+- **Centro:** visor, con luz de entorno, reflejos y sombras suaves. Orbitar, acercar, tocar una pieza para seleccionarla, arrastrar una textura sobre una pieza.
 - **Derecha:** inspector de la pieza (nombre, posición, rotación, escala, color, metal, rugosidad, texturas, repetición).
 - **Abajo:** chat, con el progreso en palabras simples ("Armando el casco").
 
@@ -276,6 +468,7 @@ Además:
 - **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.
 - **Eliminar pieza:** sin pedir confirmación, porque se puede deshacer.
 - **Acabados rápidos:** mate, satinado, pulido y metal. Cada uno fija los valores de metal y rugosidad.
+- **Apoyar en el piso:** botón en Tamaño y posición. Sube o baja el grupo entero hasta tocar el piso (sección 6).
 - **Ayuda del inspector:** un botón `?` muestra una explicación corta de cada sección abierta y recuerda la elección.
 
 Tiempo real significa:
@@ -285,21 +478,26 @@ Tiempo real significa:
 
 **Meta de rendimiento:** al menos 50 FPS con 100.000 triángulos a 1280x800.
 
+**Referencia:** menos de 200 ms desde que se pide a Rust una malla de 100.000 triángulos hasta su primer cuadro. Se mide, pero no bloquea.
+
 Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detalle técnico plegado.
 
 ## 9. Texturas y UV
 
 El motor genera las UV junto con la forma. En v0.1:
 
-- Por defecto, usa UV por proyección de caja. Sirve para madera, piedra, metal y otros patrones repetidos.
+- Por defecto, usa UV por proyección de caja, con escala en metros: una unidad de UV es 1 m. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
 - Si la malla importada ya trae UV, se respetan.
 - Dibujos que deben caer en un lugar exacto (una cara, un logo) quedan fuera de v0.1.
+- Canales: color, relieve (mapa de normales), rugosidad y metal.
+- La app incluye unas 12 texturas CC0 de 1K (1024x1024). El origen y la licencia de cada una se anotan en `THIRD_PARTY_NOTICES.md`. El instalador no crece más de 40 MB por ellas.
 
 ## 10. Importar y exportar
 
 - Las mallas importadas se pueden mover, escalar y texturizar. **No** se puede cambiar su forma con el agente en v0.1.
 - Preguntar la escala cuando el formato no trae unidades (STL, OBJ).
-- **GLB:** recomendado para juegos. Texturas incluidas, metros, eje Y hacia arriba.
+- **GLB:** recomendado para juegos. Texturas incluidas, metros, eje Y hacia arriba. El pivote del modelo queda en el centro de su base, apoyado en el piso. Cada pieza es un nodo que conserva el origen de su receta.
+- **Nombres en el GLB:** se usa el nombre visible. Los signos que Godot no admite se reemplazan por `_`, y si dos nombres quedan iguales se numeran.
 - **OBJ:** con `.mtl` y carpeta de texturas. Puede perder propiedades del material.
 - **STL:** solo forma. Avisar que no lleva texturas ni color.
 - Las piezas ocultas no se exportan por defecto. Exportar avisa cuántas hay y permite incluirlas.
@@ -310,7 +508,7 @@ El motor genera las UV junto con la forma. En v0.1:
 ```
 mi-barco.meshaix/
   project.json        # version, parts, materials, assignments, transforms, visibility
-  model.json          # part recipes
+  model.json          # part recipes and placement
   assets/textures/
   assets/meshes/
   cache/              # generated binary geometry, safe to delete
@@ -324,33 +522,38 @@ Cada etapa termina cuando se cumple su criterio. Un control aparece recién en l
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
-Estado: la primera medición en Fedora cumple la meta y se sigue con Tauri; falta la medición final en Linux. Windows se mide en la etapa 5. Ver `docs/decisions/0001-keep-tauri.md`.
-Temporal: `src/benchmark/` y el canvas de tamaño fijo se usan en la medición final de esta etapa y se quitan al empezar la etapa 1b.
+Estado: criterios cumplidos en Linux y se sigue con Tauri. Windows se mide en la etapa 5. Ver `docs/stage-0-results.md` y `docs/decisions/0001-keep-tauri.md`.
+Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo se usaron en las mediciones de esta etapa y se quitan al terminar la etapa 1b.
 
-**1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas.
-Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas.
+**1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas. Normales suaves en superficies curvas, conservando filosos los bordes de los cortes. UV con escala en metros. Ubicación relativa entre piezas. `set_parts`, todavía sin agente, con medidas, límites y avisos de piezas flotantes o superpuestas.
+Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas; al cambiar el alto del cofre, la tapa queda apoyada; al ensanchar el tablero de la mesa, las patas siguen a la misma distancia de los bordes; al girar la base, gira todo el grupo; y una pieza separada o superpuesta a propósito genera su aviso sin bloquear.
 
-**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/` y el canvas de tamaño fijo.
-Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar y ayuda).
-Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta.
+**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
+Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
+Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
+Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
-**2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar.
+**1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles y `sweep` por un camino.
+Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
+
+**2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.
 Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía.
 Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
+Prueba de calidad: 10 pedidos fijos (cofre, mesa, espada, barril, farol, escudo, campana, carreta, casa y barco). Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin piezas flotantes ni errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
 
 **2b. Más proveedores.** Modo básico, adaptadores `anthropic` y `claude_code`, servidor MCP.
 Del diseño: opciones de API de Claude y Claude Code en la ventana de conexión.
 Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyecto.
 
-**3. Texturas e IDs.** Importar, alias, `@`, sugerencias, proyección UV.
+**3. Texturas e IDs.** Importar, alias, `@`, sugerencias. Canales de color, relieve, rugosidad y metal. Unas 12 texturas CC0 de 1K incluidas, con su origen y licencia anotados.
 Del diseño: biblioteca con la pestaña Texturas, importar texturas, arrastrarlas sobre una pieza, controles de textura con giro, texturas avanzadas, `@` y sugerencias.
-Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar el alias no rompe la asignación.
+Listo cuando: "esa madera en el casco" asigna la textura correcta, renombrar el alias no rompe la asignación, y el instalador no crece más de 40 MB por las texturas.
 
 **4. Importar y exportar.** Mallas importadas y los tres formatos.
 Del diseño: pestaña Mallas, importar mallas con el mismo botón y Exportar, con el aviso de piezas ocultas.
-Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
+Listo cuando: el GLB abre en Godot y en Blender con texturas, escala, orientación, pivote y nombres correctos.
 
-**5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
+**5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia. Completar `THIRD_PARTY_NOTICES.md` con las librerías de toda la app.
 Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros. Revisar esa versión antes de publicar, porque el soporte estándar de la 22.04 termina en 2027.
 Windows: antes de publicar ahí, medir y cumplir la meta de rendimiento de la sección 8. La prueba se recupera del historial de Git.
 Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.

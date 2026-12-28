@@ -44,9 +44,9 @@ Conditions: Fedora 45, GNOME on Wayland, Intel HD Graphics 520, Mesa 26.2.8, Web
 ## Limits
 
 - **This does not show which engine is faster.** Each one used a different pixel density: at 1280x800 Electron drew 56% more pixels, and maximized Tauri drew about 2.7 times more. The results only show that Tauri meets the target on this machine.
-- **Windows is not measured yet.** Tauri uses WebView2 there, a different engine, so these results do not apply. Linux is the main platform, so stage 0 closes with the final Linux measurement. Windows must meet the same target in stage 5, before publishing there.
+- **Windows is not measured yet.** Tauri uses WebView2 there, a different engine, so these results do not apply. Linux is the main platform, so stage 0 closed with the final Linux measurement, see [stage 0 results](../stage-0-results.md). Windows must meet the same target in stage 5, before publishing there.
 - Only one Linux machine and GPU were tested.
 
 ## Temporary code
 
-`src/benchmark/` and the fixed-size canvas in `src/benchmark/Benchmark.tsx` exist only for these measurements. They will be used for the final stage 0 measurement on Linux and removed when stage 1b starts, along with the `print_benchmark_result` command and the `VITE_FILL_WINDOW` and `VITE_MAX_PIXEL_RATIO` build options. The Windows measurement in stage 5 can recover them from the Git history.
+`src/benchmark/`, with its fixed-size canvas, and `src-tauri/src/benchmark.rs` exist only for the stage 0 measurements. They are removed when stage 1b ends, along with the benchmark buttons and the `VITE_BENCHMARK`, `VITE_FILL_WINDOW` and `VITE_MAX_PIXEL_RATIO` build options. The Windows measurement in stage 5 can recover them from the Git history.

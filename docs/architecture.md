@@ -7,7 +7,7 @@
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
 | `src/viewer` | Reads engine meshes and shows them with Three.js |
-| `src/benchmark` | Temporary WebGL benchmark, see [decision 0001](decisions/0001-keep-tauri.md) |
+| `src/benchmark`, `src-tauri/src/benchmark.rs` | Temporary benchmarks, see [stage 0 results](stage-0-results.md) |
 
 The root `Cargo.toml` is a workspace, so Rust commands run from the repository root and build into `target/`.
 

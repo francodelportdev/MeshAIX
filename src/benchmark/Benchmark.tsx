@@ -1,22 +1,13 @@
 import { useEffect, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Canvas, type RootState } from "@react-three/fiber";
 import { BenchmarkScene } from "./BenchmarkScene";
 import { LEVELS } from "./levels";
+import { printResult } from "./printResult";
 import { runBenchmark, type LevelResult } from "./runBenchmark";
 
 const MAX_PIXEL_RATIO = Number(import.meta.env.VITE_MAX_PIXEL_RATIO ?? Infinity);
 // Window managers may maximize the window, so the canvas size must not depend on it.
 const CANVAS_SIZE = import.meta.env.VITE_FILL_WINDOW ? "h-full w-full" : "h-[800px] w-[1280px]";
-
-async function printResult(result: LevelResult): Promise<void> {
-  const report = JSON.stringify(result);
-  if (isTauri()) {
-    await invoke("print_benchmark_result", { report });
-    return;
-  }
-  console.info(report);
-}
 
 /** Measures WebGL performance and shows the results. */
 export function Benchmark() {
