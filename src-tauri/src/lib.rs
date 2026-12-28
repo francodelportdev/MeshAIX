@@ -1,12 +1,9 @@
+mod benchmark;
+
 use std::error::Error;
 
 use meshaix_geometry::{BooleanBackend, ManifoldBackend, cuboid, encode_maix, flat_shaded_mesh};
 use tauri::ipc::Response;
-
-#[tauri::command]
-fn print_benchmark_result(report: &str) {
-    println!("{report}");
-}
 
 fn build_cut_cube() -> Result<Vec<u8>, Box<dyn Error>> {
     let cube = cuboid([1.0; 3]);
@@ -27,7 +24,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            print_benchmark_result,
+            benchmark::print_benchmark_result,
+            benchmark::benchmark_mesh,
             cut_cube_mesh
         ])
         .run(tauri::generate_context!())

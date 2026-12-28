@@ -1,22 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { BufferAttribute, BufferGeometry, type Group } from "three";
-import { decodeMaix, type MeshData } from "./maix";
+import type { BufferGeometry, Group } from "three";
+import { decodeMaix } from "./maix";
+import { createMeshGeometry } from "./meshGeometry";
 
 const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 
-function createGeometry(mesh: MeshData): BufferGeometry {
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
-  geometry.setAttribute("normal", new BufferAttribute(mesh.normals, 3));
-  geometry.setAttribute("uv", new BufferAttribute(mesh.uvs, 2));
-  geometry.setIndex(new BufferAttribute(mesh.indices, 1));
-  return geometry;
-}
-
 async function loadCube(): Promise<BufferGeometry> {
-  return createGeometry(decodeMaix(await invoke<ArrayBuffer>("cut_cube_mesh")));
+  return createMeshGeometry(decodeMaix(await invoke<ArrayBuffer>("cut_cube_mesh")));
 }
 
 function SpinningMesh({ geometry }: { geometry: BufferGeometry }) {
