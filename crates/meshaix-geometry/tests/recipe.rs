@@ -1,0 +1,119 @@
+use meshaix_geometry::{Geometry, Shape, Solid, Transform, build_solid, parse_shape};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct TransformCase {
+    scale: [f64; 3],
+    rotation: [f64; 3],
+    position: [f64; 3],
+    point: [f64; 3],
+    expected: [f64; 3],
+}
+
+fn error(json: &str) -> String {
+    parse_shape(json)
+        .expect_err("the recipe should be rejected")
+        .to_string()
+}
+
+#[test]
+fn reads_a_box() {
+    let shape = parse_shape(r#"{ "op": "box", "size": [1, 2, 3] }"#);
+    let expected = Shape {
+        geometry: Geometry::Box {
+            size: [1.0, 2.0, 3.0],
+        },
+        transform: Transform::default(),
+    };
+    assert_eq!(shape, Ok(expected));
+}
+
+#[test]
+fn reads_one_scale_for_every_axis() {
+    let shape = parse_shape(r#"{ "op": "box", "size": [1, 1, 1], "scale": 2 }"#).expect("shape");
+    assert_eq!(shape.transform.scale, [2.0; 3]);
+}
+
+#[test]
+fn places_points_like_three_js() {
+    let cases: Vec<TransformCase> =
+        serde_json::from_str(include_str!("fixtures/transforms.json")).expect("cases");
+    for case in cases {
+        let transform = Transform {
+            scale: case.scale,
+            rotation: case.rotation,
+            position: case.position,
+        };
+        let mut solid = Solid {
+            positions: vec![case.point],
+            triangles: Vec::new(),
+        };
+        transform.apply(&mut solid);
+        for (value, expected) in solid.positions[0].iter().zip(case.expected) {
+            assert!((value - expected).abs() < 1e-12, "{:?}", case.rotation);
+        }
+    }
+}
+
+#[test]
+fn keeps_quarter_turns_exact() {
+    let recipe = r#"{ "op": "box", "size": [1, 2, 4], "rotation": [90, 0, -270] }"#;
+    let solid = build_solid(&parse_shape(recipe).expect("shape"));
+    for position in solid.positions {
+        assert_eq!(position.map(f64::abs), [1.0, 2.0, 0.5]);
+    }
+}
+
+#[test]
+fn explains_a_wrong_size() {
+    assert_eq!(
+        error(r#"{ "op": "box", "size": [0.8, -0.5, 0.4] }"#),
+        "size[1]: must be a number from 0.0001 to 10000 m, got -0.5. \
+         Example: { \"op\": \"box\", \"size\": [0.8, 0.5, 0.4] }"
+    );
+}
+
+#[test]
+fn rejects_values_that_are_not_positive_numbers() {
+    for size in [
+        "[0, 1, 1]",
+        "[\"1\", 1, 1]",
+        "[null, 1, 1]",
+        "[1e300, 1, 1]",
+    ] {
+        let message = error(&format!(r#"{{ "op": "box", "size": {size} }}"#));
+        assert!(
+            message.starts_with("size[0]: must be a number"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn names_the_field_with_the_problem() {
+    let cases = [
+        (r#"{ "op": "box" }"#, "size: missing field"),
+        (r#"{ "size": [1, 1, 1] }"#, "op: missing field"),
+        (r#"{ "op": "cube" }"#, "op: unknown operation \"cube\""),
+        (r#"{ "op": 3 }"#, "op: must be text, got 3"),
+        (r#"{ "op": "box", "size": [1, 1] }"#, "size: must be a list"),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "color": "red" }"#,
+            "color: unknown field",
+        ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "scale": 0 }"#,
+            "scale: must be a number",
+        ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "scale": [1, -1, 1] }"#,
+            "scale[1]: must be a number",
+        ),
+        ("[]", "a shape must be an object"),
+        (r#"{ "op": "box", "#, "not valid JSON"),
+    ];
+    for (json, expected) in cases {
+        let message = error(json);
+        assert!(message.starts_with(expected), "{message}");
+    }
+}
