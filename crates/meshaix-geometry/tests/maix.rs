@@ -1,4 +1,4 @@
-use meshaix_geometry::{DecodeError, Mesh, Vertex, decode_maix, encode_maix, unit_cube};
+use meshaix_geometry::{DecodeError, Mesh, Vertex, decode_maix, encode_maix};
 use serde::Deserialize;
 
 const CUBE_MAIX: &[u8] = include_bytes!("fixtures/cube.maix");
@@ -45,12 +45,8 @@ fn decodes_the_shared_example() {
 }
 
 #[test]
-fn encodes_the_cube_as_the_shared_example() {
-    assert_eq!(unit_cube(), expected_cube());
-    assert_eq!(
-        decode_maix(&encode_maix(&unit_cube()).unwrap()),
-        Ok(expected_cube())
-    );
+fn encodes_the_shared_example_byte_for_byte() {
+    assert_eq!(encode_maix(&expected_cube()).as_deref(), Ok(CUBE_MAIX));
 }
 
 #[test]
