@@ -245,6 +245,24 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 - `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
 - Una referencia inexistente o circular devuelve un error y no se aplica nada.
 
+### Escala y giro de una pieza
+
+Al escalar con `transform_part` o el inspector, un punto queda fijo en el modelo, aunque la pieza esté girada:
+
+- **Base de un grupo**, sin `place` o ubicada respecto de `ground`: el centro de la base de todo el grupo. Así sigue apoyada en el piso.
+- **Pieza ubicada respecto de otra:** su punto de contacto, según cada eje de `align`:
+
+| Ubicación | Qué queda fijo |
+|---|---|
+| `on` | La cara de abajo; en X e Y, lo que diga `align` o el centro |
+| `before`, `after` | La cara que toca a la otra pieza |
+| `min`, `max` | Ese lado |
+| `center`, o un eje sin `align` | El centro |
+
+El giro usa siempre el origen de la receta. Si un mismo pedido trae `position` y `scale`, vale esa posición.
+
+**Apoyar en el piso** es un botón del inspector para cuando algo queda hundido o en el aire. Sube o baja el grupo entero hasta que su punto más bajo toca `z = 0`. Es un paso de deshacer.
+
 ### Respuesta de `set_parts`
 
 Incluye las piezas enviadas y las que se movieron por depender de ellas:
@@ -356,6 +374,15 @@ Si el tablero pasa de 1,2 a 1,6 m de ancho, el agente envía solo la receta nuev
 
 Las patas se corren 20 cm hacia afuera, siguen a 5 cm de los bordes y conservan su grosor. En cambio, escalar el tablero en el inspector agranda la mesa entera, con las patas incluidas.
 
+Si el usuario agranda solo la pata 1 al 150 %, quedan fijos los lados `min` en X e Y y la cara de arriba, que toca el tablero:
+
+| Pata 1 | X | Y | Z |
+|---|---|---|---|
+| Al 100 % | de -0,55 a -0,5 | de -0,3 a -0,25 | de 0 a 0,7 |
+| Al 150 % | de -0,55 a -0,475 | de -0,3 a -0,225 | de -0,35 a 0,7 |
+
+La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el piso. **Apoyar en el piso** sube la mesa entera 35 cm: la pata 1 toca el piso y las otras tres quedan en el aire, todavía unidas al tablero.
+
 ### Deshacer y cancelar
 
 - Un pedido al agente es un solo paso de deshacer, sin importar cuántas herramientas use.
@@ -441,6 +468,7 @@ Además:
 - **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.
 - **Eliminar pieza:** sin pedir confirmación, porque se puede deshacer.
 - **Acabados rápidos:** mate, satinado, pulido y metal. Cada uno fija los valores de metal y rugosidad.
+- **Apoyar en el piso:** botón en Tamaño y posición. Sube o baja el grupo entero hasta tocar el piso (sección 6).
 - **Ayuda del inspector:** un botón `?` muestra una explicación corta de cada sección abierta y recuerda la elección.
 
 Tiempo real significa:
@@ -501,7 +529,7 @@ Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño 
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas; al cambiar el alto del cofre, la tapa queda apoyada; al ensanchar el tablero de la mesa, las patas siguen a la misma distancia de los bordes; al girar la base, gira todo el grupo; y una pieza separada o superpuesta a propósito genera su aviso sin bloquear.
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
-Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar y ayuda).
+Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
 Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 

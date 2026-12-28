@@ -117,7 +117,7 @@ Always describes the selected part. With nothing selected, show one line explain
 | Section | Starts | Contents |
 |---|---|---|
 | Material | Open | Texture, color, finish, roughness, metal, texture repeat, texture rotation |
-| Size and position | Open | Position (meters), rotation (degrees), scale, reset button |
+| Size and position | Open | Position (meters), rotation (degrees), scale, "Place on floor" button, reset button |
 | Advanced textures | Closed | Relief (normal), roughness and metal maps |
 | Geometry | Closed | Length × width × height, triangles |
 
@@ -147,6 +147,8 @@ A preset is marked only when both values match. Moving a slider clears the mark.
 - Scale is uniform and goes from 1 to 10000%. A number field next to the slider takes any value in that range. Outside 50–200%, the slider stays at its end and the field shows the real value.
 - Texture repeat at 1x is the real size: each texture states how many meters it covers.
 - Position is where the part ends up in the model. Rotation and scale are its own, without those of the part it is placed on.
+- Scaling keeps one point still: the center of the base for a whole group, or the contact point for a part placed on another. A table leg grows downward and does not go through the top.
+- "Place on floor" moves the whole group up or down until its lowest point touches the floor, as one undo step. It is disabled when the group already touches it.
 - Color multiplies the texture. White leaves it unchanged.
 - Changes show while dragging. One drag is one undo step.
 - While the agent works, the inspector is read-only (`SPEC.md` section 6).
