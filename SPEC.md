@@ -64,6 +64,7 @@ Cada textura, malla importada y pieza tiene:
 
 - `id`: interno y permanente, por ejemplo `tex_01JG7K3M`. No cambia nunca.
 - `alias`: legible y único, por ejemplo `@madera-vieja`. En texturas y mallas sale del nombre del archivo y se puede editar. En piezas se genera a partir del nombre (sección 6).
+- Una textura agrupa sus mapas (color, relieve, rugosidad y metal) bajo un solo `id` y alias.
 - `tags`: palabras para encontrarlo, por ejemplo `madera, tabla, marrón`.
 
 El usuario ve y escribe el alias. El proyecto y el agente guardan el `id`. Renombrar un alias no rompe nada.
@@ -103,7 +104,7 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 | `list_assets` | `query?`, `type?` | Busca texturas y mallas |
 | `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas. Devuelve medidas, límites y avisos |
 | `delete_part` | `part_id` | Borra una pieza |
-| `assign_texture` | `part_id`, `texture_id`, `channel`, `scale?`, `rotation?` | Aplica una textura |
+| `assign_texture` | `part_id`, `texture_id`, `channel?`, `repeat?`, `rotation?` | Aplica una textura con todos sus mapas. Con `channel`, solo ese. `repeat` va de 0,25 a 12; 1 es el tamaño real |
 | `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
 | `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje |
 | `render_preview` | `view?` | Devuelve una imagen con 4 vistas: frente, derecha, atrás e izquierda, con la cámara un poco elevada. Con `view`, solo esa. Solo si el modelo acepta imágenes |
@@ -231,14 +232,17 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 | `on` | Apoya la pieza sobre otra. Si `align` no dice otra cosa, la centra en X e Y |
 | `to` | Toma otra pieza como referencia, sin apoyarla. Los ejes que no están en `align` no se mueven |
 | `align` | Por eje: `min`, `center` o `max` igualan ese lado o el centro; `before` y `after` la pegan por fuera, del lado menor o mayor |
-| `offset` | Corrimiento en metros después de ubicar. Opcional |
+| `offset` | Corrimiento en metros después de ubicar, por ejemplo para meter hacia adentro las patas de una mesa. Opcional |
 
 - Lleva `on` o `to`, nunca los dos. Con `on` no se puede alinear Z.
 - La referencia es un ID, un alias o `ground`, el piso en `z = 0`. Respecto del piso, X e Y se alinean con el origen. Puede ser una pieza de la misma lista, en cualquier orden.
-- Usa los límites de cada pieza: la caja recta que la contiene, ya girada y escalada.
-- La relación queda guardada. Si la referencia cambia de forma o se mueve, la app vuelve a ubicar las piezas que dependen de ella, en el mismo paso de deshacer. Solo cambia su posición: no se deforman, giran ni escalan.
-- La posición que se ve en el inspector y la que recibe `transform_part` es la final. La app guarda la diferencia con `place` y la mantiene al volver a ubicar.
-- `"place": null` quita la relación y deja la pieza donde está. Lo mismo pasa si se borra la referencia.
+- La relación queda guardada por `part_id`, así que renombrar no la rompe.
+- **Cálculo:** usa los límites de cada receta, es decir, la caja recta que contiene la forma, sin las transformaciones de `transform_part` ni del inspector. Una rotación dentro de la receta es parte de la forma: cambia sus límites, pero no gira a las demás.
+- **Si cambia la receta de la base:** la app vuelve a ubicar las piezas que dependen de ella, en el mismo paso de deshacer. Solo cambia su posición, no su forma.
+- **Grupo:** las piezas con `place` siguen a su base. Al mover, girar o escalar la base con `transform_part` o el inspector, la transformación se aplica a todo el grupo, incluidas las piezas que dependen de otras del grupo. El piso no forma grupo.
+- Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
+- En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
+- `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
 - Una referencia inexistente o circular devuelve un error y no se aplica nada.
 
 ### Respuesta de `set_parts`
@@ -261,10 +265,10 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 }
 ```
 
-- Medidas y límites en metros, en la posición final.
-- `floating`: una pieza o un grupo de piezas no toca al resto del modelo. Un modelo de una sola pieza nunca flota.
-- `overlap`: dos piezas ocupan el mismo lugar. Informa qué porcentaje de la más chica queda adentro de la otra. Tocarse no es superponerse.
-- Los avisos miran todo el modelo y no bloquean: a veces una superposición es a propósito, como una hoja dentro del mango. Las tolerancias se fijan en la etapa 1 con pruebas.
+- Medidas y límites en metros, con todas las transformaciones aplicadas.
+- `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
+- `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
+- Los avisos miran todo el modelo y no bloquean. Las tolerancias se fijan en la etapa 1 con pruebas.
 
 ### Ejemplo completo: cofre con tapa
 
@@ -299,6 +303,58 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 El cofre ocupa de 0 a 0,4 m de alto, la tapa de 0,4 a 0,5 y el cierre cuelga por delante, de 0,38 a 0,5. Antes de la etapa 1c, el mismo ejemplo funciona sin `edge_radius`.
 
 Si después el cofre pasa a medir 0,6 m de alto, el agente envía solo la receta nueva del cofre. La tapa sube sola, de 0,6 a 0,7 m, y el cierre la sigue. Si en cambio cambia el ancho, la tapa se vuelve a centrar pero conserva su medida: el agente ve los nuevos límites en la respuesta y tiene que agrandarla.
+
+Si el usuario gira o agranda el cofre en el inspector, la tapa y el cierre giran o se agrandan con él.
+
+### Segundo ejemplo: mesa de cuatro patas
+
+```json
+{
+  "parts": [
+    {
+      "name": "Tablero",
+      "shape": { "op": "box", "size": [1.2, 0.7, 0.04] },
+      "place": { "on": "ground", "offset": [0, 0, 0.7] }
+    },
+    {
+      "name": "Pata 1",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "min", "y": "min", "z": "before" }, "offset": [0.05, 0.05, 0] }
+    },
+    {
+      "name": "Pata 2",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "max", "y": "min", "z": "before" }, "offset": [-0.05, 0.05, 0] }
+    },
+    {
+      "name": "Pata 3",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "min", "y": "max", "z": "before" }, "offset": [0.05, -0.05, 0] }
+    },
+    {
+      "name": "Pata 4",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "place": { "to": "tablero", "align": { "x": "max", "y": "max", "z": "before" }, "offset": [-0.05, -0.05, 0] }
+    }
+  ]
+}
+```
+
+El tablero es la base: queda de 0,7 a 0,74 m de alto y cada pata va debajo, de 0 a 0,7 m, a 5 cm de los bordes.
+
+Si el tablero pasa de 1,2 a 1,6 m de ancho, el agente envía solo la receta nueva del tablero:
+
+```json
+{ "parts": [{ "part_id": "tablero", "shape": { "op": "box", "size": [1.6, 0.7, 0.04] } }] }
+```
+
+| Pieza | X antes | X después |
+|---|---|---|
+| Tablero | de -0,6 a 0,6 | de -0,8 a 0,8 |
+| Patas 1 y 3 | de -0,55 a -0,5 | de -0,75 a -0,7 |
+| Patas 2 y 4 | de 0,5 a 0,55 | de 0,7 a 0,75 |
+
+Las patas se corren 20 cm hacia afuera, siguen a 5 cm de los bordes y conservan su grosor. En cambio, escalar el tablero en el inspector agranda la mesa entera, con las patas incluidas.
 
 ### Deshacer y cancelar
 
@@ -394,23 +450,26 @@ Tiempo real significa:
 
 **Meta de rendimiento:** al menos 50 FPS con 100.000 triángulos a 1280x800.
 
+**Referencia:** menos de 200 ms desde que se pide a Rust una malla de 100.000 triángulos hasta su primer cuadro. Se mide, pero no bloquea.
+
 Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detalle técnico plegado.
 
 ## 9. Texturas y UV
 
 El motor genera las UV junto con la forma. En v0.1:
 
-- Por defecto, usa UV por proyección de caja, con escala en metros: una unidad de UV es 1 m. Así una textura se ve del mismo tamaño en todas las piezas. Sirve para madera, piedra, metal y otros patrones repetidos.
+- Por defecto, usa UV por proyección de caja, con escala en metros: una unidad de UV es 1 m. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
 - Si la malla importada ya trae UV, se respetan.
 - Dibujos que deben caer en un lugar exacto (una cara, un logo) quedan fuera de v0.1.
 - Canales: color, relieve (mapa de normales), rugosidad y metal.
-- La app incluye unas 12 texturas CC0 de 1K (1024x1024). El origen y la licencia de cada una se anotan en `THIRD_PARTY_NOTICES.md`.
+- La app incluye unas 12 texturas CC0 de 1K (1024x1024). El origen y la licencia de cada una se anotan en `THIRD_PARTY_NOTICES.md`. El instalador no crece más de 40 MB por ellas.
 
 ## 10. Importar y exportar
 
 - Las mallas importadas se pueden mover, escalar y texturizar. **No** se puede cambiar su forma con el agente en v0.1.
 - Preguntar la escala cuando el formato no trae unidades (STL, OBJ).
-- **GLB:** recomendado para juegos. Texturas incluidas, metros, eje Y hacia arriba. Cada pieza es un nodo con su nombre y su pivote en el origen de su receta.
+- **GLB:** recomendado para juegos. Texturas incluidas, metros, eje Y hacia arriba. El pivote del modelo queda en el centro de su base, apoyado en el piso. Cada pieza es un nodo que conserva el origen de su receta.
+- **Nombres en el GLB:** se usa el nombre visible. Los signos que Godot no admite se reemplazan por `_`, y si dos nombres quedan iguales se numeran.
 - **OBJ:** con `.mtl` y carpeta de texturas. Puede perder propiedades del material.
 - **STL:** solo forma. Avisar que no lleva texturas ni color.
 - Las piezas ocultas no se exportan por defecto. Exportar avisa cuántas hay y permite incluirlas.
@@ -436,14 +495,14 @@ Cada etapa termina cuando se cumple su criterio. Un control aparece recién en l
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
 Estado: criterios cumplidos en Linux y se sigue con Tauri. Windows se mide en la etapa 5. Ver `docs/stage-0-results.md` y `docs/decisions/0001-keep-tauri.md`.
-Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo se usaron en las mediciones de esta etapa y se quitan al empezar la etapa 1b.
+Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo se usaron en las mediciones de esta etapa y se quitan al terminar la etapa 1b.
 
 **1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas. Normales suaves en superficies curvas, conservando filosos los bordes de los cortes. UV con escala en metros. Ubicación relativa entre piezas. `set_parts`, todavía sin agente, con medidas, límites y avisos de piezas flotantes o superpuestas.
-Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas; al cambiar el alto del cofre, la tapa queda apoyada; y una pieza separada o superpuesta a propósito genera su aviso sin bloquear.
+Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas; al cambiar el alto del cofre, la tapa queda apoyada; al ensanchar el tablero de la mesa, las patas siguen a la misma distancia de los bordes; al girar la base, gira todo el grupo; y una pieza separada o superpuesta a propósito genera su aviso sin bloquear.
 
-**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
+**1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
 Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar y ayuda).
-Luz de entorno, reflejos y sombras suaves.
+Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
 **1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles y `sweep` por un camino.
@@ -460,7 +519,7 @@ Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyect
 
 **3. Texturas e IDs.** Importar, alias, `@`, sugerencias. Canales de color, relieve, rugosidad y metal. Unas 12 texturas CC0 de 1K incluidas, con su origen y licencia anotados.
 Del diseño: biblioteca con la pestaña Texturas, importar texturas, arrastrarlas sobre una pieza, controles de textura con giro, texturas avanzadas, `@` y sugerencias.
-Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar el alias no rompe la asignación.
+Listo cuando: "esa madera en el casco" asigna la textura correcta, renombrar el alias no rompe la asignación, y el instalador no crece más de 40 MB por las texturas.
 
 **4. Importar y exportar.** Mallas importadas y los tres formatos.
 Del diseño: pestaña Mallas, importar mallas con el mismo botón y Exportar, con el aviso de piezas ocultas.

@@ -91,7 +91,7 @@ Parts on top, Library below.
 
 - **Parts:** one 40px row per part, with a swatch and its name. The selected row uses `--accent-soft` and weight 600. Hidden parts say so in the row.
 - **Library:** two tabs, Textures and Meshes. The Meshes tab appears in stage 4. "Import" sits next to the title and is the same button for both.
-- **Textures tab:** two-column grid with thumbnail and alias. Clicking one adds its alias to the chat input. Dragging one onto a part in the viewport applies it.
+- **Textures tab:** two-column grid with thumbnail and alias. Clicking one adds its alias to the chat input. Dragging one onto a part in the viewport applies it. One alias groups all the maps of a texture, and they are applied together; "Advanced textures" changes a single map.
 
 ## Viewport
 
@@ -99,6 +99,8 @@ Parts on top, Library below.
 - The selected part shows its edges in `--selection`. Do not tint its surface: the user is judging its color.
 - While a texture is dragged over the viewport, the part under the pointer is highlighted before dropping.
 - Top left: part and triangle count. Top right: zoom in, zoom out, fit view.
+- Environment light, reflections and soft shadows.
+- Moving, rotating or scaling a part also moves the parts placed on it, as one group.
 - Render on demand, not in a constant loop.
 
 ## Inspector
@@ -138,11 +140,13 @@ A preset is marked only when both values match. Moving a slider clears the mark.
 |---|---|---|---|
 | Roughness | 0–100% | Shiny | Dull |
 | Metal | 0–100% | None | Pure metal |
-| Texture repeat | 1–12x | Large pattern | Small pattern |
+| Texture repeat | 0.25–12x, logarithmic, with a mark at 1x | Large pattern | Small pattern |
 | Texture rotation | 0–360° | | |
 | Scale | 50–200% | | |
 
 - Scale is uniform and goes from 1 to 10000%. A number field next to the slider takes any value in that range. Outside 50–200%, the slider stays at its end and the field shows the real value.
+- Texture repeat at 1x is the real size: each texture states how many meters it covers.
+- Position is where the part ends up in the model. Rotation and scale are its own, without those of the part it is placed on.
 - Color multiplies the texture. White leaves it unchanged.
 - Changes show while dragging. One drag is one undo step.
 - While the agent works, the inspector is read-only (`SPEC.md` section 6).
@@ -190,7 +194,7 @@ English by default, Spanish available. All text comes from translation files. Le
 
 | Stage | From this design |
 |---|---|
-| 1b | Themes, layout, header with undo and redo, parts list, viewport, inspector without textures |
+| 1b | Themes, layout, header with undo and redo, parts list, viewport with lights and shadows, inspector without textures |
 | 2 | Chat with progress, tokens and errors, Cancel, connect model dialog |
 | 2b | Claude API and Claude Code options |
 | 3 | Library with the Textures tab, importing textures, dragging them onto parts, texture controls, advanced textures, `@` and suggestions |

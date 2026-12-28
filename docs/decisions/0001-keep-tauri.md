@@ -49,4 +49,4 @@ Conditions: Fedora 45, GNOME on Wayland, Intel HD Graphics 520, Mesa 26.2.8, Web
 
 ## Temporary code
 
-`src/benchmark/`, with its fixed-size canvas, and `src-tauri/src/benchmark.rs` exist only for the stage 0 measurements. They are removed when stage 1b starts, along with the benchmark buttons and the `VITE_BENCHMARK`, `VITE_FILL_WINDOW` and `VITE_MAX_PIXEL_RATIO` build options. The Windows measurement in stage 5 can recover them from the Git history.
+`src/benchmark/`, with its fixed-size canvas, and `src-tauri/src/benchmark.rs` exist only for the stage 0 measurements. They are removed when stage 1b ends, along with the benchmark buttons and the `VITE_BENCHMARK`, `VITE_FILL_WINDOW` and `VITE_MAX_PIXEL_RATIO` build options. The Windows measurement in stage 5 can recover them from the Git history.
