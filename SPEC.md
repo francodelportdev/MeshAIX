@@ -329,7 +329,7 @@ Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar e
 Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
 
 **5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
-Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros.
+Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros. Revisar esa versión antes de publicar, porque el soporte estándar de la 22.04 termina en 2027.
 Windows: antes de publicar ahí, medir y cumplir la meta de rendimiento de la sección 8. La prueba se recupera del historial de Git.
 Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.
 

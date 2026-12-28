@@ -25,12 +25,13 @@ jobs:
 
   ubuntu:
     if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
     # Oldest LTS that Tauri 2 supports, the same one that will build the release packages.
-    runs-on: ubuntu-22.04
+    container: ubuntu:22.04
     timeout-minutes: 45
     steps:
-      - run: sudo apt-get update
-      - run: sudo apt-get install -y librsvg2-dev libwebkit2gtk-4.1-dev
+      - run: apt-get update
+      - run: apt-get install -y build-essential ca-certificates curl git librsvg2-dev libwebkit2gtk-4.1-dev unzip xz-utils
       - uses: actions/checkout@v7
       - uses: ./.github/actions/check
 
