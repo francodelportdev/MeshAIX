@@ -30,9 +30,9 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 - Escritorio: Tauri 2 (Rust).
 - Interfaz: React, TypeScript, Tailwind.
 - Visor: Three.js con React Three Fiber.
-- Motor de geometría: propio, en Rust, dentro de la app (sección 6). Para unir y cortar sólidos usa la librería Manifold (Apache-2.0).
+- Motor de geometría: propio, en Rust, dentro de la app (sección 6). Para unir y cortar sólidos usa `manifold-rust`, una versión de Manifold en Rust puro (Apache-2.0). Ver `docs/decisions/0002-manifold-rust.md`.
 - Agente: capa de proveedores intercambiables (sección 7). Ningún modelo es obligatorio.
-- Licencia: GPL-3.0-or-later por defecto. Sin Sculta ya no es obligatoria; el dueño la confirma antes de publicar. Incluir los avisos de las librerías usadas.
+- Licencia: GPL-3.0-or-later por defecto. Sin Sculta ya no es obligatoria; el dueño la confirma antes de publicar. Incluir los avisos de las librerías usadas en `THIRD_PARTY_NOTICES.md`.
 
 ## 4. Arquitectura
 
@@ -170,7 +170,7 @@ indices:   u32
 
 - Unidades en metros y eje Z hacia arriba. Convertir a Y hacia arriba al exportar GLB.
 - La misma receta da siempre el mismo resultado.
-- Manifold queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
+- `manifold-rust` queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
 - Rechazar medidas nulas, negativas o no numéricas con un mensaje que el agente pueda corregir.
 - Límite de triángulos y de tiempo por pieza, para que una receta mala no cuelgue la app.
 - No copiar código de Sculta.

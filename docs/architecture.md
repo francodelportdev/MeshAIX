@@ -13,11 +13,13 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 
 ## Mesh data flow
 
-1. The engine builds a `Mesh` in meters, with Z up.
-2. `encode_maix` writes it in the MAIX binary format.
-3. A Tauri command returns the bytes as a binary response, without JSON.
-4. `decodeMaix` validates them and returns typed arrays over the same buffer.
-5. The viewer loads the arrays into a `BufferGeometry`. A single root node converts Z up to Y up.
+1. The engine builds a `Solid` in meters, with Z up. It has shared vertices and no display data.
+2. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md).
+3. `flat_shaded_mesh` turns the result into a `Mesh`, with one normal per face to keep edges sharp and box-projected UVs, one tile per meter.
+4. `encode_maix` writes it in the MAIX binary format.
+5. A Tauri command returns the bytes as a binary response, without JSON.
+6. `decodeMaix` validates them and returns typed arrays over the same buffer.
+7. The viewer loads the arrays into a `BufferGeometry`. A single root node converts Z up to Y up.
 
 ## MAIX format, version 1
 
