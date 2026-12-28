@@ -179,10 +179,12 @@ indices:   u32
 
 - El `part_id` lo crea la app y no cambia al modificar la receta.
 - Todo campo `part_id` acepta el ID o el alias. La app lo resuelve y guarda siempre el ID.
-- Cada pieza tiene un nombre visible ("Casco"), que es el único campo que edita el usuario. La app genera el alias a partir de él, en minúsculas, sin tildes y con guiones: `casco`, o `casco-2` si ya existe.
+- Cada pieza tiene un nombre visible ("Casco"), que es el único campo que edita el usuario. La app genera el alias a partir de él, en minúsculas, sin tildes y con guiones: `casco`. Si el usuario elige un nombre cuyo alias ya existe, la app agrega un número: `casco-2`.
 - Al cambiar el nombre cambia el alias. El `part_id` no cambia nunca.
 - El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID.
-- En `set_parts`, cada pieza lleva `part_id` o `name`. Con `part_id` se reemplaza la receta de esa pieza. Con `name`, si ya hay una pieza con el alias que le corresponde se reemplaza su receta; si no, se crea.
+- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea.
+- Si ya existe una pieza con el alias de un `name`, o dos piezas nuevas de la misma lista generan el mismo, `set_parts` devuelve un error y no aplica nada. El error dice qué alias está ocupado, el `part_id` de la pieza que lo usa (si ya existe) y cómo seguir: usar `part_id` para modificarla u otro `name` para crear.
+- La app nunca agrega un número al alias de una pieza que crea el agente, así que el agente lo sabe de antemano.
 - Las acciones se ejecutan en orden, así que una acción puede usar el alias de una pieza creada antes en la misma lista. Esto permite crear y pintar en un solo mensaje en modo básico.
 - Al borrar una pieza, su textura sigue en la biblioteca.
 - Las transformaciones manuales se guardan aparte de la receta y no se pierden al regenerar.
