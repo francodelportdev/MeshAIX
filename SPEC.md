@@ -63,7 +63,7 @@ Así se puede cambiar una textura sin regenerar el modelo, y regenerar el modelo
 Cada textura, malla importada y pieza tiene:
 
 - `id`: interno y permanente, por ejemplo `tex_01JG7K3M`. No cambia nunca.
-- `alias`: legible, único y editable, por ejemplo `@madera-vieja`. Sale del nombre del archivo.
+- `alias`: legible y único, por ejemplo `@madera-vieja`. En texturas y mallas sale del nombre del archivo y se puede editar. En piezas se genera a partir del nombre (sección 6).
 - `tags`: palabras para encontrarlo, por ejemplo `madera, tabla, marrón`.
 
 El usuario ve y escribe el alias. El proyecto y el agente guardan el `id`. Renombrar un alias no rompe nada.
@@ -99,13 +99,13 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 
 | Herramienta | Entrada | Qué hace |
 |---|---|---|
-| `get_scene` | ninguna | Devuelve piezas con su receta, materiales y selección |
+| `get_scene` | ninguna | Devuelve piezas con su nombre, alias, receta y materiales, cuáles están ocultas y la selección |
 | `list_assets` | `query?`, `type?` | Busca texturas y mallas |
 | `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas. Devuelve el `part_id` y el alias de cada una |
 | `delete_part` | `part_id` | Borra una pieza |
 | `assign_texture` | `part_id`, `texture_id`, `channel`, `scale?`, `rotation?` | Aplica una textura |
 | `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
-| `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala |
+| `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje |
 | `render_preview` | `view?` | Devuelve una imagen para que el agente revise su trabajo. Solo si el modelo acepta imágenes |
 
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
@@ -120,7 +120,7 @@ Crate de Rust `meshaix-geometry`, sin dependencias de Tauri ni de la interfaz, p
 
 ```json
 {
-  "alias": "chest-body",
+  "name": "Chest body",
   "shape": {
     "op": "subtract",
     "from": { "op": "box", "size": [0.8, 0.5, 0.4] },
@@ -179,16 +179,22 @@ indices:   u32
 
 - El `part_id` lo crea la app y no cambia al modificar la receta.
 - Todo campo `part_id` acepta el ID o el alias. La app lo resuelve y guarda siempre el ID.
+- Cada pieza tiene un nombre visible ("Casco"), que es el único campo que edita el usuario. La app genera el alias a partir de él, en minúsculas, sin tildes y con guiones: `casco`. Si el usuario elige un nombre cuyo alias ya existe, la app agrega un número: `casco-2`.
+- Al cambiar el nombre cambia el alias. El `part_id` no cambia nunca.
 - El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID.
-- En `set_parts`, si la referencia existe se reemplaza la receta; si no existe, se crea la pieza con ese alias.
+- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea.
+- Si ya existe una pieza con el alias de un `name`, o dos piezas nuevas de la misma lista generan el mismo, `set_parts` devuelve un error y no aplica nada. El error dice qué alias está ocupado, el `part_id` de la pieza que lo usa (si ya existe) y cómo seguir: usar `part_id` para modificarla u otro `name` para crear.
+- La app nunca agrega un número al alias de una pieza que crea el agente, así que el agente lo sabe de antemano.
 - Las acciones se ejecutan en orden, así que una acción puede usar el alias de una pieza creada antes en la misma lista. Esto permite crear y pintar en un solo mensaje en modo básico.
 - Al borrar una pieza, su textura sigue en la biblioteca.
 - Las transformaciones manuales se guardan aparte de la receta y no se pierden al regenerar.
+- La escala de una pieza es uniforme en v0.1, de 1 a 10000 %. No afecta al `scale` de las recetas, que es parte de la forma.
+- Ocultar una pieza no la borra. El estado se guarda en el proyecto.
 
 ### Deshacer y cancelar
 
 - Un pedido al agente es un solo paso de deshacer, sin importar cuántas herramientas use.
-- Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo.
+- Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo. Ocultar o mostrar una pieza también es un paso.
 - Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
 - Mientras el agente trabaja, el visor se puede mover pero el inspector queda en solo lectura, para no mezclar cambios.
@@ -257,10 +263,20 @@ claude -p "<mensaje>" \
 
 ## 8. Interfaz
 
-- **Izquierda:** biblioteca de texturas y mallas, con miniatura y alias. Arrastrar y soltar para importar.
+El aspecto y el comportamiento en pantalla están en [`docs/design/README.md`](docs/design/README.md). Toda tarea de interfaz sigue ese documento. Si contradice esta especificación, parar y preguntar.
+
+- **Izquierda:** piezas arriba y biblioteca abajo, con pestañas Texturas y Mallas, miniatura y alias. Botón Importar, o arrastrar y soltar.
 - **Centro:** visor. Orbitar, acercar, tocar una pieza para seleccionarla, arrastrar una textura sobre una pieza.
-- **Derecha:** inspector de la pieza (alias, posición, rotación, escala, color, metal, rugosidad, texturas, repetición).
+- **Derecha:** inspector de la pieza (nombre, posición, rotación, escala, color, metal, rugosidad, texturas, repetición).
 - **Abajo:** chat, con el progreso en palabras simples ("Armando el casco").
+
+Además:
+
+- **Temas:** claro y oscuro. La primera vez usa el del sistema; después recuerda el que elija el usuario.
+- **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.
+- **Eliminar pieza:** sin pedir confirmación, porque se puede deshacer.
+- **Acabados rápidos:** mate, satinado, pulido y metal. Cada uno fija los valores de metal y rugosidad.
+- **Ayuda del inspector:** un botón `?` muestra una explicación corta de cada sección abierta y recuerda la elección.
 
 Tiempo real significa:
 
@@ -286,13 +302,14 @@ El motor genera las UV junto con la forma. En v0.1:
 - **GLB:** recomendado para juegos. Texturas incluidas, metros, eje Y hacia arriba.
 - **OBJ:** con `.mtl` y carpeta de texturas. Puede perder propiedades del material.
 - **STL:** solo forma. Avisar que no lleva texturas ni color.
+- Las piezas ocultas no se exportan por defecto. Exportar avisa cuántas hay y permite incluirlas.
 - Validar archivos al importar: tipo real, tamaño máximo configurable, y sin acceso a rutas fuera del archivo elegido.
 
 ## 11. Formato del proyecto
 
 ```
 mi-barco.meshaix/
-  project.json        # version, parts, materials, assignments, transforms
+  project.json        # version, parts, materials, assignments, transforms, visibility
   model.json          # part recipes
   assets/textures/
   assets/meshes/
@@ -303,7 +320,7 @@ mi-barco.meshaix/
 
 ## 12. Etapas
 
-Cada etapa termina cuando se cumple su criterio.
+Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
@@ -314,18 +331,23 @@ Temporal: `src/benchmark/` y el canvas de tamaño fijo se usan en la medición f
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas.
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer. Antes de empezar, quitar `src/benchmark/` y el canvas de tamaño fijo.
+Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar y ayuda).
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta.
 
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar.
+Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía.
 Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
 
 **2b. Más proveedores.** Modo básico, adaptadores `anthropic` y `claude_code`, servidor MCP.
+Del diseño: opciones de API de Claude y Claude Code en la ventana de conexión.
 Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyecto.
 
 **3. Texturas e IDs.** Importar, alias, `@`, sugerencias, proyección UV.
+Del diseño: biblioteca con la pestaña Texturas, importar texturas, arrastrarlas sobre una pieza, controles de textura con giro, texturas avanzadas, `@` y sugerencias.
 Listo cuando: "esa madera en el casco" asigna la textura correcta, y renombrar el alias no rompe la asignación.
 
 **4. Importar y exportar.** Mallas importadas y los tres formatos.
+Del diseño: pestaña Mallas, importar mallas con el mismo botón y Exportar, con el aviso de piezas ocultas.
 Listo cuando: el GLB abre en Godot y en Blender con texturas, escala y orientación correctas.
 
 **5. Publicación.** Instaladores para Linux, Windows y macOS (compilados en CI; macOS se marca como experimental hasta que alguien lo pruebe en una Mac), README, licencia.
