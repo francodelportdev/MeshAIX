@@ -4,6 +4,8 @@ Reference for the app interface. `SPEC.md` defines what the app does; this file 
 
 Reference images: `editor-dark.png`, `editor-light.png`, `connect-model.png`.
 
+If the images differ from this text, the text wins.
+
 The images come from a prototype. Its chat replies, test result, boat and sample textures are placeholders: do not ship them.
 
 ## Principles
@@ -81,16 +83,21 @@ Logo, app name, project name, undo, redo, then on the right: connected model, th
 
 - Undo and redo are disabled, not hidden, when there is nothing to do.
 - Export opens a menu: GLB "For games, with textures", OBJ "Works almost everywhere", STL "Shape only, no textures".
+- Hidden parts are not exported by default. When there are any, the menu says how many and offers "Include hidden parts".
 
 ## Left panel
 
+Parts on top, Library below.
+
 - **Parts:** one 40px row per part, with a swatch and its name. The selected row uses `--accent-soft` and weight 600. Hidden parts say so in the row.
-- **Textures:** two-column grid with thumbnail and alias. Clicking one adds its alias to the chat input. "Import" sits next to the title.
+- **Library:** two tabs, Textures and Meshes. The Meshes tab appears in stage 4. "Import" sits next to the title and is the same button for both.
+- **Textures tab:** two-column grid with thumbnail and alias. Clicking one adds its alias to the chat input. Dragging one onto a part in the viewport applies it.
 
 ## Viewport
 
 - Drag orbits, wheel zooms, click selects. A drag under 5px counts as a click.
 - The selected part shows its edges in `--selection`. Do not tint its surface: the user is judging its color.
+- While a texture is dragged over the viewport, the part under the pointer is highlighted before dropping.
 - Top left: part and triangle count. Top right: zoom in, zoom out, fit view.
 - Render on demand, not in a constant loop.
 
@@ -100,11 +107,14 @@ Always describes the selected part. With nothing selected, show one line explain
 
 **Top:** texture swatch, editable name, hide button, help button `?`, and the ID below.
 
+- The name is the only text the user edits. The alias is generated from it and changes with it; the ID never changes.
+- Hiding a part is saved in the project and is one undo step.
+
 **Sections,** each one collapsible. Remember which are open.
 
 | Section | Starts | Contents |
 |---|---|---|
-| Material | Open | Texture, color, finish, roughness, metal, texture repeat |
+| Material | Open | Texture, color, finish, roughness, metal, texture repeat, texture rotation |
 | Size and position | Open | Position (meters), rotation (degrees), scale, reset button |
 | Advanced textures | Closed | Relief (normal), roughness and metal maps |
 | Geometry | Closed | Length × width × height, triangles |
@@ -129,8 +139,10 @@ A preset is marked only when both values match. Moving a slider clears the mark.
 | Roughness | 0–100% | Shiny | Dull |
 | Metal | 0–100% | None | Pure metal |
 | Texture repeat | 1–12x | Large pattern | Small pattern |
+| Texture rotation | 0–360° | | |
 | Scale | 50–200% | | |
 
+- Scale is uniform and goes from 1 to 10000%. A number field next to the slider takes any value in that range. Outside 50–200%, the slider stays at its end and the field shows the real value.
 - Color multiplies the texture. White leaves it unchanged.
 - Changes show while dragging. One drag is one undo step.
 - While the agent works, the inspector is read-only (`SPEC.md` section 6).
@@ -149,12 +161,17 @@ The `?` button shows one short note per open section. The choice is remembered.
 - Each message shows who wrote it: You or Agent. The log scrolls to the newest one.
 - `@` opens the texture list above the input. Plain words that match a texture show a suggestion; it is never applied by itself.
 - While the agent works, Send becomes Cancel.
+- Progress shows as one line in the log, in plain words: "Building the hull".
+- Tokens used appear in 12px `--muted` text below the reply, only when the provider reports them.
+- Errors use plain words. The technical message sits under "Details", collapsed.
 
 ## Connect model dialog
 
 Title "Connect your model". Four options in a 2×2 grid: OpenAI-compatible API, Claude API, local model, Claude Code.
 
-- API options ask for address, model and key. The key field is masked and says it stays on this computer. Local models do not require a key. Claude Code asks for nothing.
+- API and local options ask for name, address, model and key. Templates fill in the address; an empty one takes any other service.
+- The key field is masked and says it stays on this computer. Local models do not require a key. Claude Code asks for nothing.
+- A note says what is sent to the provider: messages, recipes, part and texture names, and previews if the model accepts images.
 - "Test connection" shows one of: works fully, works in basic mode, does not work and why.
 - `Esc` and Close dismiss it. Focus stays inside while open and returns to the button that opened it.
 
@@ -174,9 +191,9 @@ English by default, Spanish available. All text comes from translation files. Le
 | Stage | From this design |
 |---|---|
 | 1b | Themes, layout, header with undo and redo, parts list, viewport, inspector without textures |
-| 2 | Chat, Cancel, connect model dialog |
+| 2 | Chat with progress, tokens and errors, Cancel, connect model dialog |
 | 2b | Claude API and Claude Code options |
-| 3 | Texture library, texture controls, advanced textures, `@` and suggestions |
-| 4 | Import and Export |
+| 3 | Library with the Textures tab, importing textures, dragging them onto parts, texture controls, advanced textures, `@` and suggestions |
+| 4 | Meshes tab, importing meshes, Export with the hidden parts notice |
 
 Do not show controls that do nothing yet: add each one in its stage.
