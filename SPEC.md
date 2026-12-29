@@ -24,6 +24,7 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 | Exportar GLB, OBJ, STL | FBX, USDZ, STEP |
 | Deshacer y rehacer | Personajes, esqueleto y animación |
 | Linux (plataforma principal), Windows y macOS | Conexión con Blender y otros programas |
+| | Editor de recetas y modelo en un solo archivo editable (sección 12) |
 
 ## 3. Tecnología
 
@@ -542,7 +543,7 @@ Además:
 Tiempo real significa:
 
 - Cambios del inspector y texturas: se ven al instante, sin pasar por el agente.
-- Cambios de forma: se ven cada vez que termina un `set_parts`. Pedir al agente que construya por etapas para que el modelo vaya apareciendo.
+- Cambios de forma: se ven cada vez que termina un `set_parts`. Desde la etapa 2, las piezas aparecen de a una mientras el modelo escribe (sección 12). Pedir al agente que construya por etapas para que el modelo vaya apareciendo.
 
 **Meta de rendimiento:** al menos 50 FPS con 100.000 triángulos a 1280x800.
 
@@ -605,6 +606,7 @@ Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al c
 Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
 
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.
+Piezas en vivo: aparecen de a una mientras el modelo escribe, apenas la receta de cada una está completa. Todo el pedido sigue siendo un solo paso de deshacer.
 Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía.
 Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
 Prueba de calidad: 10 pedidos fijos (cofre, mesa, espada, barril, farol, escudo, campana, carreta, casa y barco). Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin piezas flotantes ni errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
@@ -625,6 +627,11 @@ Listo cuando: el GLB abre en Godot y en Blender con texturas, escala, orientaci�
 Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros. Revisar esa versión antes de publicar, porque el soporte estándar de la 22.04 termina en 2027.
 Windows: antes de publicar ahí, medir y cumplir la meta de rendimiento de la sección 8. La prueba se recupera del historial de Git.
 Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.
+
+**Después de la v0.1**
+
+- **Editor de recetas:** al lado del visor, con cambios en vivo en los dos sentidos: editar el texto cambia el modelo, y cambiar el modelo actualiza el texto. Un texto inválido conserva la última figura y marca el error.
+- **Un solo archivo:** el modelo se importa y se exporta como un único archivo editable, con sus texturas.
 
 ## 13. Reglas para el código
 
