@@ -22,6 +22,7 @@ fn reads_a_box() {
     let expected = Shape {
         geometry: Geometry::Box {
             size: [1.0, 2.0, 3.0],
+            hollow: None,
         },
         transform: Transform::default(),
     };
@@ -58,7 +59,7 @@ fn places_points_like_three_js() {
 #[test]
 fn keeps_quarter_turns_exact() {
     let recipe = r#"{ "op": "box", "size": [1, 2, 4], "rotation": [90, 0, -270] }"#;
-    let solid = build_solid(&parse_shape(recipe).expect("shape"));
+    let solid = build_solid(&parse_shape(recipe).expect("shape")).expect("solid");
     for position in solid.positions {
         assert_eq!(position.map(f64::abs), [1.0, 2.0, 0.5]);
     }
@@ -180,11 +181,81 @@ fn names_the_field_with_the_problem() {
             r#"{ "op": "revolve", "profile": [[0, 0], [-0.1, 0], [0, 1]] }"#,
             r#"profile[1][0]: the distance to the axis must be 0 or at least 0.0001 m, got -0.1"#,
         ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "open": "top" }"#,
+            r#"open: only works together with wall"#,
+        ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "wall": 0.1, "open": "left" }"#,
+            r#"open: must be "top", "bottom", "both" or "none", got "left""#,
+        ),
+        (
+            r#"{ "op": "union", "shapes": [{ "op": "box", "size": [1, 1, 1] }] }"#,
+            r#"shapes: must have 2 or more shapes, got 1"#,
+        ),
+        (
+            r#"{ "op": "subtract", "from": { "op": "box", "size": [1, 1, 1] }, "tools": [] }"#,
+            r#"tools: must have 1 or more shapes, got 0"#,
+        ),
+        (
+            r#"{ "op": "subtract", "tools": [{ "op": "box", "size": [1, 1, 1] }] }"#,
+            r#"from: missing field"#,
+        ),
+        (
+            r#"{ "op": "subtract", "from": { "op": "box", "size": [1, 1, 1] }, "tools": [3] }"#,
+            r#"tools[0]: a shape must be an object, got 3"#,
+        ),
+        (
+            r#"{ "op": "subtract", "from": { "op": "union", "shapes": [{ "op": "box", "size": [1, 1, 1] }, { "op": "box", "size": [1, 0, 1] }] }, "tools": [{ "op": "box", "size": [1, 1, 1] }] }"#,
+            r#"from.shapes[1].size[1]: must be a number"#,
+        ),
         ("[]", "a shape must be an object"),
         (r#"{ "op": "box", "#, "not valid JSON"),
     ];
     for (json, expected) in cases {
         let message = error(json);
+        assert!(message.starts_with(expected), "{message}");
+    }
+}
+
+#[test]
+fn says_which_measure_is_too_short_for_a_wall() {
+    let cases = [
+        (
+            r#""op": "box", "size": [1, 0.3, 1], "wall": 0.15"#,
+            "wall: size[1] is 0.3 m, too short for this wall. \
+             The maximum for this shape is 0.14995 m, got 0.15",
+        ),
+        (
+            r#""op": "box", "size": [1, 1, 0.05], "wall": 0.05"#,
+            "wall: size[2] is 0.05 m, too short for this wall. \
+             The maximum for this shape is 0.0499 m, got 0.05",
+        ),
+        (
+            r#""op": "box", "size": [1, 1, 0.05], "wall": 0.05, "open": "bottom""#,
+            "wall: size[2] is 0.05 m",
+        ),
+        (
+            r#""op": "box", "size": [1, 1, 0.05], "wall": 0.03, "open": "none""#,
+            "wall: size[2] is 0.05 m, too short for this wall. \
+             The maximum for this shape is 0.02495 m, got 0.03",
+        ),
+        (
+            r#""op": "cylinder", "radius": 1, "height": 0.05, "wall": 0.03, "open": "none""#,
+            "wall: height is 0.05 m",
+        ),
+        (
+            r#""op": "cylinder", "radius": 1, "height": 9, "segments": 3, "wall": 0.6"#,
+            "wall: the radius, measured to a flat side, is 0.5 m, too short for this wall. \
+             The maximum for this shape is 0.4999 m, got 0.6",
+        ),
+        (
+            r#""op": "box", "size": [1, 0.0002, 1], "wall": 0.0001"#,
+            "wall: size[1] is 0.0002 m, too short for any wall, got 0.0001",
+        ),
+    ];
+    for (recipe, expected) in cases {
+        let message = error(&format!("{{ {recipe} }}"));
         assert!(message.starts_with(expected), "{message}");
     }
 }

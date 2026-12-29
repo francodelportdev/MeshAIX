@@ -1,7 +1,10 @@
-use super::RecipeError;
+use serde_json::Value;
+
 use super::fields::{Fields, LENGTH, Range};
 use super::profile::{read_extrude_profile, read_revolve_profile};
-use crate::{Axis, Geometry};
+use super::{RecipeError, read_shape};
+use crate::round::{auto_segments, flat_radius};
+use crate::{Axis, Geometry, Hollow, Opening, Shape};
 
 /// How to read one operation, with a valid example for its errors.
 pub struct Operation {
@@ -10,7 +13,7 @@ pub struct Operation {
     pub read: fn(&Fields) -> Result<Geometry, RecipeError>,
 }
 
-pub const OPERATIONS: [Operation; 7] = [
+pub const OPERATIONS: [Operation; 10] = [
     Operation {
         name: "box",
         example: r#"{ "op": "box", "size": [0.8, 0.5, 0.4] }"#,
@@ -46,14 +49,37 @@ pub const OPERATIONS: [Operation; 7] = [
         example: r#"{ "op": "revolve", "profile": [[0, 0], [0.3, 0], [0.2, 0.5], [0, 0.5]] }"#,
         read: read_revolve,
     },
+    Operation {
+        name: "union",
+        example: r#"{ "op": "union", "shapes": [{ "op": "box", "size": [0.4, 0.4, 0.1] }, { "op": "cylinder", "radius": 0.1, "height": 0.5 }] }"#,
+        read: read_union,
+    },
+    Operation {
+        name: "intersect",
+        example: r#"{ "op": "intersect", "shapes": [{ "op": "box", "size": [0.4, 0.4, 0.4] }, { "op": "sphere", "radius": 0.28 }] }"#,
+        read: read_intersect,
+    },
+    Operation {
+        name: "subtract",
+        example: r#"{ "op": "subtract", "from": { "op": "box", "size": [0.4, 0.4, 0.4] }, "tools": [{ "op": "cylinder", "radius": 0.1, "height": 0.5 }] }"#,
+        read: read_subtract,
+    },
 ];
 
 const TOP_RADIUS: Range = Range { min: 0.0, ..LENGTH };
 
 fn read_box(fields: &Fields) -> Result<Geometry, RecipeError> {
-    fields.allow_only(&["size"])?;
+    fields.allow_only(&["size", "wall", "open"])?;
+    let size = fields.vector("size", LENGTH)?;
+    let [width, depth, height] = size;
+    let sides = [("size[0]", width), ("size[1]", depth)].map(|(name, length)| Span {
+        name,
+        length,
+        walls: 2,
+    });
     Ok(Geometry::Box {
-        size: fields.vector("size", LENGTH)?,
+        size,
+        hollow: read_hollow(fields, &sides, ("size[2]", height))?,
     })
 }
 
@@ -66,12 +92,22 @@ fn read_sphere(fields: &Fields) -> Result<Geometry, RecipeError> {
 }
 
 fn read_cylinder(fields: &Fields) -> Result<Geometry, RecipeError> {
-    fields.allow_only(&["radius", "height", "axis", "segments"])?;
+    fields.allow_only(&["radius", "height", "axis", "segments", "wall", "open"])?;
+    let radius = fields.number("radius", LENGTH)?;
+    let height = fields.number("height", LENGTH)?;
+    let segments = fields.segments()?;
+    let sides = segments.unwrap_or_else(|| auto_segments(radius));
+    let across = Span {
+        name: "the radius, measured to a flat side,",
+        length: flat_radius(radius, sides),
+        walls: 1,
+    };
     Ok(Geometry::Cylinder {
-        radius: fields.number("radius", LENGTH)?,
-        height: fields.number("height", LENGTH)?,
+        radius,
+        height,
         axis: fields.axis()?.unwrap_or(Axis::Z),
-        segments: fields.segments()?,
+        segments,
+        hollow: read_hollow(fields, &[across], ("height", height))?,
     })
 }
 
@@ -120,4 +156,133 @@ fn read_revolve(fields: &Fields) -> Result<Geometry, RecipeError> {
         profile: read_revolve_profile(fields)?,
         segments: fields.segments()?,
     })
+}
+
+/// A length of a shape and how many walls must fit in it.
+struct Span {
+    name: &'static str,
+    length: f64,
+    walls: u32,
+}
+
+impl Span {
+    /// The thickest wall that still leaves some space inside.
+    fn max_wall(&self) -> f64 {
+        if self.walls == 0 {
+            return f64::INFINITY;
+        }
+        (self.length - LENGTH.min) / f64::from(self.walls)
+    }
+}
+
+fn walls_along_height(open: Opening) -> u32 {
+    match open {
+        Opening::Both => 0,
+        Opening::Top | Opening::Bottom => 1,
+        Opening::None => 2,
+    }
+}
+
+/// Reads `wall` and `open`, for a shape with the given width, depth or radius, and height.
+fn read_hollow(
+    fields: &Fields,
+    sides: &[Span],
+    (height_name, height): (&'static str, f64),
+) -> Result<Option<Hollow>, RecipeError> {
+    let open = fields.opening()?;
+    let Some(wall) = fields.optional_number("wall", LENGTH)? else {
+        if open.is_some() {
+            return Err(fields.error("open", "only works together with wall".to_owned()));
+        }
+        return Ok(None);
+    };
+    let open = open.unwrap_or(Opening::Top);
+    let height = Span {
+        name: height_name,
+        length: height,
+        walls: walls_along_height(open),
+    };
+    let tightest = sides.iter().fold(&height, |tightest, side| {
+        if side.max_wall() < tightest.max_wall() {
+            side
+        } else {
+            tightest
+        }
+    });
+    if wall > tightest.max_wall() {
+        return Err(fields.error("wall", describe_thick_wall(tightest, wall)));
+    }
+    Ok(Some(Hollow { wall, open }))
+}
+
+fn describe_thick_wall(span: &Span, wall: f64) -> String {
+    let Span { name, length, .. } = span;
+    // Whole micrometers hide floating point noise, and rounding down keeps the limit valid.
+    let length = (length * 1e6).round() / 1e6;
+    let limit = (span.max_wall() * 1e6).floor() / 1e6;
+    if limit < LENGTH.min {
+        return format!("{name} is {length} m, too short for any wall, got {wall}");
+    }
+    format!(
+        "{name} is {length} m, too short for this wall. \
+         The maximum for this shape is {limit} m, got {wall}"
+    )
+}
+
+fn read_union(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["shapes"])?;
+    Ok(Geometry::Union {
+        shapes: read_shapes(fields, "shapes", 2)?,
+    })
+}
+
+fn read_intersect(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["shapes"])?;
+    Ok(Geometry::Intersect {
+        shapes: read_shapes(fields, "shapes", 2)?,
+    })
+}
+
+fn read_subtract(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["from", "tools"])?;
+    Ok(Geometry::Subtract {
+        from: Box::new(read_shape(
+            fields.required("from")?,
+            &fields.path_of("from"),
+        )?),
+        tools: read_shapes(fields, "tools", 1)?,
+    })
+}
+
+fn read_shapes(fields: &Fields, name: &str, minimum: usize) -> Result<Vec<Shape>, RecipeError> {
+    let value = fields.required(name)?;
+    let Value::Array(items) = value else {
+        return Err(fields.error(name, format!("must be a list of shapes, got {value}")));
+    };
+    if items.len() < minimum {
+        let count = items.len();
+        return Err(fields.error(
+            name,
+            format!("must have {minimum} or more shapes, got {count}"),
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| read_shape(item, &fields.path_of(&format!("{name}[{index}]"))))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OPERATIONS;
+    use crate::{build_solid, parse_shape};
+
+    #[test]
+    fn shows_examples_that_work() {
+        for operation in OPERATIONS {
+            let shape = parse_shape(operation.example).expect(operation.name);
+            build_solid(&shape).expect(operation.name);
+        }
+    }
 }

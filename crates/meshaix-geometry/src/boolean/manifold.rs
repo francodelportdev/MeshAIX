@@ -45,14 +45,47 @@ fn to_solid(manifold: &Manifold) -> Result<Solid, BooleanError> {
     })
 }
 
+fn to_manifolds(solids: &[Solid]) -> Result<Vec<Manifold>, BooleanError> {
+    solids.iter().map(to_manifold).collect()
+}
+
+fn to_result(manifold: &Manifold) -> Result<Solid, BooleanError> {
+    match manifold.status() {
+        Error::NoError => to_solid(manifold),
+        status => Err(BooleanError::Failed {
+            reason: format!("{status:?}"),
+        }),
+    }
+}
+
+/// Joins in pairs, because adding shapes one by one to a growing mesh is much slower.
+fn join(mut manifolds: Vec<Manifold>) -> Manifold {
+    while manifolds.len() > 1 {
+        manifolds = manifolds
+            .chunks(2)
+            .map(|pair| match pair {
+                [first, second] => first.union(second),
+                _ => pair[0].clone(),
+            })
+            .collect();
+    }
+    manifolds.pop().unwrap_or_else(Manifold::empty)
+}
+
 impl BooleanBackend for ManifoldBackend {
-    fn subtract(&self, base: &Solid, tool: &Solid) -> Result<Solid, BooleanError> {
-        let result = to_manifold(base)?.difference(&to_manifold(tool)?);
-        match result.status() {
-            Error::NoError => to_solid(&result),
-            status => Err(BooleanError::Failed {
-                reason: format!("{status:?}"),
-            }),
-        }
+    fn union(&self, solids: &[Solid]) -> Result<Solid, BooleanError> {
+        to_result(&join(to_manifolds(solids)?))
+    }
+
+    fn intersect(&self, solids: &[Solid]) -> Result<Solid, BooleanError> {
+        let shared = to_manifolds(solids)?
+            .into_iter()
+            .reduce(|shared, manifold| shared.intersection(&manifold))
+            .unwrap_or_else(Manifold::empty);
+        to_result(&shared)
+    }
+
+    fn subtract(&self, base: &Solid, tools: &[Solid]) -> Result<Solid, BooleanError> {
+        to_result(&to_manifold(base)?.difference(&join(to_manifolds(tools)?)))
     }
 }

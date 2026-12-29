@@ -62,7 +62,7 @@ pub fn assert_measures(solid: &Solid, expected_volume: f64, expected_area: f64) 
 }
 
 pub fn build(recipe: &str) -> Solid {
-    let solid = build_solid(&parse_shape(recipe).expect("recipe"));
+    let solid = build_solid(&parse_shape(recipe).expect("recipe")).expect("solid");
     assert_closed(&solid);
     solid
 }

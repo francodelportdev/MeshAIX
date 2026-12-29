@@ -1,0 +1,13 @@
+{
+  "op": "union",
+  "shapes": [
+    { "op": "cylinder", "radius": 0.25, "height": 0.5, "wall": 0.02 },
+    {
+      "op": "subtract",
+      "from": { "op": "torus", "radius": 0.24, "tube_radius": 0.012, "axis": "y" },
+      "tools": [{ "op": "box", "size": [0.6, 0.1, 0.4], "position": [0, 0, -0.2] }],
+      "position": [0, 0, 0.2]
+    }
+  ],
+  "position": [0, 0, -0.1]
+}

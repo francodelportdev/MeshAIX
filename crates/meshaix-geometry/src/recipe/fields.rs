@@ -1,7 +1,8 @@
 use serde_json::{Map, Value};
 
 use super::RecipeError;
-use crate::Axis;
+use crate::build::field_path;
+use crate::{Axis, Opening};
 
 const MIN_SEGMENTS: u32 = 3;
 const MAX_SEGMENTS: u32 = 128;
@@ -39,24 +40,34 @@ pub const SCALE: Range = Range {
 /// Reads the fields of one shape, reporting where each problem is.
 pub struct Fields<'a> {
     map: &'a Map<String, Value>,
+    path: &'a str,
     example: &'static str,
 }
 
 impl<'a> Fields<'a> {
-    pub fn new(value: &'a Value, example: &'static str) -> Result<Self, RecipeError> {
+    pub fn new(
+        value: &'a Value,
+        path: &'a str,
+        example: &'static str,
+    ) -> Result<Self, RecipeError> {
         let Value::Object(map) = value else {
             return Err(RecipeError {
-                path: String::new(),
+                path: path.to_owned(),
                 problem: format!("a shape must be an object, got {value}"),
                 example,
             });
         };
-        Ok(Self { map, example })
+        Ok(Self { map, path, example })
     }
 
-    pub fn error(&self, path: &str, problem: String) -> RecipeError {
+    /// Where a field is in the whole recipe, such as `tools[0].size`.
+    pub fn path_of(&self, field: &str) -> String {
+        field_path(self.path, field)
+    }
+
+    pub fn error(&self, field: &str, problem: String) -> RecipeError {
         RecipeError {
-            path: path.to_owned(),
+            path: self.path_of(field),
             problem,
             example: self.example,
         }
@@ -101,6 +112,23 @@ impl<'a> Fields<'a> {
             _ => Err(self.error(
                 "axis",
                 format!("must be \"x\", \"y\" or \"z\", got {value}"),
+            )),
+        }
+    }
+
+    /// Reads `open`, the ends of a hollow shape without a wall.
+    pub fn opening(&self) -> Result<Option<Opening>, RecipeError> {
+        let Some(value) = self.map.get("open") else {
+            return Ok(None);
+        };
+        match value.as_str() {
+            Some("top") => Ok(Some(Opening::Top)),
+            Some("bottom") => Ok(Some(Opening::Bottom)),
+            Some("both") => Ok(Some(Opening::Both)),
+            Some("none") => Ok(Some(Opening::None)),
+            _ => Err(self.error(
+                "open",
+                format!("must be \"top\", \"bottom\", \"both\" or \"none\", got {value}"),
             )),
         }
     }

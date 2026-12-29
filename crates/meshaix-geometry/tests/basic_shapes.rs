@@ -149,7 +149,7 @@ fn gives_solids_that_can_be_cut() {
                 .collect(),
             ..cuboid([2.0; 3])
         };
-        let cut = ManifoldBackend.subtract(&solid, &half).expect("cut");
+        let cut = ManifoldBackend.subtract(&solid, &[half]).expect("cut");
         assert_closed(&cut);
         assert_near(volume(&cut) / volume(&solid), 0.5, 1e-9);
     }

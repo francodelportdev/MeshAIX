@@ -1,0 +1,21 @@
+{
+  "op": "union",
+  "shapes": [
+    { "op": "box", "size": [0.8, 0.5, 0.4], "wall": 0.04 },
+    {
+      "op": "subtract",
+      "from": {
+        "op": "cylinder",
+        "radius": 0.25,
+        "height": 0.8,
+        "axis": "x",
+        "wall": 0.04,
+        "open": "none"
+      },
+      "tools": [{ "op": "box", "size": [1, 0.6, 0.3], "position": [0, 0, -0.15] }],
+      "rotation": [-70, 0, 0],
+      "position": [0, 0.165, 0.425]
+    }
+  ],
+  "position": [0, 0, -0.2]
+}

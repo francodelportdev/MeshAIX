@@ -21,6 +21,12 @@ pub fn auto_segments(radius: f64) -> u32 {
         .clamp(MIN_AUTO_SEGMENTS, MAX_AUTO_SEGMENTS)
 }
 
+/// Distance from the center to the middle of a flat side.
+pub fn flat_radius(radius: f64, segments: u32) -> f64 {
+    let (_, cos) = sin_cos_degrees(180.0 / f64::from(segments));
+    radius * cos
+}
+
 /// Builds a sphere centered at the origin.
 pub fn sphere(radius: f64, segments: u32) -> Solid {
     let bands = (segments / 2).max(2);

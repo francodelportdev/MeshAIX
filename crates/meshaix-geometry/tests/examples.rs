@@ -8,7 +8,7 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 fn mesh_hash(recipe: &str) -> u64 {
-    let solid = build_solid(&parse_shape(recipe).expect("recipe"));
+    let solid = build_solid(&parse_shape(recipe).expect("recipe")).expect("solid");
     hash(&encode_maix(&flat_shaded_mesh(&solid)).expect("mesh"))
 }
 
@@ -85,6 +85,31 @@ fn builds_the_same_meshes_on_every_platform() {
             "vase",
             include_str!("../../../examples/vase.json"),
             0x5704_20a5_79c1_ce5e,
+        ),
+        (
+            "die",
+            include_str!("../../../examples/die.json"),
+            0xda93_2527_8904_86ae,
+        ),
+        (
+            "open-chest",
+            include_str!("../../../examples/open-chest.json"),
+            0x0dbc_1f50_37bd_d209,
+        ),
+        (
+            "pail",
+            include_str!("../../../examples/pail.json"),
+            0xcdaf_a19d_faf6_5687,
+        ),
+        (
+            "ring",
+            include_str!("../../../examples/ring.json"),
+            0xfc76_d800_1e61_83c4,
+        ),
+        (
+            "tray",
+            include_str!("../../../examples/tray.json"),
+            0x7248_6a38_d0e2_5e2b,
         ),
     ];
     let hashes = examples.map(|(name, recipe, _)| (name, mesh_hash(recipe)));
