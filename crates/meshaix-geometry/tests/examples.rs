@@ -1,4 +1,4 @@
-use meshaix_geometry::{build_solid, encode_maix, flat_shaded_mesh, parse_shape};
+use meshaix_geometry::{build_solid, encode_maix, parse_shape, shaded_mesh};
 
 /// FNV-1a, which gives the same value on every platform and Rust version.
 fn hash(bytes: &[u8]) -> u64 {
@@ -9,7 +9,7 @@ fn hash(bytes: &[u8]) -> u64 {
 
 fn mesh_hash(recipe: &str) -> u64 {
     let solid = build_solid(&parse_shape(recipe).expect("recipe")).expect("solid");
-    hash(&encode_maix(&flat_shaded_mesh(&solid)).expect("mesh"))
+    hash(&encode_maix(&shaded_mesh(&solid)).expect("mesh"))
 }
 
 /// Every platform in CI compares its meshes with these values.
@@ -19,97 +19,102 @@ fn builds_the_same_meshes_on_every_platform() {
         (
             "box",
             include_str!("../../../examples/box.json"),
-            0x9006_e4a1_be45_9fab,
+            0x5029_fa39_ae3e_2f44,
         ),
         (
             "rotated-box",
             include_str!("../../../examples/rotated-box.json"),
-            0x229b_9769_bbd7_e51f,
+            0x4217_2887_2a12_f0f8,
         ),
         (
             "scaled-moved-box",
             include_str!("../../../examples/scaled-moved-box.json"),
-            0x18ce_df67_9540_6d3f,
+            0x9192_a962_d7ae_6108,
         ),
         (
             "sphere",
             include_str!("../../../examples/sphere.json"),
-            0x3037_472f_5974_4f9b,
+            0x6d42_bbb5_aa81_18e5,
         ),
         (
             "cylinder",
             include_str!("../../../examples/cylinder.json"),
-            0x45a2_8ee6_6428_ea8b,
+            0x4cd9_8afc_012e_2c5b,
         ),
         (
             "wheel",
             include_str!("../../../examples/wheel.json"),
-            0x170e_cb68_5a26_082b,
+            0x51a4_1120_d17f_893f,
         ),
         (
             "cone",
             include_str!("../../../examples/cone.json"),
-            0x6e4c_3293_304f_cceb,
+            0x06ed_371b_c3b0_43d1,
         ),
         (
             "bucket",
             include_str!("../../../examples/bucket.json"),
-            0x9128_e6bf_f29e_8813,
+            0x6ded_3f66_8a59_a7f7,
         ),
         (
             "pyramid",
             include_str!("../../../examples/pyramid.json"),
-            0xa07b_35f0_43ae_81f8,
+            0x3862_4442_3ae7_b8e4,
         ),
         (
             "torus",
             include_str!("../../../examples/torus.json"),
-            0xd6fe_2b73_2ca8_ee0b,
+            0x8ec8_5b4b_5691_63ce,
         ),
         (
             "low-poly-sphere",
             include_str!("../../../examples/low-poly-sphere.json"),
-            0xcdee_5238_9f0a_0764,
+            0xe76c_1d9f_debc_034b,
         ),
         (
             "star",
             include_str!("../../../examples/star.json"),
-            0x6dda_f29f_f9bb_fc1b,
+            0xfebd_e68c_1203_c3ac,
         ),
         (
             "bracket",
             include_str!("../../../examples/bracket.json"),
-            0x474d_b55d_0ed3_0f0b,
+            0xeced_bac9_ac20_c904,
         ),
         (
             "vase",
             include_str!("../../../examples/vase.json"),
-            0x5704_20a5_79c1_ce5e,
+            0xda88_1078_d9ca_ea65,
         ),
         (
             "die",
             include_str!("../../../examples/die.json"),
-            0xda93_2527_8904_86ae,
+            0xa415_6cb5_2337_7d98,
         ),
         (
             "open-chest",
             include_str!("../../../examples/open-chest.json"),
-            0x0dbc_1f50_37bd_d209,
+            0xf4e4_1ffc_2c62_2f8d,
         ),
         (
             "pail",
             include_str!("../../../examples/pail.json"),
-            0xcdaf_a19d_faf6_5687,
+            0x90ad_acc6_d2c0_5298,
         ),
         (
             "ring",
             include_str!("../../../examples/ring.json"),
-            0xfc76_d800_1e61_83c4,
+            0x6146_5c67_3ef2_2f85,
         ),
         (
             "tray",
             include_str!("../../../examples/tray.json"),
-            0x7248_6a38_d0e2_5e2b,
+            0xe304_3a2d_96d2_77c0,
+        ),
+        (
+            "cut-cylinder",
+            include_str!("../../../examples/cut-cylinder.json"),
+            0x6bd8_6a83_7fe0_79c9,
         ),
     ];
     let hashes = examples.map(|(name, recipe, _)| (name, mesh_hash(recipe)));

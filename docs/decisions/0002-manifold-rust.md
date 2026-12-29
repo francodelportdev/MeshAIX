@@ -22,3 +22,7 @@ The version is pinned because a new one may change the resulting meshes. Update 
 `tests/combined_shapes.rs` covers union, intersection and subtraction between curved shapes. A temporary test on 2026-12-28 also combined 4,000 random pairs, many with matching or rotated faces. Every mesh was closed and the volumes agreed within 1e-12 m³.
 
 The library adds shapes one by one, which gets slow with many. `ManifoldBackend` joins the tools in pairs and cuts once: 200 spheres take about 0.6 s in a release build.
+
+The library keeps the number of the original face of every triangle, which smooth normals need. In 4,500 random operations, all 1.4 million triangles kept the right one. After nested cuts, 7 of 7.1 million named a wrong face, so `Surfaces` checks each triangle against its face and shades the wrong ones flat.
+
+Carrying the normals inside the library was ruled out. It mixed some of them up where a solid touches itself.

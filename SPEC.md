@@ -232,6 +232,7 @@ indices:   u32
 
 - Unidades en metros y eje Z hacia arriba. Convertir a Y hacia arriba al exportar GLB.
 - La misma receta da siempre el mismo resultado, también entre sistemas operativos. Las funciones trigonométricas usan `libm`, en Rust puro, y el CI compara las mallas de `examples/` en Fedora, Ubuntu y Windows.
+- Las curvas se ven lisas desde 16 lados; con menos, se ve cada cara, al estilo low poly. En un perfil, un vértice es liso si gira tan poco como un círculo de 16 lados (22,5°). Tapas, esquinas y bordes de cortes quedan filosos.
 - El motor corre fuera del hilo de la interfaz: el visor sigue respondiendo mientras calcula.
 - `manifold-rust` queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
 - Rechazar medidas nulas, negativas o no numéricas, y campos desconocidos. Cada error dice qué campo falla, qué valor llegó y un ejemplo correcto.

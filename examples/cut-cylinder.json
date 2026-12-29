@@ -1,0 +1,5 @@
+{
+  "op": "subtract",
+  "from": { "op": "cylinder", "radius": 0.4, "height": 1 },
+  "tools": [{ "op": "cylinder", "radius": 0.2, "height": 1, "axis": "y" }]
+}

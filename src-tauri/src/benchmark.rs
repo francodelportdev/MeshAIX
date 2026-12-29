@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 use std::time::Instant;
 
-use meshaix_geometry::{EncodeError, Solid, encode_maix, flat_shaded_mesh};
+use meshaix_geometry::{EncodeError, Solid, encode_maix, shaded_mesh};
 use tauri::ipc::Response;
 
 const RING_SEGMENTS: u32 = 500;
@@ -35,19 +35,22 @@ fn torus_quad(ring: u32, tube: u32) -> [[u32; 3]; 2] {
 fn torus() -> Solid {
     let cells =
         || (0..RING_SEGMENTS).flat_map(|ring| (0..TUBE_SEGMENTS).map(move |tube| (ring, tube)));
-    Solid {
-        positions: cells()
+    Solid::flat(
+        cells()
             .map(|(ring, tube)| torus_point(ring, tube))
             .collect(),
-        triangles: cells()
+        cells()
             .flat_map(|(ring, tube)| torus_quad(ring, tube))
             .collect(),
-    }
+        (0..2 * RING_SEGMENTS * TUBE_SEGMENTS)
+            .map(|triangle| triangle / 2)
+            .collect(),
+    )
 }
 
 fn build_mesh_bytes() -> Result<Vec<u8>, EncodeError> {
     let start = Instant::now();
-    let mesh = flat_shaded_mesh(&torus());
+    let mesh = shaded_mesh(&torus());
     let built_ms = start.elapsed().as_secs_f64() * 1000.0;
     let bytes = encode_maix(&mesh)?;
     let encoded_ms = start.elapsed().as_secs_f64() * 1000.0;
