@@ -1,5 +1,6 @@
 use super::RecipeError;
 use super::fields::{Fields, LENGTH, Range};
+use super::profile::{read_extrude_profile, read_revolve_profile};
 use crate::{Axis, Geometry};
 
 /// How to read one operation, with a valid example for its errors.
@@ -9,7 +10,7 @@ pub struct Operation {
     pub read: fn(&Fields) -> Result<Geometry, RecipeError>,
 }
 
-pub const OPERATIONS: [Operation; 5] = [
+pub const OPERATIONS: [Operation; 7] = [
     Operation {
         name: "box",
         example: r#"{ "op": "box", "size": [0.8, 0.5, 0.4] }"#,
@@ -34,6 +35,16 @@ pub const OPERATIONS: [Operation; 5] = [
         name: "torus",
         example: r#"{ "op": "torus", "radius": 0.3, "tube_radius": 0.05 }"#,
         read: read_torus,
+    },
+    Operation {
+        name: "extrude",
+        example: r#"{ "op": "extrude", "profile": [[0, 0], [0.4, 0], [0, 0.3]], "height": 0.1 }"#,
+        read: read_extrude,
+    },
+    Operation {
+        name: "revolve",
+        example: r#"{ "op": "revolve", "profile": [[0, 0], [0.3, 0], [0.2, 0.5], [0, 0.5]] }"#,
+        read: read_revolve,
     },
 ];
 
@@ -91,6 +102,22 @@ fn read_torus(fields: &Fields) -> Result<Geometry, RecipeError> {
         radius,
         tube_radius,
         axis: fields.axis()?.unwrap_or(Axis::Z),
+        segments: fields.segments()?,
+    })
+}
+
+fn read_extrude(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["profile", "height", "segments"])?;
+    Ok(Geometry::Extrude {
+        profile: read_extrude_profile(fields)?,
+        height: fields.number("height", LENGTH)?,
+    })
+}
+
+fn read_revolve(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["profile", "segments"])?;
+    Ok(Geometry::Revolve {
+        profile: read_revolve_profile(fields)?,
         segments: fields.segments()?,
     })
 }

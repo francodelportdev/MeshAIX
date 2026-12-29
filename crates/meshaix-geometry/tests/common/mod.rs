@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use meshaix_geometry::Solid;
+use meshaix_geometry::{Solid, build_solid, parse_shape};
 
 const TOLERANCE: f64 = 1e-9;
 
@@ -59,4 +59,14 @@ pub fn assert_measures(solid: &Solid, expected_volume: f64, expected_area: f64) 
     let (volume, area) = (volume(solid), area(solid));
     assert!((volume - expected_volume).abs() < TOLERANCE, "{volume}");
     assert!((area - expected_area).abs() < TOLERANCE, "{area}");
+}
+
+pub fn build(recipe: &str) -> Solid {
+    let solid = build_solid(&parse_shape(recipe).expect("recipe"));
+    assert_closed(&solid);
+    solid
+}
+
+pub fn assert_near(value: f64, expected: f64, tolerance: f64) {
+    assert!((value - expected).abs() <= tolerance, "{value}, {expected}");
 }

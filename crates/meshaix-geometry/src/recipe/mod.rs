@@ -1,5 +1,6 @@
 mod fields;
 mod operations;
+mod profile;
 
 use std::error::Error;
 use std::fmt;

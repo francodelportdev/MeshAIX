@@ -2,14 +2,8 @@ mod common;
 
 use std::f64::consts::PI;
 
-use common::{assert_closed, volume};
-use meshaix_geometry::{BooleanBackend, ManifoldBackend, Solid, build_solid, cuboid, parse_shape};
-
-fn build(recipe: &str) -> Solid {
-    let solid = build_solid(&parse_shape(recipe).expect("recipe"));
-    assert_closed(&solid);
-    solid
-}
+use common::{assert_closed, assert_near, build, volume};
+use meshaix_geometry::{BooleanBackend, ManifoldBackend, Solid, cuboid};
 
 fn bounds(solid: &Solid) -> [[f64; 3]; 2] {
     let limit = |pick: fn(f64, f64) -> f64| {
@@ -25,10 +19,6 @@ fn bounds(solid: &Solid) -> [[f64; 3]; 2] {
 
 fn polygon_area(radius: f64, sides: f64) -> f64 {
     sides / 2.0 * radius * radius * (2.0 * PI / sides).sin()
-}
-
-fn assert_near(value: f64, expected: f64, tolerance: f64) {
-    assert!((value - expected).abs() <= tolerance, "{value}, {expected}");
 }
 
 #[test]
