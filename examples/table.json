@@ -1,0 +1,24 @@
+{
+  "parts": [
+    {
+      "name": "Tabletop",
+      "shape": { "op": "box", "size": [1.2, 0.7, 0.04], "position": [0, 0, 0.72] }
+    },
+    {
+      "name": "Leg 1",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7], "position": [-0.525, -0.275, 0.35] }
+    },
+    {
+      "name": "Leg 2",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7], "position": [0.525, -0.275, 0.35] }
+    },
+    {
+      "name": "Leg 3",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7], "position": [-0.525, 0.275, 0.35] }
+    },
+    {
+      "name": "Leg 4",
+      "shape": { "op": "box", "size": [0.05, 0.05, 0.7], "position": [0.525, 0.275, 0.35] }
+    }
+  ]
+}

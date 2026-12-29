@@ -5,8 +5,9 @@
 | Path | Role |
 |---|---|
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
+| `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
-| `examples` | Recipes shown in the viewer. `tests/examples.rs` checks that they give the same mesh on every platform |
+| `examples` | Recipes shown in the viewer: a shape, or a list of `parts`. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
 | `src/viewer` | Reads engine meshes and shows them with Three.js |
 | `src/benchmark`, `src-tauri/src/benchmark.rs` | Temporary benchmarks, see [stage 0 results](stage-0-results.md) |
 
@@ -22,11 +23,24 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals of its original face.
 4. `shaded_mesh` turns the result into a `Mesh`, with box-projected UVs, one tile per meter. Equal vertices are stored once.
 5. `encode_maix` writes it in the MAIX binary format.
-6. The `shape_mesh` command does all of this outside the interface thread and returns the bytes as a binary response, without JSON.
+6. The `part_mesh` command returns the bytes of one part as a binary response, without JSON.
 7. `decodeMaix` validates them and returns typed arrays over the same buffer.
 8. The viewer loads the arrays into a `BufferGeometry`. A single root node converts Z up to Y up.
 
 Rotations match `THREE.Euler` with order `XYZ`. Rust and TypeScript are tested against the same `transforms.json`. Quarter turns are exact, so rotated faces can still coincide.
+
+## Parts
+
+`Scene::set_parts` creates or changes parts from a JSON request. It checks every name, reference and recipe first, then builds the shapes, and replaces the list of parts only at the end. If one part fails, nothing changes and the `SceneError` says which part and why.
+
+A part that is not in the request keeps its mesh. Copies of the scene share the meshes, so copying one is cheap.
+
+- `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
+- `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
+
+The `open_parts` command starts a new model, and `set_parts` changes the open one. Both work on a copy outside the interface thread and answer with the parts that changed. `useScene` then asks for those meshes only, one `part_mesh` per part. If a newer request starts meanwhile, the older one is rejected, so a slow part cannot replace a newer model.
+
+The viewer gives each part a color from a fixed list until materials arrive in stage 1b.
 
 ## MAIX format, version 1
 

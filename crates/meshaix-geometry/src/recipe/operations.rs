@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::fields::{COORDINATE, Fields, LENGTH, Range};
 use super::profile::{read_extrude_profile, read_revolve_profile};
-use super::{RecipeError, read_shape};
+use super::{RecipeError, read_shape_at};
 use crate::round::{auto_segments, flat_radius};
 use crate::{Axis, Geometry, Hollow, Opening, Shape};
 
@@ -296,7 +296,7 @@ fn read_radial_array(fields: &Fields) -> Result<Geometry, RecipeError> {
 }
 
 fn read_inner_shape(fields: &Fields, name: &str) -> Result<Box<Shape>, RecipeError> {
-    let shape = read_shape(fields.required(name)?, &fields.path_of(name))?;
+    let shape = read_shape_at(fields.required(name)?, &fields.path_of(name))?;
     Ok(Box::new(shape))
 }
 
@@ -323,7 +323,7 @@ fn read_shapes(fields: &Fields, name: &str, minimum: usize) -> Result<Vec<Shape>
     items
         .iter()
         .enumerate()
-        .map(|(index, item)| read_shape(item, &fields.path_of(&format!("{name}[{index}]"))))
+        .map(|(index, item)| read_shape_at(item, &fields.path_of(&format!("{name}[{index}]"))))
         .collect()
 }
 

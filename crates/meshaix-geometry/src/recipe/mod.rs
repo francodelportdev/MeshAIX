@@ -39,10 +39,16 @@ pub fn parse_shape(json: &str) -> Result<Shape, RecipeError> {
         problem: describe_json_error(&error),
         example: OPERATIONS[0].example,
     })?;
-    read_shape(&value, "")
+    read_shape(&value)
 }
 
-fn describe_json_error(error: &serde_json::Error) -> String {
+/// Reads a shape recipe that is already JSON data and checks every value.
+pub fn read_shape(value: &Value) -> Result<Shape, RecipeError> {
+    read_shape_at(value, "")
+}
+
+/// Explains why a text is not valid JSON.
+pub fn describe_json_error(error: &serde_json::Error) -> String {
     // The parser stops very deep recipes on its own, before their levels can be counted.
     if error.to_string().starts_with("recursion limit exceeded") {
         return format!(
@@ -54,7 +60,7 @@ fn describe_json_error(error: &serde_json::Error) -> String {
 }
 
 /// Reads a shape found at `path`, which is empty for the whole recipe.
-fn read_shape(value: &Value, path: &str) -> Result<Shape, RecipeError> {
+fn read_shape_at(value: &Value, path: &str) -> Result<Shape, RecipeError> {
     let fields = Fields::new(value, path, OPERATIONS[0].example)?;
     let name = fields.text("op")?;
     let Some(operation) = OPERATIONS.iter().find(|operation| operation.name == name) else {
