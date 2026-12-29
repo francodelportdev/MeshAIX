@@ -71,6 +71,21 @@ fn builds_the_same_meshes_on_every_platform() {
             include_str!("../../../examples/low-poly-sphere.json"),
             0xcdee_5238_9f0a_0764,
         ),
+        (
+            "star",
+            include_str!("../../../examples/star.json"),
+            0x6dda_f29f_f9bb_fc1b,
+        ),
+        (
+            "bracket",
+            include_str!("../../../examples/bracket.json"),
+            0x474d_b55d_0ed3_0f0b,
+        ),
+        (
+            "vase",
+            include_str!("../../../examples/vase.json"),
+            0x5704_20a5_79c1_ce5e,
+        ),
     ];
     let hashes = examples.map(|(name, recipe, _)| (name, mesh_hash(recipe)));
     let expected = examples.map(|(name, _, hash)| (name, hash));

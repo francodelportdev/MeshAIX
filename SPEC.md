@@ -195,6 +195,8 @@ Atajos, para que el modelo no tenga que calcular:
 - `loft`: une dos o más secciones, con `z` creciente. Todas tienen la misma cantidad de puntos, en el mismo orden, o todas son círculos. Los extremos quedan cerrados.
 - `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
 - `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, en cualquier sentido. En `extrude`, `loft` y `sweep` también puede ser `{ "circle": radio }`, y en `extrude`, además, `{ "rectangle": [ancho, alto] }`; los dos centrados.
+  - Se puede repetir el primer punto al final. Los puntos seguidos van a 0,1 mm o más.
+  - En `revolve`, el primer número es la distancia al eje: 0 o desde 0,1 mm.
 - Si una forma se cruza a sí misma, por ejemplo en una curva muy cerrada, se rechaza con un error.
 
 **Geometría binaria:** el motor entrega al visor los datos en binario (posiciones, normales, UV e índices), no en JSON. Usar la respuesta binaria de Tauri y cargarla directo en `BufferGeometry`.

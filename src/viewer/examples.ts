@@ -16,5 +16,6 @@ function fileName(path: string): string {
 /** Recipes from the `examples` folder, in alphabetical order. */
 export const EXAMPLES: Example[] = Object.entries(FILES).map(([path, recipe]) => ({
   name: fileName(path),
-  recipe: recipe.trim(),
+  // Prettier writes one line per point, which would cover the model.
+  recipe: JSON.stringify(JSON.parse(recipe)),
 }));

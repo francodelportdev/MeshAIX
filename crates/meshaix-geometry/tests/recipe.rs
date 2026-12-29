@@ -140,6 +140,46 @@ fn names_the_field_with_the_problem() {
             r#"{ "op": "box", "size": [1, 1, 1], "scale": [1, -1, 1] }"#,
             "scale[1]: must be a number",
         ),
+        (
+            r#"{ "op": "extrude", "height": 1 }"#,
+            r#"profile: missing field"#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": { "oval": 1 }, "height": 1 }"#,
+            r#"profile: must be a list of points [x, y], { "circle""#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": { "circle": -1 }, "height": 1 }"#,
+            r#"profile.circle: must be a number"#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": { "rectangle": [1] }, "height": 1 }"#,
+            r#"profile.rectangle: must be a list of 2 numbers, got [1]"#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": { "rectangle": [1, 1] }, "height": 1, "segments": 8 }"#,
+            r#"segments: only works when profile is a circle"#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": [[0, 0], [1, 0]], "height": 1 }"#,
+            r#"profile: must have from 3 to 256 points, got 2"#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": [[0, 0], [1, "a"], [0, 1]], "height": 1 }"#,
+            r#"profile[1][1]: must be a number"#,
+        ),
+        (
+            r#"{ "op": "extrude", "profile": [[0, 0], [1, 1], [1, 0], [0, 1]], "height": 1 }"#,
+            r#"profile: the side that starts at point 0 crosses or touches the side that starts at point 2"#,
+        ),
+        (
+            r#"{ "op": "revolve", "profile": { "circle": 1 } }"#,
+            r#"profile: must be a list of points [distance to the axis, height]"#,
+        ),
+        (
+            r#"{ "op": "revolve", "profile": [[0, 0], [-0.1, 0], [0, 1]] }"#,
+            r#"profile[1][0]: the distance to the axis must be 0 or at least 0.0001 m, got -0.1"#,
+        ),
         ("[]", "a shape must be an object"),
         (r#"{ "op": "box", "#, "not valid JSON"),
     ];

@@ -151,29 +151,29 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn required(&self, name: &str) -> Result<&'a Value, RecipeError> {
+    pub fn required(&self, name: &str) -> Result<&'a Value, RecipeError> {
         self.map
             .get(name)
             .ok_or_else(|| self.error(name, "missing field".to_owned()))
     }
 
-    fn read_vector(
+    pub fn read_vector<const N: usize>(
         &self,
         name: &str,
         value: &Value,
         range: Range,
-    ) -> Result<[f64; 3], RecipeError> {
-        let Some([x, y, z]) = value.as_array().map(Vec::as_slice) else {
-            return Err(self.error(name, format!("must be a list of 3 numbers, got {value}")));
+    ) -> Result<[f64; N], RecipeError> {
+        let Some(items) = value.as_array().filter(|items| items.len() == N) else {
+            return Err(self.error(name, format!("must be a list of {N} numbers, got {value}")));
         };
-        Ok([
-            self.read_number(&format!("{name}[0]"), x, range)?,
-            self.read_number(&format!("{name}[1]"), y, range)?,
-            self.read_number(&format!("{name}[2]"), z, range)?,
-        ])
+        let mut numbers = [0.0; N];
+        for (index, item) in items.iter().enumerate() {
+            numbers[index] = self.read_number(&format!("{name}[{index}]"), item, range)?;
+        }
+        Ok(numbers)
     }
 
-    fn read_number(&self, path: &str, value: &Value, range: Range) -> Result<f64, RecipeError> {
+    pub fn read_number(&self, path: &str, value: &Value, range: Range) -> Result<f64, RecipeError> {
         let Range { min, max, unit } = range;
         value
             .as_f64()
