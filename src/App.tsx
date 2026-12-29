@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Benchmark } from "./benchmark/Benchmark";
 import { MeshLoadBenchmark } from "./benchmark/MeshLoadBenchmark";
-import { CubeViewer } from "./viewer/CubeViewer";
+import { ExampleViewer } from "./viewer/ExampleViewer";
 import "./App.css";
 
 const BUTTON_CLASS = "rounded bg-neutral-700 px-3 py-2 text-white";
@@ -13,7 +13,7 @@ function App() {
   if (benchmark === "load") return <MeshLoadBenchmark />;
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-neutral-900">
-      <CubeViewer />
+      <ExampleViewer />
       <div className="absolute bottom-4 left-4 flex gap-2">
         <button className={BUTTON_CLASS} onClick={() => setBenchmark("fps")}>
           Run benchmark

@@ -142,6 +142,35 @@ Operaciones de v0.1:
 | Repetir | `mirror`, `linear_array`, `radial_array` |
 | Cualquier forma | `position`, `rotation`, `scale` |
 
+Campos de cada operación:
+
+| Operación | Campos |
+|---|---|
+| `box` | `size` `[x, y, z]`; opcionales: `wall`, `open` |
+| `sphere` | `radius`; opcional: `segments` |
+| `cylinder` | `radius`, `height`; opcionales: `axis`, `segments`, `wall`, `open` |
+| `cone` | `radius`, `height`; opcionales: `top_radius` (0 por defecto), `axis`, `segments` |
+| `torus` | `radius`, hasta el centro del tubo, y `tube_radius`, menor que `radius`; opcionales: `axis`, `segments` |
+| `extrude` | `profile`, `height`; opcional: `segments`, si el perfil es un círculo |
+| `revolve` | `profile`, solo con puntos. Siempre da la vuelta completa; opcional: `segments` |
+| `union`, `intersect` | `shapes`, dos o más |
+| `subtract` | `from`, `tools` |
+| `mirror` | `shape`, `axis`. Conserva el original y le suma su reflejo |
+| `linear_array` | `shape`, `count`, `step` `[x, y, z]` |
+| `radial_array` | `shape`, `count`; opcional: `radius` |
+
+Atajos, para que el modelo no tenga que calcular:
+
+- `axis`: `"x"`, `"y"` o `"z"`; por defecto, `"z"`. Una rueda es un `cylinder` con `"axis": "x"`, sin girarlo. En `cone`, la punta mira hacia el lado positivo.
+- `wall`: espesor de pared en metros. Hace el hueco solo. Tiene que ser menor que la mitad del lado menor.
+- `open`: qué extremo queda abierto: `"top"`, `"bottom"`, `"both"` o `"none"`. Solo va con `wall`; por defecto, `"top"`. En un cilindro, `"top"` es el lado positivo de su eje.
+- `radius` en `radial_array`: aleja la forma del centro, hacia X, antes de repetirla alrededor de Z. Las copias giran para mirar hacia afuera.
+- `segments`: cuántos lados tiene una curva, de 3 a 128. Sirve para un estilo low poly y para prismas. Sin él, decide la app, entre 16 y 64 según el tamaño.
+  - En `sphere` y `torus` son los lados de la vuelta completa; el otro sentido usa la mitad.
+  - Con menos de 16 lados, la forma apoya una cara plana hacia el frente, y acostada con `axis` apoya una cara en el piso. Desde 16, si es múltiplo de 4, mide justo su diámetro.
+
+`scale` es un número para los tres ejes o `[x, y, z]`, siempre positivo. Para reflejar se usa `mirror`.
+
 `edge_radius`, `loft` y `sweep` llegan en la etapa 1c:
 
 ```json
@@ -165,7 +194,7 @@ Operaciones de v0.1:
 - `edge_radius`: redondea todos los bordes. Es opcional; sin él quedan filosos. En `box`, como máximo la mitad del lado menor. En `cylinder`, como máximo el radio o la mitad de la altura, lo que sea menor.
 - `loft`: une dos o más secciones, con `z` creciente. Todas tienen la misma cantidad de puntos, en el mismo orden, o todas son círculos. Los extremos quedan cerrados.
 - `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
-- `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, o `{ "circle": radio }`.
+- `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, en cualquier sentido. En `extrude`, `loft` y `sweep` también puede ser `{ "circle": radio }`, y en `extrude`, además, `{ "rectangle": [ancho, alto] }`; los dos centrados.
 - Si una forma se cruza a sí misma, por ejemplo en una curva muy cerrada, se rechaza con un error.
 
 **Geometría binaria:** el motor entrega al visor los datos en binario (posiciones, normales, UV e índices), no en JSON. Usar la respuesta binaria de Tauri y cargarla directo en `BufferGeometry`.
@@ -196,13 +225,28 @@ indices:   u32
 **Reglas del motor**
 
 - Unidades en metros y eje Z hacia arriba. Convertir a Y hacia arriba al exportar GLB.
-- La misma receta da siempre el mismo resultado.
+- La misma receta da siempre el mismo resultado, también entre sistemas operativos. Las funciones trigonométricas usan `libm`, en Rust puro, y el CI compara las mallas de `examples/` en Fedora, Ubuntu y Windows.
+- El motor corre fuera del hilo de la interfaz: el visor sigue respondiendo mientras calcula.
 - `manifold-rust` queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
-- Rechazar medidas nulas, negativas o no numéricas con un mensaje que el agente pueda corregir.
-- Límite de triángulos y de tiempo por pieza, para que una receta mala no cuelgue la app.
+- Rechazar medidas nulas, negativas o no numéricas, y campos desconocidos. Cada error dice qué campo falla, qué valor llegó y un ejemplo correcto.
+- Medidas de 0,0001 a 10.000 m, y `scale` de 0,001 a 1.000.
+- Límites por pieza, para que una receta mala no cuelgue la app:
+
+| Límite | Valor |
+|---|---|
+| Triángulos | 50.000 |
+| Formas, contando repeticiones | 256 |
+| Niveles anidados | 16 |
+| Puntos por perfil | 256 |
+| Tiempo | 5 s |
+
+El tiempo es la última red, porque depende de la PC. La guía del agente pide muchos menos triángulos: 100.000 es la meta para todo el modelo.
+
 - No copiar código de Sculta.
 
 ### Piezas
+
+Las piezas, sus nombres y sus relaciones viven en `meshaix-scene`, otro crate sin dependencias de Tauri ni de la interfaz. Usa `meshaix-geometry` para construir cada forma.
 
 - El `part_id` lo crea la app y no cambia al modificar la receta.
 - Todo campo `part_id` acepta el ID o el alias. La app lo resuelve y guarda siempre el ID.
@@ -530,8 +574,8 @@ Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan ma
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
 Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
-Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
-Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
+Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
+Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
 **1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles y `sweep` por un camino.
 Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
@@ -621,7 +665,7 @@ La documentación se actualiza en el mismo pull request que cambia el comportami
 
 ### Pruebas y verificación
 
-- Pruebas automáticas para: ciclo del agente con un proveedor simulado, operaciones del motor, formato binario, detección de referencias, deshacer, guardar y abrir, exportar GLB.
+- Pruebas automáticas para: ciclo del agente con un proveedor simulado, operaciones del motor (incluido que `mirror` conserve la malla cerrada y con volumen positivo), mismas mallas en Fedora, Ubuntu y Windows, formato binario, detección de referencias, deshacer, guardar y abrir, exportar GLB.
 - Verificar las opciones de Claude Code y la API de Manifold contra la versión instalada, y la de cada API contra su documentación. No de memoria.
 
 ## 14. Primer mensaje para el agente que programe la app

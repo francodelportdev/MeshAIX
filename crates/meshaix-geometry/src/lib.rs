@@ -1,13 +1,22 @@
 //! Geometry engine of MeshAIX, independent of the app shell and the interface.
 
 mod boolean;
+mod lathe;
 mod maix;
 mod mesh;
+mod recipe;
+mod round;
 mod shading;
+mod shape;
 mod solid;
+mod transform;
+mod trigonometry;
 
 pub use boolean::{BooleanBackend, BooleanError, ManifoldBackend};
 pub use maix::{DecodeError, EncodeError, decode_maix, encode_maix};
 pub use mesh::{Mesh, Vertex};
+pub use recipe::{RecipeError, parse_shape};
 pub use shading::flat_shaded_mesh;
+pub use shape::{Axis, Geometry, Shape, build_solid};
 pub use solid::{Solid, cuboid};
+pub use transform::Transform;

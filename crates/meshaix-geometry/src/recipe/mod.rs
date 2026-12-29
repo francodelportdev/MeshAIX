@@ -1,0 +1,71 @@
+mod fields;
+mod operations;
+
+use std::error::Error;
+use std::fmt;
+
+use serde_json::Value;
+
+use crate::{Shape, Transform};
+use fields::{ANGLE, COORDINATE, Fields, SCALE};
+use operations::OPERATIONS;
+
+/// Why a recipe is not valid, written so an agent can fix it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecipeError {
+    /// Where the problem is, such as `size[1]`. Empty for the whole recipe.
+    pub path: String,
+    pub problem: String,
+    pub example: &'static str,
+}
+
+impl fmt::Display for RecipeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.path.is_empty() {
+            write!(f, "{}: ", self.path)?;
+        }
+        write!(f, "{}. Example: {}", self.problem, self.example)
+    }
+}
+
+impl Error for RecipeError {}
+
+/// Reads a shape recipe from JSON and checks every value.
+pub fn parse_shape(json: &str) -> Result<Shape, RecipeError> {
+    let value: Value = serde_json::from_str(json).map_err(|error| RecipeError {
+        path: String::new(),
+        problem: format!("not valid JSON: {error}"),
+        example: OPERATIONS[0].example,
+    })?;
+    read_shape(&value)
+}
+
+fn read_shape(value: &Value) -> Result<Shape, RecipeError> {
+    let fields = Fields::new(value, OPERATIONS[0].example)?;
+    let name = fields.text("op")?;
+    let Some(operation) = OPERATIONS.iter().find(|operation| operation.name == name) else {
+        let known = OPERATIONS.map(|operation| operation.name).join(", ");
+        return Err(fields.error(
+            "op",
+            format!("unknown operation \"{name}\", use one of: {known}"),
+        ));
+    };
+    let fields = Fields::new(value, operation.example)?;
+    Ok(Shape {
+        geometry: (operation.read)(&fields)?,
+        transform: read_transform(&fields)?,
+    })
+}
+
+fn read_transform(fields: &Fields) -> Result<Transform, RecipeError> {
+    let default = Transform::default();
+    Ok(Transform {
+        scale: fields.scale(SCALE)?.unwrap_or(default.scale),
+        rotation: fields
+            .optional_vector("rotation", ANGLE)?
+            .unwrap_or(default.rotation),
+        position: fields
+            .optional_vector("position", COORDINATE)?
+            .unwrap_or(default.position),
+    })
+}

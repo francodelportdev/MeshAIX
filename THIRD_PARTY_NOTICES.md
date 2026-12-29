@@ -12,6 +12,11 @@ Libraries used by the MeshAIX geometry engine. Those offered under several licen
 | rustc-hash | 2.1.5 | Apache-2.0 | The Rust Project Developers | https://github.com/rust-lang/rustc-hash |
 | cfg-if | 1.0.5 | Apache-2.0 | 2014 Alex Crichton | https://github.com/rust-lang/cfg-if |
 | static_assertions | 1.1.0 | Apache-2.0 | 2017 Nikolai Vazquez | https://github.com/nvzqz/static-assertions-rs |
+| libm | 0.2.16 | MIT | 2018 Jorge Aparicio and others, see below | https://github.com/rust-lang/compiler-builtins |
+| serde_json, serde_core | 1.0.157, 1.0.230 | Apache-2.0 | Erick Tryzelaar, David Tolnay | https://github.com/serde-rs |
+| itoa | 1.0.19 | Apache-2.0 | David Tolnay | https://github.com/dtolnay/itoa |
+| zmij | 1.0.23 | MIT | David Tolnay | https://github.com/dtolnay/zmij |
+| memchr | 2.8.4 | MIT | 2015 Andrew Gallant | https://github.com/BurntSushi/memchr |
 
 `manifold-rust` is a port of [Manifold](https://github.com/elalish/manifold), by Emmett Lalish and contributors, licensed under Apache-2.0.
 
@@ -60,6 +65,64 @@ Initial modifications (at version 0.1.0) on the `ibig` library:
 
 The other modifications from later versions can be found in the CHANGELOG.md
 ````
+
+## Copyright notices from libm
+
+```text
+This Rust library contains the following copyrights:
+
+    Copyright (c) 2018 Jorge Aparicio
+
+Portions of this software are derived from third-party works licensed under
+terms compatible with the above MIT license:
+
+* musl libc https://www.musl-libc.org/. This library contains the following
+  copyright:
+
+      Copyright © 2005-2020 Rich Felker, et al.
+
+* The CORE-MATH project https://core-math.gitlabpages.inria.fr/. CORE-MATH
+  routines are available under the MIT license on a per-file basis.
+
+The musl libc COPYRIGHT file also includes the following notice relevant to
+math portions of the library:
+
+------------------------------------------------------------------------------
+Much of the math library code (src/math/* and src/complex/*) is
+Copyright © 1993,2004 Sun Microsystems or
+Copyright © 2003-2011 David Schultz or
+Copyright © 2003-2009 Steven G. Kargl or
+Copyright © 2003-2009 Bruce D. Evans or
+Copyright © 2008 Stephen L. Moshier or
+Copyright © 2017-2018 Arm Limited
+and labelled as such in comments in the individual source files. All
+have been licensed under extremely permissive terms.
+------------------------------------------------------------------------------
+
+Copyright notices are retained in src/* files where relevant.
+```
+
+## MIT License
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
 
 ## Apache License 2.0
 
