@@ -18,7 +18,7 @@ impl fmt::Display for BooleanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidInput { reason } => write!(f, "shape is not a valid solid: {reason}"),
-            Self::Failed { reason } => write!(f, "could not cut the shape: {reason}"),
+            Self::Failed { reason } => write!(f, "could not combine the shapes: {reason}"),
         }
     }
 }
@@ -27,6 +27,12 @@ impl Error for BooleanError {}
 
 /// Combines closed solids, hiding the library that does the work.
 pub trait BooleanBackend {
-    /// Removes from `base` the volume it shares with `tool`.
-    fn subtract(&self, base: &Solid, tool: &Solid) -> Result<Solid, BooleanError>;
+    /// Joins solids into one.
+    fn union(&self, solids: &[Solid]) -> Result<Solid, BooleanError>;
+
+    /// Keeps the volume that every solid shares, which may be empty.
+    fn intersect(&self, solids: &[Solid]) -> Result<Solid, BooleanError>;
+
+    /// Removes every tool from `base`, which may leave nothing.
+    fn subtract(&self, base: &Solid, tools: &[Solid]) -> Result<Solid, BooleanError>;
 }

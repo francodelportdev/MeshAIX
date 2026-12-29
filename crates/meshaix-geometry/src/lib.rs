@@ -1,7 +1,9 @@
 //! Geometry engine of MeshAIX, independent of the app shell and the interface.
 
 mod boolean;
+mod build;
 mod contour;
+mod hollow;
 mod lathe;
 mod maix;
 mod mesh;
@@ -15,11 +17,13 @@ mod transform;
 mod trigonometry;
 
 pub use boolean::{BooleanBackend, BooleanError, ManifoldBackend};
+pub use build::{BuildError, build_solid};
 pub use contour::{Contour, ContourError};
+pub use hollow::{Hollow, Opening};
 pub use maix::{DecodeError, EncodeError, decode_maix, encode_maix};
 pub use mesh::{Mesh, Vertex};
 pub use recipe::{RecipeError, parse_shape};
 pub use shading::flat_shaded_mesh;
-pub use shape::{Axis, ExtrudeProfile, Geometry, Shape, build_solid};
+pub use shape::{Axis, ExtrudeProfile, Geometry, Shape};
 pub use solid::{Solid, cuboid};
 pub use transform::Transform;

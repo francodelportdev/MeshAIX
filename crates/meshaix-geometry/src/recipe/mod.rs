@@ -38,11 +38,12 @@ pub fn parse_shape(json: &str) -> Result<Shape, RecipeError> {
         problem: format!("not valid JSON: {error}"),
         example: OPERATIONS[0].example,
     })?;
-    read_shape(&value)
+    read_shape(&value, "")
 }
 
-fn read_shape(value: &Value) -> Result<Shape, RecipeError> {
-    let fields = Fields::new(value, OPERATIONS[0].example)?;
+/// Reads a shape found at `path`, which is empty for the whole recipe.
+fn read_shape(value: &Value, path: &str) -> Result<Shape, RecipeError> {
+    let fields = Fields::new(value, path, OPERATIONS[0].example)?;
     let name = fields.text("op")?;
     let Some(operation) = OPERATIONS.iter().find(|operation| operation.name == name) else {
         let known = OPERATIONS.map(|operation| operation.name).join(", ");
@@ -51,7 +52,7 @@ fn read_shape(value: &Value) -> Result<Shape, RecipeError> {
             format!("unknown operation \"{name}\", use one of: {known}"),
         ));
     };
-    let fields = Fields::new(value, operation.example)?;
+    let fields = Fields::new(value, path, operation.example)?;
     Ok(Shape {
         geometry: (operation.read)(&fields)?,
         transform: read_transform(&fields)?,

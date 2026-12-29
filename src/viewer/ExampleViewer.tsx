@@ -85,7 +85,9 @@ export function ExampleViewer() {
       </Canvas>
       <section className="absolute left-4 right-4 top-4 flex flex-col gap-3 text-sm text-white">
         <ExamplePicker selected={example} onSelect={setExample} />
-        <pre className="whitespace-pre-wrap font-mono text-neutral-300">{example.recipe}</pre>
+        <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-neutral-300">
+          {example.recipe}
+        </pre>
         {error && (
           <p role="alert" className="font-mono text-red-400">
             {error}

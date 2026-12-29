@@ -13,9 +13,9 @@ fn moved(mut solid: Solid, offset: [f64; 3]) -> Solid {
     solid
 }
 
-fn cut_cube(tool: &Solid) -> Solid {
+fn cut_cube(tool: Solid) -> Solid {
     ManifoldBackend
-        .subtract(&cuboid([1.0; 3]), tool)
+        .subtract(&cuboid([1.0; 3]), &[tool])
         .expect("cut")
 }
 
@@ -35,28 +35,28 @@ fn builds_a_closed_box() {
 
 #[test]
 fn cuts_a_square_hole_through_a_cube() {
-    let solid = cut_cube(&cuboid([0.5, 0.5, 2.0]));
+    let solid = cut_cube(cuboid([0.5, 0.5, 2.0]));
     assert_closed(&solid);
     assert_measures(&solid, 0.75, 7.5);
 }
 
 #[test]
 fn cuts_with_both_ends_flush_with_the_cube() {
-    let solid = cut_cube(&cuboid([0.5, 0.5, 1.0]));
+    let solid = cut_cube(cuboid([0.5, 0.5, 1.0]));
     assert_closed(&solid);
     assert_measures(&solid, 0.75, 7.5);
 }
 
 #[test]
 fn cuts_a_pocket_with_one_face_flush_with_the_cube() {
-    let solid = cut_cube(&moved(cuboid([0.5; 3]), [0.0, 0.0, 0.25]));
+    let solid = cut_cube(moved(cuboid([0.5; 3]), [0.0, 0.0, 0.25]));
     assert_closed(&solid);
     assert_measures(&solid, 0.875, 7.0);
 }
 
 #[test]
 fn repeats_the_same_result() {
-    let cut = || encode_maix(&flat_shaded_mesh(&cut_cube(&cuboid([0.5, 0.5, 2.0])))).expect("mesh");
+    let cut = || encode_maix(&flat_shaded_mesh(&cut_cube(cuboid([0.5, 0.5, 2.0])))).expect("mesh");
     let first = cut();
     for _ in 0..20 {
         assert_eq!(cut(), first);
@@ -65,13 +65,13 @@ fn repeats_the_same_result() {
 
 #[test]
 fn keeps_the_edges_of_a_cut_sharp() {
-    assert_sharp(&flat_shaded_mesh(&cut_cube(&cuboid([0.5, 0.5, 2.0]))));
+    assert_sharp(&flat_shaded_mesh(&cut_cube(cuboid([0.5, 0.5, 2.0]))));
 }
 
 #[test]
 fn rejects_an_open_shape() {
     let mut open = cuboid([1.0; 3]);
     open.triangles.pop();
-    let result = ManifoldBackend.subtract(&open, &cuboid([0.5; 3]));
+    let result = ManifoldBackend.subtract(&open, &[cuboid([0.5; 3])]);
     assert!(matches!(result, Err(BooleanError::InvalidInput { .. })));
 }

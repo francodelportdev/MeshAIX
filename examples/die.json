@@ -1,0 +1,33 @@
+{
+  "op": "subtract",
+  "from": {
+    "op": "intersect",
+    "shapes": [
+      { "op": "box", "size": [0.8, 0.8, 0.8] },
+      { "op": "sphere", "radius": 0.56 }
+    ]
+  },
+  "tools": [
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0, 0, 0.4] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.2, -0.4, -0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.2, -0.4, 0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.4, -0.2, -0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.4, 0, 0] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.4, 0.2, 0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.4, -0.2, -0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.4, -0.2, 0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.4, 0.2, -0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.4, 0.2, 0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.2, 0.4, -0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.2, 0.4, 0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.2, 0.4, -0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.2, 0.4, 0.2] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0, 0.4, 0] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.2, -0.2, -0.4] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.2, 0.2, -0.4] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.2, -0.2, -0.4] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.2, 0.2, -0.4] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [-0.2, 0, -0.4] },
+    { "op": "sphere", "radius": 0.07, "segments": 12, "position": [0.2, 0, -0.4] }
+  ]
+}

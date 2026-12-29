@@ -22,6 +22,7 @@ fn reads_a_box() {
     let expected = Shape {
         geometry: Geometry::Box {
             size: [1.0, 2.0, 3.0],
+            hollow: None,
         },
         transform: Transform::default(),
     };
@@ -58,7 +59,7 @@ fn places_points_like_three_js() {
 #[test]
 fn keeps_quarter_turns_exact() {
     let recipe = r#"{ "op": "box", "size": [1, 2, 4], "rotation": [90, 0, -270] }"#;
-    let solid = build_solid(&parse_shape(recipe).expect("shape"));
+    let solid = build_solid(&parse_shape(recipe).expect("shape")).expect("solid");
     for position in solid.positions {
         assert_eq!(position.map(f64::abs), [1.0, 2.0, 0.5]);
     }
@@ -179,6 +180,42 @@ fn names_the_field_with_the_problem() {
         (
             r#"{ "op": "revolve", "profile": [[0, 0], [-0.1, 0], [0, 1]] }"#,
             r#"profile[1][0]: the distance to the axis must be 0 or at least 0.0001 m, got -0.1"#,
+        ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 0.3], "wall": 0.15 }"#,
+            r#"wall: must be smaller than 0.15 m, half of the shortest side, got 0.15"#,
+        ),
+        (
+            r#"{ "op": "cylinder", "radius": 1, "height": 9, "segments": 3, "wall": 0.6 }"#,
+            r#"wall: must be smaller than 0.5 m"#,
+        ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "open": "top" }"#,
+            r#"open: only works together with wall"#,
+        ),
+        (
+            r#"{ "op": "box", "size": [1, 1, 1], "wall": 0.1, "open": "left" }"#,
+            r#"open: must be "top", "bottom", "both" or "none", got "left""#,
+        ),
+        (
+            r#"{ "op": "union", "shapes": [{ "op": "box", "size": [1, 1, 1] }] }"#,
+            r#"shapes: must have 2 or more shapes, got 1"#,
+        ),
+        (
+            r#"{ "op": "subtract", "from": { "op": "box", "size": [1, 1, 1] }, "tools": [] }"#,
+            r#"tools: must have 1 or more shapes, got 0"#,
+        ),
+        (
+            r#"{ "op": "subtract", "tools": [{ "op": "box", "size": [1, 1, 1] }] }"#,
+            r#"from: missing field"#,
+        ),
+        (
+            r#"{ "op": "subtract", "from": { "op": "box", "size": [1, 1, 1] }, "tools": [3] }"#,
+            r#"tools[0]: a shape must be an object, got 3"#,
+        ),
+        (
+            r#"{ "op": "subtract", "from": { "op": "union", "shapes": [{ "op": "box", "size": [1, 1, 1] }, { "op": "box", "size": [1, 0, 1] }] }, "tools": [{ "op": "box", "size": [1, 1, 1] }] }"#,
+            r#"from.shapes[1].size[1]: must be a number"#,
         ),
         ("[]", "a shape must be an object"),
         (r#"{ "op": "box", "#, "not valid JSON"),
