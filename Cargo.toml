@@ -8,3 +8,10 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Without this the engine is about 9 times slower in development and reaches its time limit.
+[profile.dev.package.meshaix-geometry]
+opt-level = 3
+
+[profile.dev.package.manifold-rust]
+opt-level = 3

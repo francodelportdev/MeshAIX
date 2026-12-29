@@ -139,7 +139,7 @@ fn separates_the_sides_that_touch_on_the_axis() {
         .filter(|point| **point == [0.0; 3])
         .count();
     assert_eq!(on_axis, 2);
-    let half = ManifoldBackend
+    let half = ManifoldBackend::default()
         .subtract(&solid, &[cuboid([4.0, 4.0, 0.5])])
         .expect("cut");
     assert_closed(&half);
@@ -149,7 +149,7 @@ fn separates_the_sides_that_touch_on_the_axis() {
 fn gives_solids_that_can_be_cut() {
     for recipe in [STAR, VASE] {
         let solid = build(recipe);
-        let cut = ManifoldBackend
+        let cut = ManifoldBackend::default()
             .subtract(&solid, &[cuboid([0.2, 2.0, 0.2])])
             .expect("cut");
         assert_closed(&cut);

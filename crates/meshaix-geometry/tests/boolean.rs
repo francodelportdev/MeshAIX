@@ -13,7 +13,7 @@ fn moved(mut solid: Solid, offset: [f64; 3]) -> Solid {
 }
 
 fn cut_cube(tool: Solid) -> Solid {
-    ManifoldBackend
+    ManifoldBackend::default()
         .subtract(&cuboid([1.0; 3]), &[tool])
         .expect("cut")
 }
@@ -71,6 +71,6 @@ fn keeps_the_edges_of_a_cut_sharp() {
 fn rejects_an_open_shape() {
     let mut open = cuboid([1.0; 3]);
     open.triangles.pop();
-    let result = ManifoldBackend.subtract(&open, &[cuboid([0.5; 3])]);
+    let result = ManifoldBackend::default().subtract(&open, &[cuboid([0.5; 3])]);
     assert!(matches!(result, Err(BooleanError::InvalidInput { .. })));
 }

@@ -5,6 +5,7 @@ mod build;
 mod contour;
 mod hollow;
 mod lathe;
+mod limits;
 mod maix;
 mod mesh;
 mod outline;
@@ -20,7 +21,7 @@ mod trigonometry;
 mod vector;
 
 pub use boolean::{BooleanBackend, BooleanError, ManifoldBackend};
-pub use build::{BuildError, build_solid};
+pub use build::{BuildError, build_solid, build_solid_within};
 pub use contour::{Contour, ContourError};
 pub use hollow::{Hollow, Opening};
 pub use maix::{DecodeError, EncodeError, decode_maix, encode_maix};

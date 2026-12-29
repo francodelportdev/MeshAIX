@@ -1,9 +1,13 @@
 use std::collections::HashMap;
+use std::io;
+use std::time::Duration;
 
+use manifold_rust::cancel::CancelToken;
 use manifold_rust::manifold::Manifold;
-use manifold_rust::types::{Error, MeshGL64};
+use manifold_rust::types::{Error, MeshGL64, OpType};
 
 use super::surfaces::Surfaces;
+use super::timer::Timer;
 use super::{BooleanBackend, BooleanError};
 use crate::Solid;
 use crate::vector::face_normal;
@@ -12,7 +16,105 @@ const KEPT: f64 = 1.0;
 const REMOVED: f64 = -1.0;
 
 /// Boolean operations with the `manifold-rust` library.
-pub struct ManifoldBackend;
+#[derive(Default)]
+pub struct ManifoldBackend {
+    token: CancelToken,
+    _timer: Option<Timer>,
+}
+
+impl ManifoldBackend {
+    /// Creates a backend that stops, even in the middle of an operation, when the time is up.
+    pub fn with_time_limit(limit: Duration) -> io::Result<Self> {
+        let token = CancelToken::new();
+        let canceller = token.clone();
+        let timer = Timer::start(limit, move || canceller.cancel())?;
+        Ok(Self {
+            token,
+            _timer: Some(timer),
+        })
+    }
+
+    fn check_time(&self) -> Result<(), BooleanError> {
+        if self.token.is_cancelled() {
+            return Err(BooleanError::TimedOut);
+        }
+        Ok(())
+    }
+
+    fn combine(&self, first: &Manifold, second: &Manifold, operation: OpType) -> Manifold {
+        first.boolean_with_token(second, operation, Some(&self.token))
+    }
+
+    fn import(
+        &self,
+        solids: &[Solid],
+        surfaces: &mut Surfaces,
+        facing: f64,
+    ) -> Result<Vec<Manifold>, BooleanError> {
+        solids
+            .iter()
+            .map(|solid| {
+                self.check_time()?;
+                to_manifold(solid, surfaces, facing)
+            })
+            .collect()
+    }
+
+    /// Joins in pairs, because adding shapes one by one to a growing mesh is much slower.
+    fn join(&self, mut manifolds: Vec<Manifold>) -> Manifold {
+        while manifolds.len() > 1 {
+            manifolds = manifolds
+                .chunks(2)
+                .map(|pair| match pair {
+                    [first, second] => self.combine(first, second, OpType::Add),
+                    _ => pair[0].clone(),
+                })
+                .collect();
+        }
+        manifolds.pop().unwrap_or_else(Manifold::empty)
+    }
+
+    fn export(&self, manifold: &Manifold, surfaces: &Surfaces) -> Result<Solid, BooleanError> {
+        // A cancelled operation gives an empty mesh, which must not pass as a result.
+        self.check_time()?;
+        if manifold.status() != Error::NoError {
+            return Err(BooleanError::Failed {
+                reason: format!("{:?}", manifold.status()),
+            });
+        }
+        let mesh = manifold.get_mesh_gl64(-1);
+        let (positions, _) = mesh.vert_properties.as_chunks::<3>();
+        let (corners, _) = mesh.tri_verts.as_chunks::<3>();
+        let mut solid = Solid {
+            positions: positions.to_vec(),
+            triangles: Vec::with_capacity(corners.len()),
+            normals: Vec::with_capacity(corners.len()),
+            facets: Vec::with_capacity(corners.len()),
+        };
+        let mut new_facets = HashMap::new();
+        let mut facet_count = 0;
+        let mut next_facet = || {
+            facet_count += 1;
+            facet_count - 1
+        };
+        for (triangle, facet) in corners.iter().zip(&mesh.face_id) {
+            self.check_time()?;
+            let points = triangle.map(|vertex| positions[vertex as usize]);
+            let (normals, facet) = match surfaces.normals_of(*facet as usize, points) {
+                Some(normals) => (
+                    normals,
+                    *new_facets.entry(*facet).or_insert_with(&mut next_facet),
+                ),
+                // The library rarely names the wrong face, and then the triangle becomes its own.
+                None => ([face_normal(points); 3], next_facet()),
+            };
+            solid.triangles.push(triangle.map(|vertex| vertex as u32));
+            solid.normals.push(normals);
+            solid.facets.push(facet);
+        }
+        Ok(solid)
+    }
+}
 
 /// Converts a solid, numbering its faces so they can be found after the operation.
 fn to_manifold(
@@ -45,89 +147,28 @@ fn to_manifold(
     }
 }
 
-fn to_manifolds(
-    solids: &[Solid],
-    surfaces: &mut Surfaces,
-    facing: f64,
-) -> Result<Vec<Manifold>, BooleanError> {
-    solids
-        .iter()
-        .map(|solid| to_manifold(solid, surfaces, facing))
-        .collect()
-}
-
-fn to_solid(manifold: &Manifold, surfaces: &Surfaces) -> Result<Solid, BooleanError> {
-    if manifold.status() != Error::NoError {
-        return Err(BooleanError::Failed {
-            reason: format!("{:?}", manifold.status()),
-        });
-    }
-    let mesh = manifold.get_mesh_gl64(-1);
-    let (positions, _) = mesh.vert_properties.as_chunks::<3>();
-    let (corners, _) = mesh.tri_verts.as_chunks::<3>();
-    let mut solid = Solid {
-        positions: positions.to_vec(),
-        triangles: Vec::with_capacity(corners.len()),
-        normals: Vec::with_capacity(corners.len()),
-        facets: Vec::with_capacity(corners.len()),
-    };
-    let mut new_facets = HashMap::new();
-    let mut facet_count = 0;
-    let mut next_facet = || {
-        facet_count += 1;
-        facet_count - 1
-    };
-    for (triangle, facet) in corners.iter().zip(&mesh.face_id) {
-        let points = triangle.map(|vertex| positions[vertex as usize]);
-        let (normals, facet) = match surfaces.normals_of(*facet as usize, points) {
-            Some(normals) => (
-                normals,
-                *new_facets.entry(*facet).or_insert_with(&mut next_facet),
-            ),
-            // The library rarely names the wrong face, and then the triangle becomes its own.
-            None => ([face_normal(points); 3], next_facet()),
-        };
-        solid.triangles.push(triangle.map(|vertex| vertex as u32));
-        solid.normals.push(normals);
-        solid.facets.push(facet);
-    }
-    Ok(solid)
-}
-
-/// Joins in pairs, because adding shapes one by one to a growing mesh is much slower.
-fn join(mut manifolds: Vec<Manifold>) -> Manifold {
-    while manifolds.len() > 1 {
-        manifolds = manifolds
-            .chunks(2)
-            .map(|pair| match pair {
-                [first, second] => first.union(second),
-                _ => pair[0].clone(),
-            })
-            .collect();
-    }
-    manifolds.pop().unwrap_or_else(Manifold::empty)
-}
-
 impl BooleanBackend for ManifoldBackend {
     fn union(&self, solids: &[Solid]) -> Result<Solid, BooleanError> {
         let mut surfaces = Surfaces::default();
-        let joined = join(to_manifolds(solids, &mut surfaces, KEPT)?);
-        to_solid(&joined, &surfaces)
+        let joined = self.join(self.import(solids, &mut surfaces, KEPT)?);
+        self.export(&joined, &surfaces)
     }
 
     fn intersect(&self, solids: &[Solid]) -> Result<Solid, BooleanError> {
         let mut surfaces = Surfaces::default();
-        let shared = to_manifolds(solids, &mut surfaces, KEPT)?
+        let shared = self
+            .import(solids, &mut surfaces, KEPT)?
             .into_iter()
-            .reduce(|shared, manifold| shared.intersection(&manifold))
+            .reduce(|shared, manifold| self.combine(&shared, &manifold, OpType::Intersect))
             .unwrap_or_else(Manifold::empty);
-        to_solid(&shared, &surfaces)
+        self.export(&shared, &surfaces)
     }
 
     fn subtract(&self, base: &Solid, tools: &[Solid]) -> Result<Solid, BooleanError> {
         let mut surfaces = Surfaces::default();
         let base = to_manifold(base, &mut surfaces, KEPT)?;
-        let tools = join(to_manifolds(tools, &mut surfaces, REMOVED)?);
-        to_solid(&base.difference(&tools), &surfaces)
+        let tools = self.join(self.import(tools, &mut surfaces, REMOVED)?);
+        let rest = self.combine(&base, &tools, OpType::Subtract);
+        self.export(&rest, &surfaces)
     }
 }

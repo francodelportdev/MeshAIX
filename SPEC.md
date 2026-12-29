@@ -256,6 +256,10 @@ indices:   u32
 | Puntos por perfil | 256 |
 | Tiempo | 5 s |
 
+- Los triángulos se cuentan en el resultado y también antes de combinar formas, sumando todas las copias. Las formas y los niveles se cuentan antes de empezar.
+- Al llegar al límite de tiempo se corta la operación en curso y la app sigue funcionando.
+- Cada error dice qué límite se pasó, cuánto llegó y cómo achicarlo.
+
 El tiempo es la última red, porque depende de la PC. La guía del agente pide muchos menos triángulos: 100.000 es la meta para todo el modelo.
 
 - No copiar código de Sculta.
