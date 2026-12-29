@@ -1,8 +1,1 @@
-{
-  "parts": [
-    {
-      "part_id": "tabletop",
-      "shape": { "op": "box", "size": [1.2, 0.7, 0.12], "position": [0, 0, 0.76] }
-    }
-  ]
-}
+{ "parts": [{ "part_id": "tabletop", "shape": { "op": "box", "size": [1.2, 0.7, 0.12] } }] }

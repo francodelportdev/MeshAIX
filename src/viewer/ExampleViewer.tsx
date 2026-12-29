@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import type { BufferGeometry, Group } from "three";
 import { EXAMPLES, type Example, type ExampleChange } from "./examples";
-import type { ScenePart } from "./scene";
+import type { PartUpdate, ScenePart } from "./scene";
 import { useScene } from "./useScene";
 
 const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
@@ -10,10 +10,18 @@ const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 // Tells the parts apart until they have materials.
 const PART_COLORS = ["#d9a441", "#4f9d8f", "#c8553d", "#5b7db1", "#9b6fae", "#8a9a5b"];
 
-function PartMesh({ geometry, color }: { geometry: BufferGeometry; color: string }) {
+function PartMesh({
+  geometry,
+  position,
+  color,
+}: {
+  geometry: BufferGeometry;
+  position: ScenePart["position"];
+  color: string;
+}) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <mesh geometry={geometry}>
+    <mesh geometry={geometry} position={position}>
       <meshStandardMaterial color={color} />
     </mesh>
   );
@@ -31,6 +39,7 @@ function SpinningModel({ parts }: { parts: ScenePart[] }) {
           <PartMesh
             key={part.id}
             geometry={part.geometry}
+            position={part.position}
             color={PART_COLORS[index % PART_COLORS.length]}
           />
         ))}
@@ -84,10 +93,21 @@ function ExampleChanges({
   );
 }
 
+function LastUpdates({ updates }: { updates: PartUpdate[] }) {
+  const aliases = (list: PartUpdate[]) => list.map((update) => update.alias).join(", ") || "none";
+  return (
+    <p className="font-mono text-neutral-300">
+      Last meshes received: {aliases(updates.filter((update) => update.geometry))}
+      <br />
+      Only moved: {aliases(updates.filter((update) => !update.geometry))}
+    </p>
+  );
+}
+
 /** Shows the example recipes, built by the Rust engine. */
 export function ExampleViewer() {
   const [example, setExample] = useState(EXAMPLES[0]);
-  const { parts, updated, error, isBusy, openParts, setParts, cancel } = useScene();
+  const { parts, updates, error, isBusy, openParts, setParts, cancel } = useScene();
 
   useEffect(() => {
     // React runs effects twice in development, and the engine must get only one request.
@@ -115,7 +135,7 @@ export function ExampleViewer() {
             Cancel
           </button>
         )}
-        <p className="font-mono text-neutral-300">Last meshes received: {updated.join(", ")}</p>
+        <LastUpdates updates={updates} />
         {error && (
           <p role="alert" className="font-mono text-red-400">
             {error}

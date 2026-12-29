@@ -297,7 +297,7 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 | Campo | Qué hace |
 |---|---|
 | `on` | Apoya la pieza sobre otra. Si `align` no dice otra cosa, la centra en X e Y |
-| `to` | Toma otra pieza como referencia, sin apoyarla. Los ejes que no están en `align` no se mueven |
+| `to` | Toma otra pieza como referencia, sin apoyarla. Los ejes que no están en `align` quedan donde los pone la receta, más el `offset` |
 | `align` | Por eje: `min`, `center` o `max` igualan ese lado o el centro; `before` y `after` la pegan por fuera, del lado menor o mayor |
 | `offset` | Corrimiento en metros después de ubicar, por ejemplo para meter hacia adentro las patas de una mesa. Opcional |
 
@@ -310,7 +310,7 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 - Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
 - En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
 - `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
-- Una referencia inexistente o circular devuelve un error y no se aplica nada.
+- Una referencia inexistente o circular devuelve un error y no se aplica nada. Si no existe, el error lista los alias disponibles; si es circular, muestra el recorrido.
 
 ### Escala y giro de una pieza
 
@@ -350,6 +350,7 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 }
 ```
 
+- Para el visor, cada pieza lleva además su posición y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que la posición.
 - Medidas y límites en metros, con todas las transformaciones aplicadas.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
 - `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.

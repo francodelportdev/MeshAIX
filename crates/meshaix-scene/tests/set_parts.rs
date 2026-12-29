@@ -245,7 +245,7 @@ fn explains_what_is_wrong_with_a_request() {
         ),
         (
             r#"{ "parts": [{ "name": "A", "colour": 1 }] }"#,
-            "parts[0] \"A\": colour: unknown field, use only: part_id, name, shape",
+            "parts[0] \"A\": colour: unknown field, use only: part_id, name, shape, place",
         ),
         (
             r#"{ "parts": [{ "name": "A", "shape": 1 }] }"#,
@@ -261,10 +261,8 @@ fn explains_what_is_wrong_with_a_request() {
 #[test]
 fn explains_an_unknown_part() {
     let message = error(&mut table(), &change("lid", BOX));
-    assert!(
-        message.starts_with("parts[0] \"lid\": part_id: there is no part with this ID or alias")
-    );
+    assert!(message.starts_with("parts[0] \"lid\": part_id: there is no part \"lid\"."));
     assert!(message.contains("tabletop, leg-1, leg-2, leg-3, leg-4"));
     let message = error(&mut Scene::default(), &change("lid", BOX));
-    assert!(message.contains("there are no parts yet. Use \"name\" to create one"));
+    assert!(message.contains("there are no parts yet. To create a part, use \"name\""));
 }

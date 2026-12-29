@@ -30,6 +30,13 @@ pub struct Solid {
     pub facets: Vec<u32>,
 }
 
+/// The straight box that contains a shape, in meters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
 /// Builds a box of the given size centered at the origin.
 pub fn cuboid(size: [f64; 3]) -> Solid {
     let [x, y, z] = size.map(|length| length / 2.0);
@@ -61,6 +68,20 @@ impl Solid {
             triangles,
             normals,
             facets,
+        }
+    }
+
+    /// The limits on every axis.
+    pub fn bounds(&self) -> Bounds {
+        let limit = |start: f64, choose: fn(f64, f64) -> f64| {
+            std::array::from_fn(|axis| {
+                let values = self.positions.iter().map(|point| point[axis]);
+                values.fold(start, choose)
+            })
+        };
+        Bounds {
+            min: limit(f64::INFINITY, f64::min),
+            max: limit(f64::NEG_INFINITY, f64::max),
         }
     }
 

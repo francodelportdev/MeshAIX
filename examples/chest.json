@@ -1,0 +1,19 @@
+{
+  "parts": [
+    {
+      "name": "Chest",
+      "shape": { "op": "box", "size": [0.8, 0.5, 0.4], "wall": 0.05 },
+      "place": { "on": "ground" }
+    },
+    {
+      "name": "Lid",
+      "shape": { "op": "box", "size": [0.84, 0.54, 0.1] },
+      "place": { "on": "chest" }
+    },
+    {
+      "name": "Latch",
+      "shape": { "op": "box", "size": [0.08, 0.02, 0.12] },
+      "place": { "to": "lid", "align": { "x": "center", "y": "before", "z": "max" } }
+    }
+  ]
+}

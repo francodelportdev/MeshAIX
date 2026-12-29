@@ -29,5 +29,5 @@ pub use mesh::{Mesh, Vertex};
 pub use recipe::{RecipeError, describe_json_error, parse_shape, read_shape};
 pub use shading::shaded_mesh;
 pub use shape::{Axis, ExtrudeProfile, Geometry, Shape};
-pub use solid::{Solid, cuboid};
+pub use solid::{Bounds, Solid, cuboid};
 pub use transform::Transform;
