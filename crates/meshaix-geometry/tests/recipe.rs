@@ -211,6 +211,38 @@ fn names_the_field_with_the_problem() {
             r#"{ "op": "subtract", "from": { "op": "union", "shapes": [{ "op": "box", "size": [1, 1, 1] }, { "op": "box", "size": [1, 0, 1] }] }, "tools": [{ "op": "box", "size": [1, 1, 1] }] }"#,
             r#"from.shapes[1].size[1]: must be a number"#,
         ),
+        (
+            r#"{ "op": "mirror", "shape": { "op": "box", "size": [1, 1, 1] } }"#,
+            r#"axis: missing field"#,
+        ),
+        (
+            r#"{ "op": "mirror", "axis": "x" }"#,
+            r#"shape: missing field"#,
+        ),
+        (
+            r#"{ "op": "linear_array", "shape": { "op": "box", "size": [1, 1, 1] }, "count": 1, "step": [1, 0, 0] }"#,
+            r#"count: must be a whole number from 2 to 256, got 1"#,
+        ),
+        (
+            r#"{ "op": "linear_array", "shape": { "op": "box", "size": [1, 1, 1] }, "count": 1e9, "step": [1, 0, 0] }"#,
+            r#"count: must be a whole number from 2 to 256"#,
+        ),
+        (
+            r#"{ "op": "linear_array", "shape": { "op": "box", "size": [1, 1, 1] }, "count": 3, "step": [0, 0, 0] }"#,
+            r#"step: must move each copy at least 0.0001 m along some axis"#,
+        ),
+        (
+            r#"{ "op": "radial_array", "shape": { "op": "box", "size": [1, 1, 1] }, "count": 2.5 }"#,
+            r#"count: must be a whole number"#,
+        ),
+        (
+            r#"{ "op": "radial_array", "shape": { "op": "box", "size": [1, 1, 1] }, "count": 3, "radius": -1 }"#,
+            r#"radius: must be a number from 0 to"#,
+        ),
+        (
+            r#"{ "op": "radial_array", "shape": { "op": "mirror", "shape": { "op": "sphere" }, "axis": "x" }, "count": 3 }"#,
+            r#"shape.shape.radius: missing field"#,
+        ),
         ("[]", "a shape must be an object"),
         (r#"{ "op": "box", "#, "not valid JSON"),
     ];

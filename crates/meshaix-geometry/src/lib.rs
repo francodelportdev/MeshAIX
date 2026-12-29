@@ -10,6 +10,7 @@ mod mesh;
 mod outline;
 mod profile;
 mod recipe;
+mod repeat;
 mod round;
 mod shading;
 mod shape;

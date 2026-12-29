@@ -16,6 +16,7 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 
 1. `parse_shape` reads a JSON recipe and checks every value. A `RecipeError` says which field is wrong, what it got and shows a valid example.
 2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices, and each triangle knows its flat face and which way the surface looks at its corners. Corners that look the same way are smooth, and the others are sharp. Round shapes and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
+   `Transform` places every point and removes rounding errors, so faces that should touch share the same coordinates. `repeat.rs` makes the copies of `mirror`, `linear_array` and `radial_array`, which are then joined like any union.
    Nested shapes are built from the inside out. A `BuildError` says which part of the recipe leaves nothing or cannot be combined.
 3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals of its original face.
 4. `shaded_mesh` turns the result into a `Mesh`, with box-projected UVs, one tile per meter. Equal vertices are stored once.

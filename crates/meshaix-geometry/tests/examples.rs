@@ -89,7 +89,7 @@ fn builds_the_same_meshes_on_every_platform() {
         (
             "die",
             include_str!("../../../examples/die.json"),
-            0xa415_6cb5_2337_7d98,
+            0x0679_8740_d3c3_8c51,
         ),
         (
             "open-chest",
@@ -99,7 +99,7 @@ fn builds_the_same_meshes_on_every_platform() {
         (
             "pail",
             include_str!("../../../examples/pail.json"),
-            0x90ad_acc6_d2c0_5298,
+            0xe0f6_6aca_9020_bb45,
         ),
         (
             "ring",
@@ -115,6 +115,16 @@ fn builds_the_same_meshes_on_every_platform() {
             "cut-cylinder",
             include_str!("../../../examples/cut-cylinder.json"),
             0x6bd8_6a83_7fe0_79c9,
+        ),
+        (
+            "spoked-wheel",
+            include_str!("../../../examples/spoked-wheel.json"),
+            0x1ae2_f2c9_e63d_8c6b,
+        ),
+        (
+            "ladder",
+            include_str!("../../../examples/ladder.json"),
+            0xb556_eeea_7c4b_ffb1,
         ),
     ];
     let hashes = examples.map(|(name, recipe, _)| (name, mesh_hash(recipe)));

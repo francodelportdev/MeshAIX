@@ -4,6 +4,10 @@ use crate::vector::{Vector, normalize};
 
 type Matrix = [[f64; 3]; 3];
 
+const NANOMETERS: f64 = 1e9;
+/// Larger differences are real distances, in meters.
+const MAX_ROUNDING: f64 = 1e-12;
+
 /// Scale, rotation and position, applied in that order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transform {
@@ -38,7 +42,7 @@ impl Transform {
     fn transform_point(&self, matrix: &Matrix, point: Vector) -> Vector {
         let scaled = std::array::from_fn(|axis| point[axis] * self.scale[axis]);
         let rotated = rotate(matrix, scaled);
-        std::array::from_fn(|axis| rotated[axis] + self.position[axis])
+        std::array::from_fn(|axis| remove_rounding(rotated[axis] + self.position[axis]))
     }
 
     /// Stretching a surface tilts its normals the other way, so they are divided.
@@ -46,6 +50,17 @@ impl Transform {
         let scaled = std::array::from_fn(|axis| normal[axis] / self.scale[axis]);
         normalize(rotate(matrix, scaled))
     }
+}
+
+/// Moves a value to a whole nanometer when only rounding keeps it apart.
+///
+/// Without this, faces that should touch leave a gap, and joining them keeps a hidden wall.
+fn remove_rounding(value: f64) -> f64 {
+    let whole = (value * NANOMETERS).round() / NANOMETERS;
+    if (value - whole).abs() <= MAX_ROUNDING {
+        return whole;
+    }
+    value
 }
 
 fn rotate(matrix: &Matrix, vector: Vector) -> Vector {
