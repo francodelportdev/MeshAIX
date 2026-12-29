@@ -1,35 +1,14 @@
 mod fields;
+mod operations;
 
 use std::error::Error;
 use std::fmt;
 
 use serde_json::Value;
 
-use crate::{Geometry, Shape, Transform};
-use fields::{Fields, Range};
-
-const LENGTH: Range = Range {
-    min: 0.0001,
-    max: 10_000.0,
-    unit: " m",
-};
-const COORDINATE: Range = Range {
-    min: -10_000.0,
-    max: 10_000.0,
-    unit: " m",
-};
-const ANGLE: Range = Range {
-    min: -36_000.0,
-    max: 36_000.0,
-    unit: " degrees",
-};
-const SCALE: Range = Range {
-    min: 0.001,
-    max: 1_000.0,
-    unit: "",
-};
-
-const BOX_EXAMPLE: &str = r#"{ "op": "box", "size": [0.8, 0.5, 0.4] }"#;
+use crate::{Shape, Transform};
+use fields::{ANGLE, COORDINATE, Fields, SCALE};
+use operations::OPERATIONS;
 
 /// Why a recipe is not valid, written so an agent can fix it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,29 +35,25 @@ pub fn parse_shape(json: &str) -> Result<Shape, RecipeError> {
     let value: Value = serde_json::from_str(json).map_err(|error| RecipeError {
         path: String::new(),
         problem: format!("not valid JSON: {error}"),
-        example: BOX_EXAMPLE,
+        example: OPERATIONS[0].example,
     })?;
     read_shape(&value)
 }
 
 fn read_shape(value: &Value) -> Result<Shape, RecipeError> {
-    let fields = Fields::new(value, BOX_EXAMPLE)?;
-    let geometry = match fields.text("op")? {
-        "box" => read_box(&fields)?,
-        other => {
-            return Err(fields.error("op", format!("unknown operation \"{other}\", use \"box\"")));
-        }
+    let fields = Fields::new(value, OPERATIONS[0].example)?;
+    let name = fields.text("op")?;
+    let Some(operation) = OPERATIONS.iter().find(|operation| operation.name == name) else {
+        let known = OPERATIONS.map(|operation| operation.name).join(", ");
+        return Err(fields.error(
+            "op",
+            format!("unknown operation \"{name}\", use one of: {known}"),
+        ));
     };
+    let fields = Fields::new(value, operation.example)?;
     Ok(Shape {
-        geometry,
+        geometry: (operation.read)(&fields)?,
         transform: read_transform(&fields)?,
-    })
-}
-
-fn read_box(fields: &Fields) -> Result<Geometry, RecipeError> {
-    fields.allow_only(&["size"])?;
-    Ok(Geometry::Box {
-        size: fields.vector("size", LENGTH)?,
     })
 }
 

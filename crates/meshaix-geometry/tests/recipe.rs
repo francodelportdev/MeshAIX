@@ -90,6 +90,12 @@ fn rejects_values_that_are_not_positive_numbers() {
 }
 
 #[test]
+fn shows_an_example_of_the_same_operation() {
+    let message = error(r#"{ "op": "sphere", "radius": 0 }"#);
+    assert!(message.ends_with(r#"Example: { "op": "sphere", "radius": 0.3 }"#));
+}
+
+#[test]
 fn names_the_field_with_the_problem() {
     let cases = [
         (r#"{ "op": "box" }"#, "size: missing field"),
@@ -97,6 +103,31 @@ fn names_the_field_with_the_problem() {
         (r#"{ "op": "cube" }"#, "op: unknown operation \"cube\""),
         (r#"{ "op": 3 }"#, "op: must be text, got 3"),
         (r#"{ "op": "box", "size": [1, 1] }"#, "size: must be a list"),
+        (r#"{ "op": "sphere" }"#, "radius: missing field"),
+        (
+            r#"{ "op": "sphere", "radius": 1, "axis": "x" }"#,
+            "axis: unknown field",
+        ),
+        (
+            r#"{ "op": "cone", "radius": 1, "height": 1, "top_radius": -1 }"#,
+            "top_radius: must be a number from 0 to",
+        ),
+        (
+            r#"{ "op": "cylinder", "radius": 1, "height": 1, "axis": "w" }"#,
+            r#"axis: must be "x", "y" or "z", got "w""#,
+        ),
+        (
+            r#"{ "op": "sphere", "radius": 1, "segments": 2 }"#,
+            "segments: must be a whole number from 3 to 128, got 2",
+        ),
+        (
+            r#"{ "op": "sphere", "radius": 1, "segments": 8.5 }"#,
+            "segments: must be a whole number",
+        ),
+        (
+            r#"{ "op": "torus", "radius": 0.1, "tube_radius": 0.1 }"#,
+            "tube_radius: must be smaller than radius",
+        ),
         (
             r#"{ "op": "box", "size": [1, 1, 1], "color": "red" }"#,
             "color: unknown field",

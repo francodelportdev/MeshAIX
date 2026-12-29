@@ -150,7 +150,7 @@ Campos de cada operación:
 | `sphere` | `radius`; opcional: `segments` |
 | `cylinder` | `radius`, `height`; opcionales: `axis`, `segments`, `wall`, `open` |
 | `cone` | `radius`, `height`; opcionales: `top_radius` (0 por defecto), `axis`, `segments` |
-| `torus` | `radius`, `tube_radius`; opcionales: `axis`, `segments` |
+| `torus` | `radius`, hasta el centro del tubo, y `tube_radius`, menor que `radius`; opcionales: `axis`, `segments` |
 | `extrude` | `profile`, `height`; opcional: `segments`, si el perfil es un círculo |
 | `revolve` | `profile`, solo con puntos. Siempre da la vuelta completa; opcional: `segments` |
 | `union`, `intersect` | `shapes`, dos o más |
@@ -166,6 +166,8 @@ Atajos, para que el modelo no tenga que calcular:
 - `open`: qué extremo queda abierto: `"top"`, `"bottom"`, `"both"` o `"none"`. Solo va con `wall`; por defecto, `"top"`. En un cilindro, `"top"` es el lado positivo de su eje.
 - `radius` en `radial_array`: aleja la forma del centro, hacia X, antes de repetirla alrededor de Z. Las copias giran para mirar hacia afuera.
 - `segments`: cuántos lados tiene una curva, de 3 a 128. Sirve para un estilo low poly y para prismas. Sin él, decide la app, entre 16 y 64 según el tamaño.
+  - En `sphere` y `torus` son los lados de la vuelta completa; el otro sentido usa la mitad.
+  - Con menos de 16 lados, la forma apoya una cara plana hacia el frente, y acostada con `axis` apoya una cara en el piso. Desde 16, si es múltiplo de 4, mide justo su diámetro.
 
 `scale` es un número para los tres ejes o `[x, y, z]`, siempre positivo. Para reflejar se usa `mirror`.
 

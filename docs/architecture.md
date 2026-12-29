@@ -15,7 +15,7 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 ## Mesh data flow
 
 1. `parse_shape` reads a JSON recipe and checks every value. A `RecipeError` says which field is wrong, what it got and shows a valid example.
-2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices and no display data.
+2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices and no display data. Round shapes come from `lathe`, which turns a profile around Z.
 3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md).
 4. `flat_shaded_mesh` turns the result into a `Mesh`, with one normal per face to keep edges sharp and box-projected UVs, one tile per meter.
 5. `encode_maix` writes it in the MAIX binary format.
