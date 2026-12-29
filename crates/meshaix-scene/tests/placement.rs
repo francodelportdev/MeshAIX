@@ -152,8 +152,8 @@ fn lines_up_every_side() {
                     { "name": "Part", "shape": part, "place": { "to": "base", "align": align } }
                 ]),
             );
-            // The other axes stay where the recipe puts them.
-            let mut expected = [[4.5, 5.5]; 3];
+            // The other axes are centered on the base.
+            let mut expected = [[0.5, 1.5]; 3];
             expected[axis] = [min, min + 1.0];
             assert_limits(&scene, "part", expected);
         }
@@ -179,7 +179,46 @@ fn rests_on_a_part_or_the_ground() {
     assert_limits(&scene, "centered", [[4.5, 5.5], [4.5, 5.5], [5.5, 6.5]]);
     assert_limits(&scene, "edge", [[4.6, 5.1], [5.5, 6.0], [5.4, 5.9]]);
     assert_limits(&scene, "floor", [[-0.5, 0.5], [-0.5, 0.5], [0.0, 1.0]]);
-    assert_limits(&scene, "below", [[4.5, 5.5], [4.5, 5.5], [-1.0, 0.0]]);
+    assert_limits(&scene, "below", [[-0.5, 0.5], [-0.5, 0.5], [-1.0, 0.0]]);
+}
+
+#[test]
+fn centers_the_axes_without_align() {
+    // Far from the origin, 2 x 4 x 6 m, and centered at 100, -50, 23.
+    let base = json!({ "op": "box", "size": [2, 4, 6], "position": [100, -50, 23] });
+    let recipes = [
+        json!({ "op": "box", "size": [1, 1, 1] }),
+        json!({ "op": "box", "size": [1, 1, 1], "position": [-7, 8, 9] }),
+    ];
+    for recipe in recipes {
+        let mut scene = Scene::default();
+        send(
+            &mut scene,
+            &json!([
+                { "name": "Base", "shape": base },
+                { "name": "Part", "shape": recipe, "place": { "to": "base" } }
+            ]),
+        );
+        let center = [[99.5, 100.5], [-50.5, -49.5], [22.5, 23.5]];
+        assert_limits(&scene, "part", center);
+
+        let side = json!({ "to": "base", "align": { "x": "after" }, "offset": [0, 0.5, -1] });
+        send(&mut scene, &json!([{ "part_id": "part", "place": side }]));
+        let beside = [[101.0, 102.0], [-50.0, -49.0], [21.5, 22.5]];
+        assert_limits(&scene, "part", beside);
+
+        // The same place gives the same result from any earlier position.
+        send(
+            &mut scene,
+            &json!([{ "part_id": "part", "place": { "on": "ground" } }]),
+        );
+        send(&mut scene, &json!([{ "part_id": "part", "place": side }]));
+        assert_limits(&scene, "part", beside);
+
+        let moved = json!({ "op": "box", "size": [2, 4, 6], "position": [200, 0, 0] });
+        send(&mut scene, &json!([{ "part_id": "base", "shape": moved }]));
+        assert_limits(&scene, "part", [[201.0, 202.0], [0.0, 1.0], [-1.5, -0.5]]);
+    }
 }
 
 #[test]

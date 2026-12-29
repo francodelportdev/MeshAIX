@@ -297,7 +297,7 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 | Campo | Qué hace |
 |---|---|
 | `on` | Apoya la pieza sobre otra. Si `align` no dice otra cosa, la centra en X e Y |
-| `to` | Toma otra pieza como referencia, sin apoyarla. Los ejes que no están en `align` quedan donde los pone la receta, más el `offset` |
+| `to` | Toma otra pieza como referencia, sin apoyarla. Un eje que no está en `align` vale `center` |
 | `align` | Por eje: `min`, `center` o `max` igualan ese lado o el centro; `before` y `after` la pegan por fuera, del lado menor o mayor |
 | `offset` | Corrimiento en metros después de ubicar, por ejemplo para meter hacia adentro las patas de una mesa. Opcional |
 

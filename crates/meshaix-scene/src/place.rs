@@ -13,8 +13,8 @@ const NANOMETERS: f64 = 1e9;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub base: Base,
-    /// How each axis lines up. An axis without it stays where the recipe puts it.
-    pub align: [Option<Align>; 3],
+    /// How each axis lines up.
+    pub align: [Align; 3],
     /// Meters to move after lining up.
     pub offset: [f64; 3],
 }
@@ -47,12 +47,11 @@ impl Place {
             let (own_min, own_max) = (part.min[axis], part.max[axis]);
             let (min, max) = (base.min[axis], base.max[axis]);
             let aligned = match self.align[axis] {
-                None => 0.0,
-                Some(Align::Min) => min - own_min,
-                Some(Align::Center) => (min + max) / 2.0 - (own_min + own_max) / 2.0,
-                Some(Align::Max) => max - own_max,
-                Some(Align::Before) => min - own_max,
-                Some(Align::After) => max - own_min,
+                Align::Min => min - own_min,
+                Align::Center => (min + max) / 2.0 - (own_min + own_max) / 2.0,
+                Align::Max => max - own_max,
+                Align::Before => min - own_max,
+                Align::After => max - own_min,
             };
             round_to_nanometers(aligned + self.offset[axis])
         })
@@ -91,9 +90,8 @@ pub fn read_place(
             ));
         }
     };
-    let mut align = read_align(fields).map_err(error)?;
+    let [x, y, mut z] = read_align(fields).map_err(error)?;
     if field == "on" {
-        let [x, y, z] = align;
         if z.is_some() {
             return Err(error(
                 ".align.z: cannot go with \"on\", which already rests the part on top. \
@@ -101,11 +99,7 @@ pub fn read_place(
                     .to_owned(),
             ));
         }
-        align = [
-            x.or(Some(Align::Center)),
-            y.or(Some(Align::Center)),
-            Some(Align::After),
-        ];
+        z = Some(Align::After);
     }
     let offset = read_offset(fields).map_err(error)?;
     let Some(reference) = reference.as_str() else {
@@ -118,7 +112,7 @@ pub fn read_place(
     };
     Ok(Place {
         base,
-        align,
+        align: [x, y, z].map(|side| side.unwrap_or(Align::Center)),
         offset,
     })
 }
