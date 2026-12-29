@@ -1,5 +1,6 @@
 mod manifold;
 mod surfaces;
+mod timer;
 
 use std::error::Error;
 use std::fmt;
@@ -13,6 +14,7 @@ pub use manifold::ManifoldBackend;
 pub enum BooleanError {
     InvalidInput { reason: String },
     Failed { reason: String },
+    TimedOut,
 }
 
 impl fmt::Display for BooleanError {
@@ -20,6 +22,7 @@ impl fmt::Display for BooleanError {
         match self {
             Self::InvalidInput { reason } => write!(f, "shape is not a valid solid: {reason}"),
             Self::Failed { reason } => write!(f, "could not combine the shapes: {reason}"),
+            Self::TimedOut => write!(f, "combining the shapes took too long"),
         }
     }
 }

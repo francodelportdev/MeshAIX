@@ -7,6 +7,7 @@ use std::fmt;
 
 use serde_json::Value;
 
+use crate::limits::MAX_LEVELS;
 use crate::{Shape, Transform};
 use fields::{ANGLE, COORDINATE, Fields, SCALE};
 use operations::OPERATIONS;
@@ -35,10 +36,21 @@ impl Error for RecipeError {}
 pub fn parse_shape(json: &str) -> Result<Shape, RecipeError> {
     let value: Value = serde_json::from_str(json).map_err(|error| RecipeError {
         path: String::new(),
-        problem: format!("not valid JSON: {error}"),
+        problem: describe_json_error(&error),
         example: OPERATIONS[0].example,
     })?;
     read_shape(&value, "")
+}
+
+fn describe_json_error(error: &serde_json::Error) -> String {
+    // The parser stops very deep recipes on its own, before their levels can be counted.
+    if error.to_string().starts_with("recursion limit exceeded") {
+        return format!(
+            "the part has more than 60 levels of shapes inside shapes, and the limit is \
+             {MAX_LEVELS}. Put the shapes in one union or subtract instead of nesting them"
+        );
+    }
+    format!("not valid JSON: {error}")
 }
 
 /// Reads a shape found at `path`, which is empty for the whole recipe.

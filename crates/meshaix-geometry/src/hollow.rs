@@ -1,5 +1,5 @@
 use crate::round::{cone, flat_radius};
-use crate::{BooleanBackend, BooleanError, ManifoldBackend, Solid, cuboid};
+use crate::{BooleanBackend, BooleanError, Solid, cuboid};
 
 /// Which ends of a hollow shape have no wall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,16 +18,21 @@ pub struct Hollow {
 }
 
 /// Builds a box with walls of the same thickness.
-pub fn hollow_box(size: [f64; 3], hollow: &Hollow) -> Result<Solid, BooleanError> {
+pub fn hollow_box(
+    backend: &impl BooleanBackend,
+    size: [f64; 3],
+    hollow: &Hollow,
+) -> Result<Solid, BooleanError> {
     let [x, y, height] = size;
     let gap = 2.0 * hollow.wall;
-    empty(&cuboid(size), height, hollow, |inner_height| {
+    empty(backend, &cuboid(size), height, hollow, |inner_height| {
         cuboid([x - gap, y - gap, inner_height])
     })
 }
 
 /// Builds a cylinder along Z with walls of the same thickness.
 pub fn hollow_cylinder(
+    backend: &impl BooleanBackend,
     radius: f64,
     height: f64,
     sides: u32,
@@ -36,12 +41,13 @@ pub fn hollow_cylinder(
     // Measured on the flat sides, or a prism with few sides would get thinner walls.
     let inner_radius = radius * (1.0 - hollow.wall / flat_radius(radius, sides));
     let outer = cone(radius, radius, height, sides);
-    empty(&outer, height, hollow, |inner_height| {
+    empty(backend, &outer, height, hollow, |inner_height| {
         cone(inner_radius, inner_radius, inner_height, sides)
     })
 }
 
 fn empty(
+    backend: &impl BooleanBackend,
     outer: &Solid,
     height: f64,
     hollow: &Hollow,
@@ -57,5 +63,5 @@ fn empty(
     for point in &mut inner.positions {
         point[2] += (top + bottom) / 2.0;
     }
-    ManifoldBackend.subtract(outer, &[inner])
+    backend.subtract(outer, &[inner])
 }

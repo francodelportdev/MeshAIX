@@ -2,9 +2,8 @@ use serde_json::Value;
 
 use super::RecipeError;
 use super::fields::{COORDINATE, Fields, LENGTH};
+use crate::limits::MAX_POINTS;
 use crate::{Contour, ExtrudeProfile};
-
-const MAX_POINTS: usize = 256;
 
 /// Reads the profile of `extrude`: points, a circle or a rectangle.
 pub fn read_extrude_profile(fields: &Fields) -> Result<ExtrudeProfile, RecipeError> {
@@ -59,11 +58,20 @@ fn only_field<'a>(value: &'a Value, name: &str) -> Option<&'a Value> {
 }
 
 fn read_contour(fields: &Fields, items: &[Value]) -> Result<Contour, RecipeError> {
-    if !(3..=MAX_POINTS).contains(&items.len()) {
-        let count = items.len();
+    let count = items.len();
+    if count < 3 {
         return Err(fields.error(
             "profile",
             format!("must have from 3 to {MAX_POINTS} points, got {count}"),
+        ));
+    }
+    if count > MAX_POINTS {
+        return Err(fields.error(
+            "profile",
+            format!(
+                "has {count} points, and the limit is {MAX_POINTS}. \
+                 Remove points that barely change the outline"
+            ),
         ));
     }
     let points = items
