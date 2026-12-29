@@ -2,13 +2,13 @@ mod benchmark;
 
 use std::error::Error;
 
-use meshaix_geometry::{build_solid, encode_maix, flat_shaded_mesh, parse_shape};
+use meshaix_geometry::{build_solid, encode_maix, parse_shape, shaded_mesh};
 use tauri::async_runtime::spawn_blocking;
 use tauri::ipc::Response;
 
 fn build_shape_mesh(recipe: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     let solid = build_solid(&parse_shape(recipe)?)?;
-    Ok(encode_maix(&flat_shaded_mesh(&solid))?)
+    Ok(encode_maix(&shaded_mesh(&solid))?)
 }
 
 #[tauri::command]

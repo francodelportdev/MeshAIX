@@ -48,6 +48,8 @@ fn places_points_like_three_js() {
         let mut solid = Solid {
             positions: vec![case.point],
             triangles: Vec::new(),
+            normals: Vec::new(),
+            facets: Vec::new(),
         };
         transform.apply(&mut solid);
         for (value, expected) in solid.positions[0].iter().zip(case.expected) {

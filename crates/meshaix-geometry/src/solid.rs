@@ -1,3 +1,5 @@
+use crate::vector::{Vector, face_normal};
+
 const CUBOID_TRIANGLES: [[u32; 3]; 12] = [
     [0, 2, 1],
     [0, 3, 2],
@@ -13,20 +15,26 @@ const CUBOID_TRIANGLES: [[u32; 3]; 12] = [
     [3, 4, 7],
 ];
 
-/// A shape without display data, in meters and with Z up.
+/// A closed shape in meters and with Z up.
 ///
 /// Triangles share vertices and run counterclockwise seen from outside.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Solid {
     pub positions: Vec<[f64; 3]>,
     pub triangles: Vec<[u32; 3]>,
+    /// The direction the surface faces at each corner of each triangle.
+    ///
+    /// Corners with the same direction look smooth, and different ones look sharp.
+    pub normals: Vec<[Vector; 3]>,
+    /// The flat face each triangle belongs to. Cuts keep it, so they can find the original.
+    pub facets: Vec<u32>,
 }
 
 /// Builds a box of the given size centered at the origin.
 pub fn cuboid(size: [f64; 3]) -> Solid {
     let [x, y, z] = size.map(|length| length / 2.0);
-    Solid {
-        positions: vec![
+    Solid::flat(
+        vec![
             [-x, -y, -z],
             [x, -y, -z],
             [x, y, -z],
@@ -36,11 +44,26 @@ pub fn cuboid(size: [f64; 3]) -> Solid {
             [x, y, z],
             [-x, y, z],
         ],
-        triangles: CUBOID_TRIANGLES.to_vec(),
-    }
+        CUBOID_TRIANGLES.to_vec(),
+        (0..12).map(|triangle| triangle / 2).collect(),
+    )
 }
 
 impl Solid {
+    /// Creates a solid where every triangle looks flat.
+    pub fn flat(positions: Vec<Vector>, triangles: Vec<[u32; 3]>, facets: Vec<u32>) -> Self {
+        let normals = triangles
+            .iter()
+            .map(|triangle| [face_normal(triangle.map(|index| positions[index as usize])); 3])
+            .collect();
+        Self {
+            positions,
+            triangles,
+            normals,
+            facets,
+        }
+    }
+
     /// The space inside, in cubic meters.
     pub fn volume(&self) -> f64 {
         let Some(origin) = self.positions.first() else {

@@ -2,8 +2,7 @@ mod common;
 
 use common::{assert_closed, assert_measures};
 use meshaix_geometry::{
-    BooleanBackend, BooleanError, ManifoldBackend, Mesh, Solid, cuboid, encode_maix,
-    flat_shaded_mesh,
+    BooleanBackend, BooleanError, ManifoldBackend, Mesh, Solid, cuboid, encode_maix, shaded_mesh,
 };
 
 fn moved(mut solid: Solid, offset: [f64; 3]) -> Solid {
@@ -56,7 +55,7 @@ fn cuts_a_pocket_with_one_face_flush_with_the_cube() {
 
 #[test]
 fn repeats_the_same_result() {
-    let cut = || encode_maix(&flat_shaded_mesh(&cut_cube(cuboid([0.5, 0.5, 2.0])))).expect("mesh");
+    let cut = || encode_maix(&shaded_mesh(&cut_cube(cuboid([0.5, 0.5, 2.0])))).expect("mesh");
     let first = cut();
     for _ in 0..20 {
         assert_eq!(cut(), first);
@@ -65,7 +64,7 @@ fn repeats_the_same_result() {
 
 #[test]
 fn keeps_the_edges_of_a_cut_sharp() {
-    assert_sharp(&flat_shaded_mesh(&cut_cube(cuboid([0.5, 0.5, 2.0]))));
+    assert_sharp(&shaded_mesh(&cut_cube(cuboid([0.5, 0.5, 2.0]))));
 }
 
 #[test]

@@ -1,4 +1,5 @@
 mod manifold;
+mod surfaces;
 
 use std::error::Error;
 use std::fmt;

@@ -1,7 +1,9 @@
 use std::f64::consts::PI;
 
 use crate::lathe::{ProfileEnds, lathe};
+use crate::outline::Corners;
 use crate::trigonometry::sin_cos_degrees;
+use crate::vector::Vector;
 use crate::{Axis, Solid};
 
 /// The farthest a flat side may be from the true curve, in meters.
@@ -37,7 +39,7 @@ pub fn sphere(radius: f64, segments: u32) -> Solid {
             [radius * cos, radius * sin]
         })
         .collect();
-    lathe(&profile, ProfileEnds::OnAxis, segments)
+    lathe(&profile, ProfileEnds::OnAxis, Corners::Smooth, segments)
 }
 
 /// Builds a cone along Z, cut flat when the top radius is not zero.
@@ -47,7 +49,7 @@ pub fn cone(radius: f64, top_radius: f64, height: f64, segments: u32) -> Solid {
     if top_radius > 0.0 {
         profile.push([0.0, top]);
     }
-    lathe(&profile, ProfileEnds::OnAxis, segments)
+    lathe(&profile, ProfileEnds::OnAxis, Corners::Sharp, segments)
 }
 
 /// Builds a ring around Z. `radius` goes from the center to the middle of the tube.
@@ -62,19 +64,22 @@ pub fn torus(radius: f64, tube_radius: f64, segments: u32) -> Solid {
             [radius + tube_radius * cos, tube_radius * sin]
         })
         .collect();
-    lathe(&profile, ProfileEnds::Joined, segments)
+    lathe(&profile, ProfileEnds::Joined, Corners::Smooth, segments)
 }
 
 /// Turns a solid built along Z so it runs along another axis, without rounding.
 pub fn align_to_axis(mut solid: Solid, axis: Axis) -> Solid {
+    // Both turns send the front side down, so a lying prism rests on a flat side.
+    let turn = |[x, y, z]: Vector| match axis {
+        Axis::X => [z, x, y],
+        Axis::Y => [0.0 - x, z, y],
+        Axis::Z => [x, y, z],
+    };
     for point in &mut solid.positions {
-        let [x, y, z] = *point;
-        // Both turns send the front side down, so a lying prism rests on a flat side.
-        *point = match axis {
-            Axis::X => [z, x, y],
-            Axis::Y => [0.0 - x, z, y],
-            Axis::Z => [x, y, z],
-        };
+        *point = turn(*point);
+    }
+    for normals in &mut solid.normals {
+        *normals = normals.map(turn);
     }
     solid
 }

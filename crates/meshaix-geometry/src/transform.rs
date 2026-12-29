@@ -1,5 +1,6 @@
 use crate::Solid;
 use crate::trigonometry::sin_cos_degrees;
+use crate::vector::{Vector, normalize};
 
 type Matrix = [[f64; 3]; 3];
 
@@ -23,21 +24,32 @@ impl Default for Transform {
 }
 
 impl Transform {
-    /// Moves every point of a solid.
+    /// Moves every point of a solid and turns its normals.
     pub fn apply(&self, solid: &mut Solid) {
         let matrix = rotation_matrix(self.rotation);
         for point in &mut solid.positions {
             *point = self.transform_point(&matrix, *point);
         }
+        for normals in &mut solid.normals {
+            *normals = normals.map(|normal| self.transform_normal(&matrix, normal));
+        }
     }
 
-    fn transform_point(&self, matrix: &Matrix, point: [f64; 3]) -> [f64; 3] {
-        let scaled: [f64; 3] = std::array::from_fn(|axis| point[axis] * self.scale[axis]);
-        std::array::from_fn(|axis| {
-            let [x, y, z] = matrix[axis];
-            x * scaled[0] + y * scaled[1] + z * scaled[2] + self.position[axis]
-        })
+    fn transform_point(&self, matrix: &Matrix, point: Vector) -> Vector {
+        let scaled = std::array::from_fn(|axis| point[axis] * self.scale[axis]);
+        let rotated = rotate(matrix, scaled);
+        std::array::from_fn(|axis| rotated[axis] + self.position[axis])
     }
+
+    /// Stretching a surface tilts its normals the other way, so they are divided.
+    fn transform_normal(&self, matrix: &Matrix, normal: Vector) -> Vector {
+        let scaled = std::array::from_fn(|axis| normal[axis] / self.scale[axis]);
+        normalize(rotate(matrix, scaled))
+    }
+}
+
+fn rotate(matrix: &Matrix, vector: Vector) -> Vector {
+    matrix.map(|[x, y, z]| x * vector[0] + y * vector[1] + z * vector[2])
 }
 
 fn rotation_matrix(rotation: [f64; 3]) -> Matrix {

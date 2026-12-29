@@ -15,10 +15,10 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 ## Mesh data flow
 
 1. `parse_shape` reads a JSON recipe and checks every value. A `RecipeError` says which field is wrong, what it got and shows a valid example.
-2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices and no display data. Round shapes and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
+2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices, and each triangle knows its flat face and which way the surface looks at its corners. Corners that look the same way are smooth, and the others are sharp. Round shapes and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
    Nested shapes are built from the inside out. A `BuildError` says which part of the recipe leaves nothing or cannot be combined.
-3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md).
-4. `flat_shaded_mesh` turns the result into a `Mesh`, with one normal per face to keep edges sharp and box-projected UVs, one tile per meter.
+3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals of its original face.
+4. `shaded_mesh` turns the result into a `Mesh`, with box-projected UVs, one tile per meter. Equal vertices are stored once.
 5. `encode_maix` writes it in the MAIX binary format.
 6. The `shape_mesh` command does all of this outside the interface thread and returns the bytes as a binary response, without JSON.
 7. `decodeMaix` validates them and returns typed arrays over the same buffer.
