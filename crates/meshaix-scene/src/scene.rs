@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use meshaix_geometry::{
-    BuildLimits, Cancellation, Mesh, build_solid_within, read_shape, shaded_mesh,
+    Bounds, BuildLimits, Cancellation, Mesh, build_solid_within, read_shape, shaded_mesh,
 };
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::alias::alias_of;
 use crate::id::new_id;
+use crate::layout::{find_circle, place_parts};
+use crate::place::{Base, Place, read_place};
 use crate::request::{Change, SceneError, Target, parse_request, read_changes};
 
 /// A part of the model.
@@ -23,6 +25,23 @@ pub struct Part {
     pub recipe: Value,
     /// Shared between copies of the scene, because most changes keep most meshes.
     pub mesh: Arc<Mesh>,
+    /// The limits of the shape before moving it to its position.
+    pub recipe_bounds: Bounds,
+    /// How it follows another part.
+    pub place: Option<Place>,
+    /// Where the origin of the recipe is in the model, in meters.
+    pub position: [f64; 3],
+}
+
+impl Part {
+    /// The limits of the part in the model.
+    pub fn bounds(&self) -> Bounds {
+        let moved = |corner: [f64; 3]| std::array::from_fn(|i| corner[i] + self.position[i]);
+        Bounds {
+            min: moved(self.recipe_bounds.min),
+            max: moved(self.recipe_bounds.max),
+        }
+    }
 }
 
 /// Every part of a model.
@@ -31,17 +50,35 @@ pub struct Scene {
     parts: Vec<Part>,
 }
 
-/// The parts that a request created or changed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// The parts of a request, and then the ones that moved because they follow them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SetPartsResponse {
     pub parts: Vec<PartSummary>,
 }
 
-/// How to refer to a part.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// What changed in a part.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PartSummary {
     pub part_id: String,
     pub alias: String,
+    pub position: [f64; 3],
+    /// Tells whether the mesh is new. If not, only the position may have changed.
+    pub mesh_changed: bool,
+}
+
+/// What must be known about a part before building any shape.
+#[derive(Clone)]
+struct Entry {
+    id: String,
+    name: String,
+    alias: String,
+    place: Option<Place>,
+}
+
+struct BuiltShape {
+    recipe: Value,
+    mesh: Arc<Mesh>,
+    bounds: Bounds,
 }
 
 impl Scene {
@@ -52,8 +89,9 @@ impl Scene {
 
     /// Finds a part by its ID or alias.
     pub fn find(&self, reference: &str) -> Option<&Part> {
-        self.position(reference)
-            .map(|position| &self.parts[position])
+        self.parts
+            .iter()
+            .find(|part| part.id == reference || part.alias == reference)
     }
 
     /// Creates or changes the parts of a JSON request, or none of them if one fails.
@@ -69,131 +107,253 @@ impl Scene {
     ) -> Result<SetPartsResponse, SceneError> {
         let request = parse_request(json)?;
         let changes = read_changes(&request)?;
-        let positions = self.resolve(&changes)?;
-        let shapes = changes
-            .iter()
-            .map(|change| {
-                read_shape(change.recipe)
-                    .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut entries = self.entries();
+        let targets = add_targets(&mut entries, &changes)?;
+        set_places(&mut entries, &changes, &targets)?;
+        let shapes = build_shapes(&changes, cancellation)?;
 
-        let limits = BuildLimits {
-            cancellation: cancellation.clone(),
-            ..Default::default()
-        };
         let mut parts = self.parts.clone();
-        let mut summaries = Vec::with_capacity(changes.len());
-        for ((change, position), shape) in changes.iter().zip(positions).zip(&shapes) {
-            if cancellation.is_cancelled() {
-                return Err(SceneError::cancelled());
-            }
-            let solid = build_solid_within(shape, &limits)
-                .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))?;
-            let mesh = Arc::new(shaded_mesh(&solid));
-            let recipe = change.recipe.clone();
-            let part = match position {
-                Position::Existing(position) => Part {
-                    recipe,
-                    mesh,
-                    ..parts[position].clone()
-                },
-                Position::New { name, alias } => Part {
-                    id: new_id(|id| parts.iter().any(|part| part.id == id))
-                        .map_err(|error| change.error(format!("could not make an ID: {error}")))?,
-                    name,
-                    alias,
-                    recipe,
-                    mesh,
-                },
-            };
-            summaries.push(PartSummary {
-                part_id: part.id.clone(),
-                alias: part.alias.clone(),
-            });
-            match parts.iter_mut().find(|other| other.id == part.id) {
-                Some(old) => *old = part,
-                None => parts.push(part),
-            }
+        let is_rebuilt: Vec<bool> = shapes.iter().map(Option::is_some).collect();
+        for (&target, shape) in targets.iter().zip(shapes) {
+            let entry = entries[target].clone();
+            apply(&mut parts, target, entry, shape);
         }
+        place_parts(&mut parts);
+
+        let sent = targets.iter().copied().zip(is_rebuilt);
+        let followers = (0..self.parts.len())
+            .filter(|index| !targets.contains(index))
+            .filter(|&index| parts[index].position != self.parts[index].position)
+            .map(|index| (index, false));
+        let summaries = sent
+            .chain(followers)
+            .map(|(index, mesh_changed)| PartSummary {
+                part_id: parts[index].id.clone(),
+                alias: parts[index].alias.clone(),
+                position: parts[index].position,
+                mesh_changed,
+            })
+            .collect();
         self.parts = parts;
         Ok(SetPartsResponse { parts: summaries })
     }
 
-    fn position(&self, reference: &str) -> Option<usize> {
+    /// Deletes a part. The ones placed on it stay where they are, without a base.
+    pub fn delete_part(&mut self, reference: &str) -> Result<(), SceneError> {
+        let entries = self.entries();
+        let index = find_entry(&entries, reference).map_err(|problem| SceneError {
+            part: format!("{reference:?}"),
+            problem,
+        })?;
+        let deleted = Base::Part(self.parts.remove(index).id);
+        for part in &mut self.parts {
+            part.place = part.place.take().filter(|place| place.base != deleted);
+        }
+        Ok(())
+    }
+
+    fn entries(&self) -> Vec<Entry> {
         self.parts
             .iter()
-            .position(|part| part.id == reference || part.alias == reference)
+            .map(|part| Entry {
+                id: part.id.clone(),
+                name: part.name.clone(),
+                alias: part.alias.clone(),
+                place: part.place.clone(),
+            })
+            .collect()
     }
+}
 
-    /// Finds where each change goes, before spending time on any shape.
-    fn resolve(&self, changes: &[Change]) -> Result<Vec<Position>, SceneError> {
-        let mut positions: Vec<Position> = Vec::with_capacity(changes.len());
-        for change in changes {
-            let position = match change.target {
-                Target::Existing(reference) => self.resolve_existing(reference),
-                Target::New(name) => self.resolve_new(name),
-            }
-            .map_err(|problem| change.error(problem))?;
-            if let Some(first) = positions.iter().position(|other| other.clashes(&position)) {
-                return Err(change.error(match &position {
-                    Position::Existing(_) => {
-                        format!("part_id: parts[{first}] already changes this part. Send it once")
-                    }
-                    Position::New { alias, .. } => format!(
-                        "name: parts[{first}] already uses the alias {alias:?}. Use another name"
-                    ),
-                }));
-            }
-            positions.push(position);
-        }
-        Ok(positions)
+/// Finds which entry each change is for, adding one for every new part.
+fn add_targets(entries: &mut Vec<Entry>, changes: &[Change]) -> Result<Vec<usize>, SceneError> {
+    let old_count = entries.len();
+    let mut targets = Vec::with_capacity(changes.len());
+    for change in changes {
+        let target = match change.target {
+            Target::Existing(reference) => find_changed(&entries[..old_count], &targets, reference),
+            Target::New(name) => new_entry(entries, old_count, &targets, name).map(|entry| {
+                entries.push(entry);
+                entries.len() - 1
+            }),
+        };
+        targets.push(target.map_err(|problem| change.error(problem))?);
     }
+    Ok(targets)
+}
 
-    fn resolve_existing(&self, reference: &str) -> Result<Position, String> {
-        if let Some(position) = self.position(reference) {
-            return Ok(Position::Existing(position));
-        }
-        if self.parts.is_empty() {
-            return Err("part_id: there are no parts yet. Use \"name\" to create one".to_owned());
-        }
-        let known: Vec<&str> = self.parts.iter().map(|part| part.alias.as_str()).collect();
-        Err(format!(
-            "part_id: there is no part with this ID or alias. Use one of: {}; \
-             or \"name\" to create a part",
-            known.join(", ")
-        ))
+fn find_changed(entries: &[Entry], targets: &[usize], reference: &str) -> Result<usize, String> {
+    let target = find_entry(entries, reference)
+        .map_err(|problem| format!("part_id: {problem}. To create a part, use \"name\" instead"))?;
+    if let Some(first) = targets.iter().position(|other| *other == target) {
+        return Err(format!(
+            "part_id: parts[{first}] already changes this part. Send it once"
+        ));
     }
+    Ok(target)
+}
 
-    fn resolve_new(&self, name: &str) -> Result<Position, String> {
-        let alias = alias_of(name).map_err(|problem| format!("name: {problem}"))?;
-        if let Some(owner) = self.find(&alias) {
-            let id = &owner.id;
+fn new_entry(
+    entries: &[Entry],
+    old_count: usize,
+    targets: &[usize],
+    name: &str,
+) -> Result<Entry, String> {
+    let alias = alias_of(name).map_err(|problem| format!("name: {problem}"))?;
+    if let Some(owner) = entries.iter().position(|entry| entry.alias == alias) {
+        if let Some(first) = targets
+            .iter()
+            .position(|target| *target == owner && owner >= old_count)
+        {
             return Err(format!(
-                "name: the alias {alias:?} is already used by {id}. \
-                 Use \"part_id\": {id:?} to change that part, or another name to create one"
+                "name: parts[{first}] already uses the alias {alias:?}. Use another name"
             ));
         }
-        Ok(Position::New {
-            name: name.trim().to_owned(),
-            alias,
-        })
+        let id = &entries[owner].id;
+        return Err(format!(
+            "name: the alias {alias:?} is already used by {id}. \
+             Use \"part_id\": {id:?} to change that part, or another name to create one"
+        ));
     }
+    let id = new_id(|id| entries.iter().any(|entry| entry.id == id))
+        .map_err(|error| format!("could not make an ID: {error}"))?;
+    Ok(Entry {
+        id,
+        name: name.trim().to_owned(),
+        alias,
+        place: None,
+    })
 }
 
-/// Where a change goes in the scene.
-enum Position {
-    Existing(usize),
-    New { name: String, alias: String },
+fn find_entry(entries: &[Entry], reference: &str) -> Result<usize, String> {
+    entries
+        .iter()
+        .position(|entry| entry.id == reference || entry.alias == reference)
+        .ok_or_else(|| {
+            if entries.is_empty() {
+                return "there are no parts yet".to_owned();
+            }
+            let known: Vec<&str> = entries.iter().map(|entry| entry.alias.as_str()).collect();
+            format!(
+                "there is no part {reference:?}. The parts are: {}",
+                known.join(", ")
+            )
+        })
 }
 
-impl Position {
-    fn clashes(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Existing(first), Self::Existing(second)) => first == second,
-            (Self::New { alias: first, .. }, Self::New { alias: second, .. }) => first == second,
-            _ => false,
+/// Reads every `place`, which may name parts of the same request in any order.
+fn set_places(
+    entries: &mut [Entry],
+    changes: &[Change],
+    targets: &[usize],
+) -> Result<(), SceneError> {
+    let find_part = |reference: &str| {
+        find_entry(entries, reference)
+            .map(|index| entries[index].id.clone())
+            .map_err(|problem| format!("{problem}. For the floor, use \"ground\""))
+    };
+    let mut new_places = Vec::new();
+    for (change, &target) in changes.iter().zip(targets) {
+        let place = match change.place {
+            None => continue,
+            Some(Value::Null) => None,
+            Some(value) => {
+                Some(read_place(value, find_part).map_err(|problem| change.error(problem))?)
+            }
+        };
+        new_places.push((target, place));
+    }
+    for (target, place) in new_places {
+        entries[target].place = place;
+    }
+    reject_circles(entries, changes, targets)
+}
+
+fn reject_circles(
+    entries: &[Entry],
+    changes: &[Change],
+    targets: &[usize],
+) -> Result<(), SceneError> {
+    let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+    let places: Vec<Option<&Place>> = entries.iter().map(|entry| entry.place.as_ref()).collect();
+    let Some(circle) = find_circle(&ids, &places, targets) else {
+        return Ok(());
+    };
+    let first = targets.iter().position(|target| *target == circle[0]);
+    let names: Vec<&str> = circle
+        .iter()
+        .map(|&index| entries[index].alias.as_str())
+        .collect();
+    let problem = format!(
+        "place: the parts follow each other in a circle: {}. \
+         Place one of them on \"ground\" or on a part outside the circle",
+        names.join(" -> ")
+    );
+    Err(changes[first.unwrap_or(0)].error(problem))
+}
+
+/// Checks every recipe first, because building is much slower.
+fn build_shapes(
+    changes: &[Change],
+    cancellation: &Cancellation,
+) -> Result<Vec<Option<BuiltShape>>, SceneError> {
+    let shapes = changes
+        .iter()
+        .map(|change| {
+            let Some(recipe) = change.recipe else {
+                return Ok(None);
+            };
+            read_shape(recipe)
+                .map(|shape| Some((recipe, shape)))
+                .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let limits = BuildLimits {
+        cancellation: cancellation.clone(),
+        ..Default::default()
+    };
+    changes
+        .iter()
+        .zip(shapes)
+        .map(|(change, shape)| {
+            let Some((recipe, shape)) = shape else {
+                return Ok(None);
+            };
+            if cancellation.is_cancelled() {
+                return Err(SceneError::cancelled());
+            }
+            let solid = build_solid_within(&shape, &limits)
+                .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))?;
+            Ok(Some(BuiltShape {
+                recipe: recipe.clone(),
+                mesh: Arc::new(shaded_mesh(&solid)),
+                bounds: solid.bounds(),
+            }))
+        })
+        .collect()
+}
+
+/// Updates a part, or adds it at the end. A new part always has a shape.
+fn apply(parts: &mut Vec<Part>, target: usize, entry: Entry, shape: Option<BuiltShape>) {
+    if let Some(part) = parts.get_mut(target) {
+        part.place = entry.place;
+        if let Some(shape) = shape {
+            part.recipe = shape.recipe;
+            part.mesh = shape.mesh;
+            part.recipe_bounds = shape.bounds;
         }
+    } else if let Some(shape) = shape {
+        parts.push(Part {
+            id: entry.id,
+            name: entry.name,
+            alias: entry.alias,
+            recipe: shape.recipe,
+            mesh: shape.mesh,
+            recipe_bounds: shape.bounds,
+            place: entry.place,
+            position: [0.0; 3],
+        });
     }
 }
 

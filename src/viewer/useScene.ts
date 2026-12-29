@@ -1,14 +1,20 @@
 import { useCallback, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { loadParts, mergeParts, type PartSummary, type ScenePart } from "./scene";
+import {
+  loadUpdates,
+  mergeParts,
+  type PartSummary,
+  type PartUpdate,
+  type ScenePart,
+} from "./scene";
 
 type Command = "open_parts" | "set_parts";
 type Outcome = { Ok: { parts: PartSummary[] } } | { Err: string };
 
 export interface SceneView {
   parts: ScenePart[];
-  /** The aliases of the parts that the last request sent. */
-  updated: string[];
+  /** What the last request changed. */
+  updates: PartUpdate[];
   error: string | null;
   isBusy: boolean;
   /** Cancels everything and replaces the model with the parts of a request. */
@@ -35,7 +41,7 @@ function sendRequest(command: Command, request: string): Promise<Outcome> {
 /** Keeps the parts on screen the same as the ones in the engine. */
 export function useScene(): SceneView {
   const [parts, setPartList] = useState<ScenePart[]>([]);
-  const [updated, setUpdated] = useState<string[]>([]);
+  const [updates, setUpdates] = useState<PartUpdate[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const model = useRef(0);
@@ -53,10 +59,10 @@ export function useScene(): SceneView {
         setError(outcome.Err);
         return;
       }
-      const loaded = await loadParts(outcome.Ok.parts, fetchMesh);
+      const loaded = await loadUpdates(outcome.Ok.parts, fetchMesh);
       if (isStale()) return;
       setPartList((current) => mergeParts(command === "open_parts" ? [] : current, loaded));
-      setUpdated(loaded.map((part) => part.alias));
+      setUpdates(loaded);
     };
 
     setError(null);
@@ -76,5 +82,5 @@ export function useScene(): SceneView {
   const cancel = useCallback(() => {
     invoke("cancel_parts").catch((cause: unknown) => setError(String(cause)));
   }, []);
-  return { parts, updated, error, isBusy: pending > 0, openParts, setParts, cancel };
+  return { parts, updates, error, isBusy: pending > 0, openParts, setParts, cancel };
 }

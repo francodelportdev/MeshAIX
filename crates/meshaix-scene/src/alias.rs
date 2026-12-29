@@ -1,7 +1,7 @@
 use unicode_normalization::UnicodeNormalization;
 
 /// The name of the floor, which parts can be placed on.
-const FLOOR: &str = "ground";
+pub const FLOOR: &str = "ground";
 
 /// Turns a visible name into an alias, such as `Old Señor's Chest` into `old-senor-s-chest`.
 pub fn alias_of(name: &str) -> Result<String, String> {

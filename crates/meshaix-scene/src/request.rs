@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 const EXAMPLE: &str =
     r#"{ "parts": [{ "name": "Chest", "shape": { "op": "box", "size": [0.8, 0.5, 0.4] } }] }"#;
-const FIELDS: [&str; 3] = ["part_id", "name", "shape"];
+const FIELDS: [&str; 4] = ["part_id", "name", "shape", "place"];
 
 /// Why a list of parts was not applied, written so an agent can fix it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +47,9 @@ pub enum Target<'a> {
 /// One item of `parts`, before looking at the scene.
 pub struct Change<'a> {
     pub target: Target<'a>,
-    pub recipe: &'a Value,
+    pub recipe: Option<&'a Value>,
+    /// Null to stop following another part.
+    pub place: Option<&'a Value>,
     index: usize,
 }
 
@@ -116,17 +118,23 @@ fn read_change(index: usize, item: &Value) -> Result<Change<'_>, SceneError> {
     };
     let change = Change {
         target,
-        recipe: fields.get("shape").unwrap_or(&Value::Null),
+        recipe: fields.get("shape"),
+        place: fields.get("place"),
         index,
     };
     if let Some(unknown) = fields.keys().find(|name| !FIELDS.contains(&name.as_str())) {
         let known = FIELDS.join(", ");
         return Err(change.error(format!("{unknown}: unknown field, use only: {known}")));
     }
-    if !fields.contains_key("shape") {
-        return Err(change.error(format!("shape: missing field. Example: {EXAMPLE}")));
+    match (&change.target, change.recipe, change.place) {
+        (Target::New(_), None, _) => {
+            Err(change.error(format!("shape: missing field. Example: {EXAMPLE}")))
+        }
+        (Target::Existing(_), None, None) => {
+            Err(change.error("needs \"shape\", \"place\" or both".to_owned()))
+        }
+        _ => Ok(change),
     }
-    Ok(change)
 }
 
 fn read_text<'a>(fields: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>, String> {

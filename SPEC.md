@@ -24,6 +24,7 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 | Exportar GLB, OBJ, STL | FBX, USDZ, STEP |
 | Deshacer y rehacer | Personajes, esqueleto y animación |
 | Linux (plataforma principal), Windows y macOS | Conexión con Blender y otros programas |
+| | Editor de recetas y modelo en un solo archivo editable (sección 12) |
 
 ## 3. Tecnología
 
@@ -297,7 +298,7 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 | Campo | Qué hace |
 |---|---|
 | `on` | Apoya la pieza sobre otra. Si `align` no dice otra cosa, la centra en X e Y |
-| `to` | Toma otra pieza como referencia, sin apoyarla. Los ejes que no están en `align` no se mueven |
+| `to` | Toma otra pieza como referencia, sin apoyarla. Un eje que no está en `align` vale `center` |
 | `align` | Por eje: `min`, `center` o `max` igualan ese lado o el centro; `before` y `after` la pegan por fuera, del lado menor o mayor |
 | `offset` | Corrimiento en metros después de ubicar, por ejemplo para meter hacia adentro las patas de una mesa. Opcional |
 
@@ -310,7 +311,7 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 - Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
 - En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
 - `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
-- Una referencia inexistente o circular devuelve un error y no se aplica nada.
+- Una referencia inexistente o circular devuelve un error y no se aplica nada. Si no existe, el error lista los alias disponibles; si es circular, muestra el recorrido.
 
 ### Escala y giro de una pieza
 
@@ -350,6 +351,7 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 }
 ```
 
+- Para el visor, cada pieza lleva además su posición y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que la posición.
 - Medidas y límites en metros, con todas las transformaciones aplicadas.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
 - `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
@@ -541,7 +543,7 @@ Además:
 Tiempo real significa:
 
 - Cambios del inspector y texturas: se ven al instante, sin pasar por el agente.
-- Cambios de forma: se ven cada vez que termina un `set_parts`. Pedir al agente que construya por etapas para que el modelo vaya apareciendo.
+- Cambios de forma: se ven cada vez que termina un `set_parts`. Desde la etapa 2, las piezas aparecen de a una mientras el modelo escribe (sección 12). Pedir al agente que construya por etapas para que el modelo vaya apareciendo.
 
 **Meta de rendimiento:** al menos 50 FPS con 100.000 triángulos a 1280x800.
 
@@ -604,6 +606,7 @@ Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al c
 Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
 
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.
+Piezas en vivo: aparecen de a una mientras el modelo escribe, apenas la receta de cada una está completa. Todo el pedido sigue siendo un solo paso de deshacer.
 Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía.
 Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
 Prueba de calidad: 10 pedidos fijos (cofre, mesa, espada, barril, farol, escudo, campana, carreta, casa y barco). Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin piezas flotantes ni errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
@@ -624,6 +627,11 @@ Listo cuando: el GLB abre en Godot y en Blender con texturas, escala, orientaci�
 Linux: AppImage, `.deb` y `.rpm`, compilados en la Ubuntu LTS más vieja que soporte Tauri (hoy 22.04), para que funcionen en más distros. Revisar esa versión antes de publicar, porque el soporte estándar de la 22.04 termina en 2027.
 Windows: antes de publicar ahí, medir y cumplir la meta de rendimiento de la sección 8. La prueba se recupera del historial de Git.
 Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer modelo sin ayuda.
+
+**Después de la v0.1**
+
+- **Editor de recetas:** al lado del visor, con cambios en vivo en los dos sentidos: editar el texto cambia el modelo, y cambiar el modelo actualiza el texto. Un texto inválido conserva la última figura y marca el error.
+- **Un solo archivo:** el modelo se importa y se exporta como un único archivo editable, con sus texturas.
 
 ## 13. Reglas para el código
 
