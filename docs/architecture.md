@@ -18,7 +18,7 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 1. `parse_shape` reads a JSON recipe and checks every value. A `RecipeError` says which field is wrong, what it got and shows a valid example.
 2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices, and each triangle knows its flat face and which way the surface looks at its corners. Corners that look the same way are smooth, and the others are sharp. Round shapes and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
    `Transform` places every point and removes rounding errors, so faces that should touch share the same coordinates. `repeat.rs` makes the copies of `mirror`, `linear_array` and `radial_array`, which are then joined like any union.
-   `limits.rs` holds the limits of a part. Shapes and levels are counted first, and triangles before each operation. A timer cancels the running operation when the time is up, so a bad recipe never blocks the app.
+   `limits.rs` holds the limits of a part. Shapes and levels are counted first, and triangles before each operation. A timer stops the running operation when the time is up, and `Cancellation` stops it from another thread, so a bad recipe never blocks the app.
    Nested shapes are built from the inside out. A `BuildError` says which part of the recipe leaves nothing or cannot be combined.
 3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals of its original face.
 4. `shaded_mesh` turns the result into a `Mesh`, with box-projected UVs, one tile per meter. Equal vertices are stored once.
@@ -38,7 +38,13 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
 - `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
 
-The `open_parts` command starts a new model, and `set_parts` changes the open one. Both work on a copy outside the interface thread and answer with the parts that changed. `useScene` then asks for those meshes only, one `part_mesh` per part. If a newer request starts meanwhile, the older one is rejected, so a slow part cannot replace a newer model.
+`SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.
+
+- `set_parts` adds a request to the queue.
+- `cancel_parts` stops the running request and empties the queue. What was already applied stays.
+- `open_parts` cancels everything and starts a new model.
+
+These commands only add to the queue, because Tauri may start async commands out of order. The answer, with the parts that changed, arrives through a channel. `useScene` then asks for those meshes only, one `part_mesh` per part.
 
 The viewer gives each part a color from a fixed list until materials arrive in stage 1b.
 

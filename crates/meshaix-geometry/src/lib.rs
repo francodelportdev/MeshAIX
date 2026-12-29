@@ -20,8 +20,8 @@ mod transform;
 mod trigonometry;
 mod vector;
 
-pub use boolean::{BooleanBackend, BooleanError, ManifoldBackend};
-pub use build::{BuildError, build_solid, build_solid_within};
+pub use boolean::{BooleanBackend, BooleanError, Cancellation, ManifoldBackend};
+pub use build::{BuildError, BuildLimits, build_solid, build_solid_within};
 pub use contour::{Contour, ContourError};
 pub use hollow::{Hollow, Opening};
 pub use maix::{DecodeError, EncodeError, decode_maix, encode_maix};

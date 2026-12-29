@@ -2,8 +2,10 @@
 
 mod alias;
 mod id;
+mod queue;
 mod request;
 mod scene;
 
+pub use queue::SceneQueue;
 pub use request::SceneError;
 pub use scene::{Part, PartSummary, Scene, SetPartsResponse};

@@ -64,11 +64,9 @@ function ExamplePicker({
 
 function ExampleChanges({
   changes,
-  isDisabled,
   onApply,
 }: {
   changes: ExampleChange[];
-  isDisabled: boolean;
   onApply: (request: string) => void;
 }) {
   return (
@@ -76,8 +74,7 @@ function ExampleChanges({
       {changes.map((change) => (
         <button
           key={change.name}
-          disabled={isDisabled}
-          className="rounded bg-neutral-700 px-3 py-2 disabled:opacity-50"
+          className="rounded bg-neutral-700 px-3 py-2"
           onClick={() => onApply(change.request)}
         >
           {change.name}
@@ -90,11 +87,11 @@ function ExampleChanges({
 /** Shows the example recipes, built by the Rust engine. */
 export function ExampleViewer() {
   const [example, setExample] = useState(EXAMPLES[0]);
-  const { parts, updated, error, isBusy, openParts, setParts } = useScene();
+  const { parts, updated, error, isBusy, openParts, setParts, cancel } = useScene();
 
   useEffect(() => {
     // React runs effects twice in development, and the engine must get only one request.
-    const timer = setTimeout(() => void openParts(example.request));
+    const timer = setTimeout(() => openParts(example.request));
     return () => clearTimeout(timer);
   }, [example, openParts]);
 
@@ -111,11 +108,12 @@ export function ExampleViewer() {
           {example.recipe}
         </pre>
         {example.changes.length > 0 && (
-          <ExampleChanges
-            changes={example.changes}
-            isDisabled={isBusy}
-            onApply={(request) => void setParts(request)}
-          />
+          <ExampleChanges changes={example.changes} onApply={setParts} />
+        )}
+        {isBusy && (
+          <button className="self-start rounded bg-neutral-700 px-3 py-2" onClick={cancel}>
+            Cancel
+          </button>
         )}
         <p className="font-mono text-neutral-300">Last meshes received: {updated.join(", ")}</p>
         {error && (

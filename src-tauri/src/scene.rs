@@ -1,108 +1,48 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use meshaix_geometry::encode_maix;
-use meshaix_scene::{Scene, SetPartsResponse};
+use meshaix_scene::{SceneQueue, SetPartsResponse};
 use tauri::State;
-use tauri::async_runtime::spawn_blocking;
-use tauri::ipc::Response;
+use tauri::ipc::{Channel, Response};
 
-/// The model that is open.
-#[derive(Default)]
-pub struct SceneState(Mutex<Current>);
+type Outcome = Result<SetPartsResponse, String>;
 
-#[derive(Default)]
-struct Current {
-    scene: Scene,
-    latest_request: u64,
-}
+// These commands are not async, because async ones may start out of order.
+// They only queue the request, and the answer goes through the channel.
 
-impl SceneState {
-    fn lock(&self) -> MutexGuard<'_, Current> {
-        // The scene is replaced in one step, so a panic cannot leave it half changed.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn begin(&self) -> (u64, Scene) {
-        let mut current = self.lock();
-        current.latest_request += 1;
-        (current.latest_request, current.scene.clone())
-    }
-
-    fn finish(&self, request: u64, scene: Scene) -> Result<(), String> {
-        let mut current = self.lock();
-        if request != current.latest_request {
-            return Err("a newer request replaced this one. Nothing was changed".to_owned());
-        }
-        current.scene = scene;
-        Ok(())
-    }
-}
-
-/// Changes a copy of the scene outside the lock, so a slow part never blocks another request.
-async fn apply(
-    state: &SceneState,
-    request: u64,
-    mut scene: Scene,
-    parts: String,
-) -> Result<SetPartsResponse, String> {
-    // The engine may take seconds, so it must not run on the thread that draws the window.
-    let (scene, response) = spawn_blocking(move || {
-        let response = scene.set_parts(&parts).map_err(|error| error.to_string())?;
-        Ok::<_, String>((scene, response))
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-    state.finish(request, scene)?;
-    Ok(response)
-}
-
-/// Replaces the whole model with new parts.
+/// Cancels everything and replaces the whole model with new parts.
 #[tauri::command]
-pub async fn open_parts(
-    state: State<'_, SceneState>,
-    request: String,
-) -> Result<SetPartsResponse, String> {
-    let (number, _) = state.begin();
-    apply(&state, number, Scene::default(), request).await
+pub fn open_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
+    queue.open_parts(request, move |result| {
+        send(&outcome, result.map_err(|error| error.to_string()));
+    });
 }
 
 /// Creates or changes parts of the open model.
 #[tauri::command]
-pub async fn set_parts(
-    state: State<'_, SceneState>,
-    request: String,
-) -> Result<SetPartsResponse, String> {
-    let (number, scene) = state.begin();
-    apply(&state, number, scene, request).await
+pub fn set_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
+    queue.set_parts(request, move |result| {
+        send(&outcome, result.map_err(|error| error.to_string()));
+    });
+}
+
+fn send(channel: &Channel<Outcome>, outcome: Outcome) {
+    if let Err(error) = channel.send(outcome) {
+        eprintln!("could not answer a request: {error}");
+    }
+}
+
+/// Stops the current request and empties the queue.
+#[tauri::command]
+pub fn cancel_parts(queue: State<'_, SceneQueue>) {
+    queue.cancel();
 }
 
 /// Sends the mesh of one part in the MAIX binary format.
 #[tauri::command]
-pub async fn part_mesh(state: State<'_, SceneState>, part_id: String) -> Result<Response, String> {
-    let mesh = state
-        .lock()
-        .scene
+pub async fn part_mesh(queue: State<'_, SceneQueue>, part_id: String) -> Result<Response, String> {
+    let scene = queue.scene();
+    let part = scene
         .find(&part_id)
-        .map(|part| part.mesh.clone())
         .ok_or_else(|| format!("there is no part {part_id:?}"))?;
-    let bytes = encode_maix(&mesh).map_err(|error| error.to_string())?;
+    let bytes = encode_maix(&part.mesh).map_err(|error| error.to_string())?;
     Ok(Response::new(bytes))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SceneState;
-
-    #[test]
-    fn a_slow_request_cannot_replace_a_newer_one() {
-        let state = SceneState::default();
-        let part = r#"{ "parts": [{ "name": "A", "shape": { "op": "box", "size": [1, 1, 1] } }] }"#;
-        let (slow, mut old) = state.begin();
-        old.set_parts(part).expect("part");
-        let (newer, scene) = state.begin();
-
-        assert!(state.finish(newer, scene).is_ok());
-        assert!(state.finish(slow, old).is_err());
-        assert!(state.lock().scene.parts().is_empty());
-    }
 }

@@ -27,6 +27,15 @@ impl fmt::Display for SceneError {
 
 impl Error for SceneError {}
 
+impl SceneError {
+    pub(crate) fn cancelled() -> Self {
+        Self {
+            part: String::new(),
+            problem: "the request was cancelled".to_owned(),
+        }
+    }
+}
+
 /// The part that a change is for.
 pub enum Target<'a> {
     /// An existing part, by its ID or alias.

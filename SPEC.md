@@ -111,6 +111,8 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
+- Los pedidos que cambian el modelo esperan en cola y se aplican en el orden en que llegaron, porque algunos modelos mandan varias llamadas a la vez. Cada uno parte del resultado del anterior y devuelve su propia respuesta. Si uno falla, los siguientes se ejecutan igual.
+- Un cálculo solo se descarta con una acción explícita: Cancelar, o abrir otro modelo. Corta el cálculo en curso y vacía la cola; esos pedidos devuelven un error que dice que se cancelaron.
 - `set_parts` aplica todo o nada. Si falla, el modelo anterior sigue visible y el agente recibe el error para corregirlo. Máximo 3 intentos por pedido.
 
 ### Motor de geometría

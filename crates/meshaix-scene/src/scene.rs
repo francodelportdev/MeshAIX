@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use meshaix_geometry::{Mesh, build_solid, read_shape, shaded_mesh};
+use meshaix_geometry::{
+    BuildLimits, Cancellation, Mesh, build_solid_within, read_shape, shaded_mesh,
+};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -56,6 +58,15 @@ impl Scene {
 
     /// Creates or changes the parts of a JSON request, or none of them if one fails.
     pub fn set_parts(&mut self, json: &str) -> Result<SetPartsResponse, SceneError> {
+        self.set_parts_unless(json, &Cancellation::default())
+    }
+
+    /// Like `set_parts`, but another thread can cancel it.
+    pub fn set_parts_unless(
+        &mut self,
+        json: &str,
+        cancellation: &Cancellation,
+    ) -> Result<SetPartsResponse, SceneError> {
         let request = parse_request(json)?;
         let changes = read_changes(&request)?;
         let positions = self.resolve(&changes)?;
@@ -67,10 +78,17 @@ impl Scene {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
+        let limits = BuildLimits {
+            cancellation: cancellation.clone(),
+            ..Default::default()
+        };
         let mut parts = self.parts.clone();
         let mut summaries = Vec::with_capacity(changes.len());
         for ((change, position), shape) in changes.iter().zip(positions).zip(&shapes) {
-            let solid = build_solid(shape)
+            if cancellation.is_cancelled() {
+                return Err(SceneError::cancelled());
+            }
+            let solid = build_solid_within(shape, &limits)
                 .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))?;
             let mesh = Arc::new(shaded_mesh(&solid));
             let recipe = change.recipe.clone();
