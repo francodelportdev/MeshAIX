@@ -167,3 +167,32 @@ fn explains_when_nothing_is_left() {
     let nested = combine("union", &far, &combine("subtract", &small, &small));
     assert!(build_error(&nested).starts_with("shapes[1].tools: "));
 }
+
+#[test]
+fn ignores_the_height_of_a_ring() {
+    let ring = r#""op": "cylinder", "radius": 0.5, "height": 0.05, "segments": 4"#;
+    let solid = build(&format!(r#"{{ {ring}, "wall": 0.1, "open": "both" }}"#));
+    let side = 2.0 * 0.5 * 0.5_f64.sqrt();
+    let inner = side - 0.2;
+    assert_near(volume(&solid), (side * side - inner * inner) * 0.05, 1e-12);
+}
+
+#[test]
+fn counts_only_the_floor_of_a_low_tray() {
+    for open in ["top", "bottom"] {
+        let solid = build(&format!(
+            r#"{{ "op": "box", "size": [1, 1, 0.05], "wall": 0.03, "open": "{open}" }}"#
+        ));
+        assert_near(volume(&solid), 0.05 - 0.94 * 0.94 * 0.02, 1e-12);
+    }
+}
+
+#[test]
+fn builds_the_thickest_wall_that_the_error_offers() {
+    for (open, wall) in [("both", 0.49995), ("top", 0.0499), ("none", 0.02495)] {
+        let solid = build(&format!(
+            r#"{{ "op": "box", "size": [1, 1, 0.05], "wall": {wall}, "open": "{open}" }}"#
+        ));
+        assert!(volume(&solid) < 0.05, "{open}");
+    }
+}

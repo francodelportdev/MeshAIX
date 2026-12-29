@@ -101,6 +101,16 @@ fn builds_the_same_meshes_on_every_platform() {
             include_str!("../../../examples/pail.json"),
             0xcdaf_a19d_faf6_5687,
         ),
+        (
+            "ring",
+            include_str!("../../../examples/ring.json"),
+            0xfc76_d800_1e61_83c4,
+        ),
+        (
+            "tray",
+            include_str!("../../../examples/tray.json"),
+            0x7248_6a38_d0e2_5e2b,
+        ),
     ];
     let hashes = examples.map(|(name, recipe, _)| (name, mesh_hash(recipe)));
     let expected = examples.map(|(name, _, hash)| (name, hash));

@@ -10,7 +10,7 @@ pub enum Opening {
     None,
 }
 
-/// How to empty a shape. The wall must be smaller than half of its shortest side.
+/// How to empty a shape. The walls must leave space between them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hollow {
     pub wall: f64,

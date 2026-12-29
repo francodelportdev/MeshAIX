@@ -71,10 +71,15 @@ const TOP_RADIUS: Range = Range { min: 0.0, ..LENGTH };
 fn read_box(fields: &Fields) -> Result<Geometry, RecipeError> {
     fields.allow_only(&["size", "wall", "open"])?;
     let size = fields.vector("size", LENGTH)?;
-    let shortest = size.into_iter().fold(f64::INFINITY, f64::min);
+    let [width, depth, height] = size;
+    let sides = [("size[0]", width), ("size[1]", depth)].map(|(name, length)| Span {
+        name,
+        length,
+        walls: 2,
+    });
     Ok(Geometry::Box {
         size,
-        hollow: read_hollow(fields, shortest)?,
+        hollow: read_hollow(fields, &sides, ("size[2]", height))?,
     })
 }
 
@@ -92,13 +97,17 @@ fn read_cylinder(fields: &Fields) -> Result<Geometry, RecipeError> {
     let height = fields.number("height", LENGTH)?;
     let segments = fields.segments()?;
     let sides = segments.unwrap_or_else(|| auto_segments(radius));
-    let shortest = height.min(2.0 * flat_radius(radius, sides));
+    let across = Span {
+        name: "the radius, measured to a flat side,",
+        length: flat_radius(radius, sides),
+        walls: 1,
+    };
     Ok(Geometry::Cylinder {
         radius,
         height,
         axis: fields.axis()?.unwrap_or(Axis::Z),
         segments,
-        hollow: read_hollow(fields, shortest)?,
+        hollow: read_hollow(fields, &[across], ("height", height))?,
     })
 }
 
@@ -149,8 +158,37 @@ fn read_revolve(fields: &Fields) -> Result<Geometry, RecipeError> {
     })
 }
 
-/// Reads `wall` and `open`, for a shape whose shortest side has the given length.
-fn read_hollow(fields: &Fields, shortest: f64) -> Result<Option<Hollow>, RecipeError> {
+/// A length of a shape and how many walls must fit in it.
+struct Span {
+    name: &'static str,
+    length: f64,
+    walls: u32,
+}
+
+impl Span {
+    /// The thickest wall that still leaves some space inside.
+    fn max_wall(&self) -> f64 {
+        if self.walls == 0 {
+            return f64::INFINITY;
+        }
+        (self.length - LENGTH.min) / f64::from(self.walls)
+    }
+}
+
+fn walls_along_height(open: Opening) -> u32 {
+    match open {
+        Opening::Both => 0,
+        Opening::Top | Opening::Bottom => 1,
+        Opening::None => 2,
+    }
+}
+
+/// Reads `wall` and `open`, for a shape with the given width, depth or radius, and height.
+fn read_hollow(
+    fields: &Fields,
+    sides: &[Span],
+    (height_name, height): (&'static str, f64),
+) -> Result<Option<Hollow>, RecipeError> {
     let open = fields.opening()?;
     let Some(wall) = fields.optional_number("wall", LENGTH)? else {
         if open.is_some() {
@@ -158,18 +196,37 @@ fn read_hollow(fields: &Fields, shortest: f64) -> Result<Option<Hollow>, RecipeE
         }
         return Ok(None);
     };
-    if shortest - 2.0 * wall < LENGTH.min {
-        // Rounded, so the message does not show floating point noise.
-        let limit = (shortest / 2.0 * 1e6).round() / 1e6;
-        return Err(fields.error(
-            "wall",
-            format!("must be smaller than {limit} m, half of the shortest side, got {wall}"),
-        ));
+    let open = open.unwrap_or(Opening::Top);
+    let height = Span {
+        name: height_name,
+        length: height,
+        walls: walls_along_height(open),
+    };
+    let tightest = sides.iter().fold(&height, |tightest, side| {
+        if side.max_wall() < tightest.max_wall() {
+            side
+        } else {
+            tightest
+        }
+    });
+    if wall > tightest.max_wall() {
+        return Err(fields.error("wall", describe_thick_wall(tightest, wall)));
     }
-    Ok(Some(Hollow {
-        wall,
-        open: open.unwrap_or(Opening::Top),
-    }))
+    Ok(Some(Hollow { wall, open }))
+}
+
+fn describe_thick_wall(span: &Span, wall: f64) -> String {
+    let Span { name, length, .. } = span;
+    // Whole micrometers hide floating point noise, and rounding down keeps the limit valid.
+    let length = (length * 1e6).round() / 1e6;
+    let limit = (span.max_wall() * 1e6).floor() / 1e6;
+    if limit < LENGTH.min {
+        return format!("{name} is {length} m, too short for any wall, got {wall}");
+    }
+    format!(
+        "{name} is {length} m, too short for this wall. \
+         The maximum for this shape is {limit} m, got {wall}"
+    )
 }
 
 fn read_union(fields: &Fields) -> Result<Geometry, RecipeError> {

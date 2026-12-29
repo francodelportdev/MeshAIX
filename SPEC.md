@@ -162,8 +162,10 @@ Campos de cada operación:
 Atajos, para que el modelo no tenga que calcular:
 
 - `axis`: `"x"`, `"y"` o `"z"`; por defecto, `"z"`. Una rueda es un `cylinder` con `"axis": "x"`, sin girarlo. En `cone`, la punta mira hacia el lado positivo.
-- `wall`: espesor de pared en metros. Hace el hueco solo. Tiene que ser menor que la mitad del lado menor. En un cilindro se mide sobre las caras planas, así un prisma de 4 lados tiene la misma pared que un `box`.
+- `wall`: espesor de pared en metros. Hace el hueco solo. A lo ancho y a lo largo tiene que ser menor que la mitad. En un cilindro se mide sobre las caras planas, así un prisma de 4 lados tiene la misma pared que un `box`.
 - `open`: qué extremo queda abierto: `"top"`, `"bottom"`, `"both"` o `"none"`. Solo va con `wall`; por defecto, `"top"`. En un cilindro, `"top"` es el lado positivo de su eje.
+  - En la altura solo cuentan las paredes que existen: con `"both"` la altura no cuenta; con `"top"` o `"bottom"` tiene que ser mayor que `wall`; con `"none"`, mayor que dos veces `wall`.
+  - Adentro quedan siempre 0,1 mm o más. Si `wall` no entra, el error dice qué medida no alcanza y el máximo para esa forma.
 - `radius` en `radial_array`: aleja la forma del centro, hacia X, antes de repetirla alrededor de Z. Las copias giran para mirar hacia afuera.
 - `segments`: cuántos lados tiene una curva, de 3 a 128. Sirve para un estilo low poly y para prismas. Sin él, decide la app, entre 16 y 64 según el tamaño.
   - En `sphere` y `torus` son los lados de la vuelta completa; el otro sentido usa la mitad.

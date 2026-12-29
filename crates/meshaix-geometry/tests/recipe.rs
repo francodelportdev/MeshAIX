@@ -182,14 +182,6 @@ fn names_the_field_with_the_problem() {
             r#"profile[1][0]: the distance to the axis must be 0 or at least 0.0001 m, got -0.1"#,
         ),
         (
-            r#"{ "op": "box", "size": [1, 1, 0.3], "wall": 0.15 }"#,
-            r#"wall: must be smaller than 0.15 m, half of the shortest side, got 0.15"#,
-        ),
-        (
-            r#"{ "op": "cylinder", "radius": 1, "height": 9, "segments": 3, "wall": 0.6 }"#,
-            r#"wall: must be smaller than 0.5 m"#,
-        ),
-        (
             r#"{ "op": "box", "size": [1, 1, 1], "open": "top" }"#,
             r#"open: only works together with wall"#,
         ),
@@ -222,6 +214,48 @@ fn names_the_field_with_the_problem() {
     ];
     for (json, expected) in cases {
         let message = error(json);
+        assert!(message.starts_with(expected), "{message}");
+    }
+}
+
+#[test]
+fn says_which_measure_is_too_short_for_a_wall() {
+    let cases = [
+        (
+            r#""op": "box", "size": [1, 0.3, 1], "wall": 0.15"#,
+            "wall: size[1] is 0.3 m, too short for this wall. \
+             The maximum for this shape is 0.14995 m, got 0.15",
+        ),
+        (
+            r#""op": "box", "size": [1, 1, 0.05], "wall": 0.05"#,
+            "wall: size[2] is 0.05 m, too short for this wall. \
+             The maximum for this shape is 0.0499 m, got 0.05",
+        ),
+        (
+            r#""op": "box", "size": [1, 1, 0.05], "wall": 0.05, "open": "bottom""#,
+            "wall: size[2] is 0.05 m",
+        ),
+        (
+            r#""op": "box", "size": [1, 1, 0.05], "wall": 0.03, "open": "none""#,
+            "wall: size[2] is 0.05 m, too short for this wall. \
+             The maximum for this shape is 0.02495 m, got 0.03",
+        ),
+        (
+            r#""op": "cylinder", "radius": 1, "height": 0.05, "wall": 0.03, "open": "none""#,
+            "wall: height is 0.05 m",
+        ),
+        (
+            r#""op": "cylinder", "radius": 1, "height": 9, "segments": 3, "wall": 0.6"#,
+            "wall: the radius, measured to a flat side, is 0.5 m, too short for this wall. \
+             The maximum for this shape is 0.4999 m, got 0.6",
+        ),
+        (
+            r#""op": "box", "size": [1, 0.0002, 1], "wall": 0.0001"#,
+            "wall: size[1] is 0.0002 m, too short for any wall, got 0.0001",
+        ),
+    ];
+    for (recipe, expected) in cases {
+        let message = error(&format!("{{ {recipe} }}"));
         assert!(message.starts_with(expected), "{message}");
     }
 }
