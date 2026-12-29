@@ -3,6 +3,7 @@ use std::fmt;
 
 use crate::hollow::{hollow_box, hollow_cylinder};
 use crate::profile::{extrude, revolve};
+use crate::repeat::{reflect, repeat_along_line, repeat_around_axis};
 use crate::round::{align_to_axis, auto_segments, cone, sphere, torus};
 use crate::{
     BooleanBackend, BooleanError, ExtrudeProfile, Geometry, ManifoldBackend, Shape, Solid, cuboid,
@@ -85,12 +86,7 @@ fn build_geometry(geometry: &Geometry, path: &str) -> Result<Solid, BuildError> 
             let radius = profile.points().iter().map(|[x, _]| *x).fold(0.0, f64::max);
             revolve(profile, sides(*segments, radius))
         }
-        Geometry::Union { shapes } => {
-            let solids = build_shapes(shapes, path, "shapes")?;
-            ManifoldBackend
-                .union(&solids)
-                .map_err(|error| failed(path, "shapes", &error))?
-        }
+        Geometry::Union { shapes } => join(&build_shapes(shapes, path, "shapes")?, path, "shapes")?,
         Geometry::Intersect { shapes } => {
             let solids = build_shapes(shapes, path, "shapes")?;
             let shared = ManifoldBackend
@@ -110,6 +106,23 @@ fn build_geometry(geometry: &Geometry, path: &str) -> Result<Solid, BuildError> 
                            Make them smaller or move them";
             require_volume(rest, path, "tools", problem)?
         }
+        Geometry::Mirror { shape, axis } => {
+            let solid = build_shape(shape, &field_path(path, "shape"))?;
+            let reflection = reflect(&solid, *axis);
+            join(&[solid, reflection], path, "shape")?
+        }
+        Geometry::LinearArray { shape, count, step } => {
+            let solid = build_shape(shape, &field_path(path, "shape"))?;
+            join(&repeat_along_line(&solid, *count, *step), path, "shape")?
+        }
+        Geometry::RadialArray {
+            shape,
+            count,
+            radius,
+        } => {
+            let solid = build_shape(shape, &field_path(path, "shape"))?;
+            join(&repeat_around_axis(&solid, *count, *radius), path, "shape")?
+        }
     };
     Ok(solid)
 }
@@ -120,6 +133,12 @@ fn build_shapes(shapes: &[Shape], path: &str, field: &str) -> Result<Vec<Solid>,
         .enumerate()
         .map(|(index, shape)| build_shape(shape, &field_path(path, &format!("{field}[{index}]"))))
         .collect()
+}
+
+fn join(solids: &[Solid], path: &str, field: &str) -> Result<Solid, BuildError> {
+    ManifoldBackend
+        .union(solids)
+        .map_err(|error| failed(path, field, &error))
 }
 
 fn sides(segments: Option<u32>, radius: f64) -> u32 {

@@ -69,6 +69,21 @@ pub enum Geometry {
         from: Box<Shape>,
         tools: Vec<Shape>,
     },
+    /// Keeps a shape and adds its reflection.
+    Mirror {
+        shape: Box<Shape>,
+        axis: Axis,
+    },
+    LinearArray {
+        shape: Box<Shape>,
+        count: u32,
+        step: [f64; 3],
+    },
+    RadialArray {
+        shape: Box<Shape>,
+        count: u32,
+        radius: f64,
+    },
 }
 
 /// A validated recipe: an operation and where to put its result.

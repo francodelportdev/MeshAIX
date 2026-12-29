@@ -6,6 +6,8 @@ use crate::{Axis, Opening};
 
 const MIN_SEGMENTS: u32 = 3;
 const MAX_SEGMENTS: u32 = 128;
+const MIN_COUNT: u32 = 2;
+const MAX_COUNT: u32 = 256;
 const COMMON_FIELDS: [&str; 4] = ["op", "position", "rotation", "scale"];
 
 /// The values a number may take.
@@ -135,21 +137,31 @@ impl<'a> Fields<'a> {
 
     /// Reads `segments`, how many sides a curve has.
     pub fn segments(&self) -> Result<Option<u32>, RecipeError> {
-        let Some(value) = self.map.get("segments") else {
-            return Ok(None);
-        };
+        self.map
+            .get("segments")
+            .map(|value| self.read_whole_number("segments", value, MIN_SEGMENTS, MAX_SEGMENTS))
+            .transpose()
+    }
+
+    /// Reads `count`, how many copies there are with the original.
+    pub fn count(&self) -> Result<u32, RecipeError> {
+        self.read_whole_number("count", self.required("count")?, MIN_COUNT, MAX_COUNT)
+    }
+
+    fn read_whole_number(
+        &self,
+        name: &str,
+        value: &Value,
+        min: u32,
+        max: u32,
+    ) -> Result<u32, RecipeError> {
         value
             .as_f64()
-            .and_then(|number| {
-                (MIN_SEGMENTS..=MAX_SEGMENTS).find(|sides| f64::from(*sides) == number)
-            })
-            .map(Some)
+            .and_then(|number| (min..=max).find(|whole| f64::from(*whole) == number))
             .ok_or_else(|| {
                 self.error(
-                    "segments",
-                    format!(
-                        "must be a whole number from {MIN_SEGMENTS} to {MAX_SEGMENTS}, got {value}"
-                    ),
+                    name,
+                    format!("must be a whole number from {min} to {max}, got {value}"),
                 )
             })
     }

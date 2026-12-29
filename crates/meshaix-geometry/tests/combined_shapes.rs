@@ -196,3 +196,14 @@ fn builds_the_thickest_wall_that_the_error_offers() {
         assert!(volume(&solid) < 0.05, "{open}");
     }
 }
+
+#[test]
+fn joins_shapes_that_touch_at_decimal_positions() {
+    let recipe = r#"{ "op": "union", "shapes": [
+        { "op": "box", "size": [1, 1, 0.1], "position": [0, 0, 0.05] },
+        { "op": "box", "size": [1, 1, 0.2], "position": [0, 0, 0.2] },
+        { "op": "box", "size": [1, 1, 0.3], "position": [0, 0, 0.45] },
+        { "op": "box", "size": [1, 1, 0.1], "position": [0, 0, 0.65] }
+    ] }"#;
+    assert_measures(&build(recipe), 0.7, 2.0 + 4.0 * 0.7);
+}

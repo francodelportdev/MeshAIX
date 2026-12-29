@@ -166,6 +166,8 @@ Atajos, para que el modelo no tenga que calcular:
 - `open`: qué extremo queda abierto: `"top"`, `"bottom"`, `"both"` o `"none"`. Solo va con `wall`; por defecto, `"top"`. En un cilindro, `"top"` es el lado positivo de su eje.
   - En la altura solo cuentan las paredes que existen: con `"both"` la altura no cuenta; con `"top"` o `"bottom"` tiene que ser mayor que `wall`; con `"none"`, mayor que dos veces `wall`.
   - Adentro quedan siempre 0,1 mm o más. Si `wall` no entra, el error dice qué medida no alcanza y el máximo para esa forma.
+- `mirror`: refleja sobre el plano que pasa por el origen y es perpendicular a `axis`. Con `"x"`, lo que está a la derecha aparece también a la izquierda.
+- `count`: cantidad total, contando el original, de 2 a 256. `step` es la distancia de una copia a la siguiente. `radial_array` reparte las copias en la vuelta completa.
 - `radius` en `radial_array`: aleja la forma del centro, hacia X, antes de repetirla alrededor de Z. Las copias giran para mirar hacia afuera.
 - `segments`: cuántos lados tiene una curva, de 3 a 128. Sirve para un estilo low poly y para prismas. Sin él, decide la app, entre 16 y 64 según el tamaño.
   - En `sphere` y `torus` son los lados de la vuelta completa; el otro sentido usa la mitad.
@@ -175,7 +177,7 @@ Atajos, para que el modelo no tenga que calcular:
 
 `scale` es un número para los tres ejes o `[x, y, z]`, siempre positivo. Para reflejar se usa `mirror`.
 
-`edge_radius`, `loft` y `sweep` llegan en la etapa 1c:
+`edge_radius`, `loft`, `sweep` y `smooth` en los perfiles llegan en la etapa 1c:
 
 ```json
 { "op": "box", "size": [0.8, 0.5, 0.4], "edge_radius": 0.02 }
@@ -193,11 +195,17 @@ Atajos, para que el modelo no tenga que calcular:
   "path": [[-0.1, 0, 0], [0, 0, 0.08], [0.1, 0, 0]],
   "smooth": true
 }
+{
+  "op": "revolve",
+  "profile": [[0, -0.5], [0.2, -0.5], [0.35, -0.15], [0.15, 0.25], [0.25, 0.5], [0, 0.5]],
+  "smooth": true
+}
 ```
 
 - `edge_radius`: redondea todos los bordes. Es opcional; sin él quedan filosos. En `box`, como máximo la mitad del lado menor. En `cylinder`, como máximo el radio o la mitad de la altura, lo que sea menor.
 - `loft`: une dos o más secciones, con `z` creciente. Todas tienen la misma cantidad de puntos, en el mismo orden, o todas son círculos. Los extremos quedan cerrados.
 - `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
+- `smooth` en `extrude` y `revolve`: pasa una curva por los puntos del perfil en vez de unirlos con rectas. Es opcional; sin él, rectas. Solo va con un perfil de puntos.
 - `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, en cualquier sentido. En `extrude`, `loft` y `sweep` también puede ser `{ "circle": radio }`, y en `extrude`, además, `{ "rectangle": [ancho, alto] }`; los dos centrados.
   - Se puede repetir el primer punto al final. Los puntos seguidos van a 0,1 mm o más.
   - En `revolve`, el primer número es la distancia al eje: 0 o desde 0,1 mm.
@@ -233,6 +241,7 @@ indices:   u32
 - Unidades en metros y eje Z hacia arriba. Convertir a Y hacia arriba al exportar GLB.
 - La misma receta da siempre el mismo resultado, también entre sistemas operativos. Las funciones trigonométricas usan `libm`, en Rust puro, y el CI compara las mallas de `examples/` en Fedora, Ubuntu y Windows.
 - Las curvas se ven lisas desde 16 lados; con menos, se ve cada cara, al estilo low poly. En un perfil, un vértice es liso si gira tan poco como un círculo de 16 lados (22,5°). Tapas, esquinas y bordes de cortes quedan filosos.
+- Las formas que se tocan se unen sin dejar paredes adentro, también con medidas decimales como 0,1 y 0,3.
 - El motor corre fuera del hilo de la interfaz: el visor sigue respondiendo mientras calcula.
 - `manifold-rust` queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
 - Rechazar medidas nulas, negativas o no numéricas, y campos desconocidos. Cada error dice qué campo falla, qué valor llegó y un ejemplo correcto.
@@ -584,7 +593,7 @@ Del diseño: temas, distribución de la pantalla, encabezado con deshacer y reha
 Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
-**1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles y `sweep` por un camino.
+**1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles, `sweep` por un camino y perfiles curvos con `smooth` en `extrude` y `revolve`.
 Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
 
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.

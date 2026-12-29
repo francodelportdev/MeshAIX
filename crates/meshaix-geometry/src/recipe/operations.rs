@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::fields::{Fields, LENGTH, Range};
+use super::fields::{COORDINATE, Fields, LENGTH, Range};
 use super::profile::{read_extrude_profile, read_revolve_profile};
 use super::{RecipeError, read_shape};
 use crate::round::{auto_segments, flat_radius};
@@ -13,7 +13,7 @@ pub struct Operation {
     pub read: fn(&Fields) -> Result<Geometry, RecipeError>,
 }
 
-pub const OPERATIONS: [Operation; 10] = [
+pub const OPERATIONS: [Operation; 13] = [
     Operation {
         name: "box",
         example: r#"{ "op": "box", "size": [0.8, 0.5, 0.4] }"#,
@@ -64,9 +64,25 @@ pub const OPERATIONS: [Operation; 10] = [
         example: r#"{ "op": "subtract", "from": { "op": "box", "size": [0.4, 0.4, 0.4] }, "tools": [{ "op": "cylinder", "radius": 0.1, "height": 0.5 }] }"#,
         read: read_subtract,
     },
+    Operation {
+        name: "mirror",
+        example: r#"{ "op": "mirror", "shape": { "op": "box", "size": [0.1, 0.1, 0.8], "position": [0.3, 0, 0] }, "axis": "x" }"#,
+        read: read_mirror,
+    },
+    Operation {
+        name: "linear_array",
+        example: r#"{ "op": "linear_array", "shape": { "op": "box", "size": [0.1, 0.1, 0.8] }, "count": 5, "step": [0.2, 0, 0] }"#,
+        read: read_linear_array,
+    },
+    Operation {
+        name: "radial_array",
+        example: r#"{ "op": "radial_array", "shape": { "op": "box", "size": [0.4, 0.05, 0.05] }, "count": 8, "radius": 0.3 }"#,
+        read: read_radial_array,
+    },
 ];
 
-const TOP_RADIUS: Range = Range { min: 0.0, ..LENGTH };
+/// A length that may also be zero.
+const DISTANCE: Range = Range { min: 0.0, ..LENGTH };
 
 fn read_box(fields: &Fields) -> Result<Geometry, RecipeError> {
     fields.allow_only(&["size", "wall", "open"])?;
@@ -116,7 +132,7 @@ fn read_cone(fields: &Fields) -> Result<Geometry, RecipeError> {
     Ok(Geometry::Cone {
         radius: fields.number("radius", LENGTH)?,
         top_radius: fields
-            .optional_number("top_radius", TOP_RADIUS)?
+            .optional_number("top_radius", DISTANCE)?
             .unwrap_or(0.0),
         height: fields.number("height", LENGTH)?,
         axis: fields.axis()?.unwrap_or(Axis::Z),
@@ -243,13 +259,51 @@ fn read_intersect(fields: &Fields) -> Result<Geometry, RecipeError> {
     })
 }
 
+fn read_mirror(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["shape", "axis"])?;
+    Ok(Geometry::Mirror {
+        shape: read_inner_shape(fields, "shape")?,
+        axis: fields
+            .axis()?
+            .ok_or_else(|| fields.error("axis", "missing field".to_owned()))?,
+    })
+}
+
+fn read_linear_array(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["shape", "count", "step"])?;
+    let step = fields.vector("step", COORDINATE)?;
+    if step.iter().all(|distance| distance.abs() < LENGTH.min) {
+        let min = LENGTH.min;
+        return Err(fields.error(
+            "step",
+            format!("must move each copy at least {min} m along some axis, got {step:?}"),
+        ));
+    }
+    Ok(Geometry::LinearArray {
+        shape: read_inner_shape(fields, "shape")?,
+        count: fields.count()?,
+        step,
+    })
+}
+
+fn read_radial_array(fields: &Fields) -> Result<Geometry, RecipeError> {
+    fields.allow_only(&["shape", "count", "radius"])?;
+    Ok(Geometry::RadialArray {
+        shape: read_inner_shape(fields, "shape")?,
+        count: fields.count()?,
+        radius: fields.optional_number("radius", DISTANCE)?.unwrap_or(0.0),
+    })
+}
+
+fn read_inner_shape(fields: &Fields, name: &str) -> Result<Box<Shape>, RecipeError> {
+    let shape = read_shape(fields.required(name)?, &fields.path_of(name))?;
+    Ok(Box::new(shape))
+}
+
 fn read_subtract(fields: &Fields) -> Result<Geometry, RecipeError> {
     fields.allow_only(&["from", "tools"])?;
     Ok(Geometry::Subtract {
-        from: Box::new(read_shape(
-            fields.required("from")?,
-            &fields.path_of("from"),
-        )?),
+        from: read_inner_shape(fields, "from")?,
         tools: read_shapes(fields, "tools", 1)?,
     })
 }

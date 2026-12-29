@@ -1,0 +1,14 @@
+{
+  "op": "union",
+  "shapes": [
+    { "op": "torus", "radius": 0.45, "tube_radius": 0.05 },
+    { "op": "cylinder", "radius": 0.09, "height": 0.16 },
+    {
+      "op": "radial_array",
+      "shape": { "op": "cylinder", "radius": 0.018, "height": 0.4, "axis": "x" },
+      "count": 8,
+      "radius": 0.25
+    }
+  ],
+  "rotation": [90, 0, 0]
+}
