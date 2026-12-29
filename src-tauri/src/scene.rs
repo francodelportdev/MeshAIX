@@ -1,0 +1,48 @@
+use meshaix_geometry::encode_maix;
+use meshaix_scene::{SceneQueue, SetPartsResponse};
+use tauri::State;
+use tauri::ipc::{Channel, Response};
+
+type Outcome = Result<SetPartsResponse, String>;
+
+// These commands are not async, because async ones may start out of order.
+// They only queue the request, and the answer goes through the channel.
+
+/// Cancels everything and replaces the whole model with new parts.
+#[tauri::command]
+pub fn open_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
+    queue.open_parts(request, move |result| {
+        send(&outcome, result.map_err(|error| error.to_string()));
+    });
+}
+
+/// Creates or changes parts of the open model.
+#[tauri::command]
+pub fn set_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
+    queue.set_parts(request, move |result| {
+        send(&outcome, result.map_err(|error| error.to_string()));
+    });
+}
+
+fn send(channel: &Channel<Outcome>, outcome: Outcome) {
+    if let Err(error) = channel.send(outcome) {
+        eprintln!("could not answer a request: {error}");
+    }
+}
+
+/// Stops the current request and empties the queue.
+#[tauri::command]
+pub fn cancel_parts(queue: State<'_, SceneQueue>) {
+    queue.cancel();
+}
+
+/// Sends the mesh of one part in the MAIX binary format.
+#[tauri::command]
+pub async fn part_mesh(queue: State<'_, SceneQueue>, part_id: String) -> Result<Response, String> {
+    let scene = queue.scene();
+    let part = scene
+        .find(&part_id)
+        .ok_or_else(|| format!("there is no part {part_id:?}"))?;
+    let bytes = encode_maix(&part.mesh).map_err(|error| error.to_string())?;
+    Ok(Response::new(bytes))
+}

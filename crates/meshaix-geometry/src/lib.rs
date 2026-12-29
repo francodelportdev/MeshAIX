@@ -20,13 +20,13 @@ mod transform;
 mod trigonometry;
 mod vector;
 
-pub use boolean::{BooleanBackend, BooleanError, ManifoldBackend};
-pub use build::{BuildError, build_solid, build_solid_within};
+pub use boolean::{BooleanBackend, BooleanError, Cancellation, ManifoldBackend};
+pub use build::{BuildError, BuildLimits, build_solid, build_solid_within};
 pub use contour::{Contour, ContourError};
 pub use hollow::{Hollow, Opening};
 pub use maix::{DecodeError, EncodeError, decode_maix, encode_maix};
 pub use mesh::{Mesh, Vertex};
-pub use recipe::{RecipeError, parse_shape};
+pub use recipe::{RecipeError, describe_json_error, parse_shape, read_shape};
 pub use shading::shaded_mesh;
 pub use shape::{Axis, ExtrudeProfile, Geometry, Shape};
 pub use solid::{Solid, cuboid};

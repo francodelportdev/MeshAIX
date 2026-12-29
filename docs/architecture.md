@@ -5,8 +5,9 @@
 | Path | Role |
 |---|---|
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
+| `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
-| `examples` | Recipes shown in the viewer. `tests/examples.rs` checks that they give the same mesh on every platform |
+| `examples` | Recipes shown in the viewer: a shape, or a list of `parts`. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
 | `src/viewer` | Reads engine meshes and shows them with Three.js |
 | `src/benchmark`, `src-tauri/src/benchmark.rs` | Temporary benchmarks, see [stage 0 results](stage-0-results.md) |
 
@@ -17,16 +18,35 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 1. `parse_shape` reads a JSON recipe and checks every value. A `RecipeError` says which field is wrong, what it got and shows a valid example.
 2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices, and each triangle knows its flat face and which way the surface looks at its corners. Corners that look the same way are smooth, and the others are sharp. Round shapes and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
    `Transform` places every point and removes rounding errors, so faces that should touch share the same coordinates. `repeat.rs` makes the copies of `mirror`, `linear_array` and `radial_array`, which are then joined like any union.
-   `limits.rs` holds the limits of a part. Shapes and levels are counted first, and triangles before each operation. A timer cancels the running operation when the time is up, so a bad recipe never blocks the app.
+   `limits.rs` holds the limits of a part. Shapes and levels are counted first, and triangles before each operation. A timer stops the running operation when the time is up, and `Cancellation` stops it from another thread, so a bad recipe never blocks the app.
    Nested shapes are built from the inside out. A `BuildError` says which part of the recipe leaves nothing or cannot be combined.
 3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals of its original face.
 4. `shaded_mesh` turns the result into a `Mesh`, with box-projected UVs, one tile per meter. Equal vertices are stored once.
 5. `encode_maix` writes it in the MAIX binary format.
-6. The `shape_mesh` command does all of this outside the interface thread and returns the bytes as a binary response, without JSON.
+6. The `part_mesh` command returns the bytes of one part as a binary response, without JSON.
 7. `decodeMaix` validates them and returns typed arrays over the same buffer.
 8. The viewer loads the arrays into a `BufferGeometry`. A single root node converts Z up to Y up.
 
 Rotations match `THREE.Euler` with order `XYZ`. Rust and TypeScript are tested against the same `transforms.json`. Quarter turns are exact, so rotated faces can still coincide.
+
+## Parts
+
+`Scene::set_parts` creates or changes parts from a JSON request. It checks every name, reference and recipe first, then builds the shapes, and replaces the list of parts only at the end. If one part fails, nothing changes and the `SceneError` says which part and why.
+
+A part that is not in the request keeps its mesh. Copies of the scene share the meshes, so copying one is cheap.
+
+- `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
+- `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
+
+`SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.
+
+- `set_parts` adds a request to the queue.
+- `cancel_parts` stops the running request and empties the queue. What was already applied stays.
+- `open_parts` cancels everything and starts a new model.
+
+These commands only add to the queue, because Tauri may start async commands out of order. The answer, with the parts that changed, arrives through a channel. `useScene` then asks for those meshes only, one `part_mesh` per part.
+
+The viewer gives each part a color from a fixed list until materials arrive in stage 1b.
 
 ## MAIX format, version 1
 

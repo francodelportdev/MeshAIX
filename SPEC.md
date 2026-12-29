@@ -111,6 +111,8 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
+- Los pedidos que cambian el modelo esperan en cola y se aplican en el orden en que llegaron, porque algunos modelos mandan varias llamadas a la vez. Cada uno parte del resultado del anterior y devuelve su propia respuesta. Si uno falla, los siguientes se ejecutan igual.
+- Un cálculo solo se descarta con una acción explícita: Cancelar, o abrir otro modelo. Corta el cálculo en curso y vacía la cola; esos pedidos devuelven un error que dice que se cancelaron.
 - `set_parts` aplica todo o nada. Si falla, el modelo anterior sigue visible y el agente recibe el error para corregirlo. Máximo 3 intentos por pedido.
 
 ### Motor de geometría
@@ -271,6 +273,7 @@ Las piezas, sus nombres y sus relaciones viven en `meshaix-scene`, otro crate si
 - El `part_id` lo crea la app y no cambia al modificar la receta.
 - Todo campo `part_id` acepta el ID o el alias. La app lo resuelve y guarda siempre el ID.
 - Cada pieza tiene un nombre visible ("Casco"), que es el único campo que edita el usuario. La app genera el alias a partir de él, en minúsculas, sin tildes y con guiones: `casco`. Si el usuario elige un nombre cuyo alias ya existe, la app agrega un número: `casco-2`.
+- Las letras de otros alfabetos se conservan: "Меч" da `меч`. Un nombre sin ninguna letra ni número es un error.
 - Al cambiar el nombre cambia el alias. El `part_id` no cambia nunca.
 - El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID, ni ser `ground`, que es el piso.
 - En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea. Al crear, `shape` es obligatorio. Al modificar puede ir `shape`, `place` o los dos; lo que no se envía queda como estaba.

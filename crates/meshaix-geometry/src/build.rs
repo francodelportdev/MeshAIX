@@ -8,7 +8,8 @@ use crate::profile::{extrude, revolve};
 use crate::repeat::{reflect, repeat_along_line, repeat_around_axis};
 use crate::round::{align_to_axis, auto_segments, cone, sphere, torus};
 use crate::{
-    BooleanBackend, BooleanError, ExtrudeProfile, Geometry, ManifoldBackend, Shape, Solid, cuboid,
+    BooleanBackend, BooleanError, Cancellation, ExtrudeProfile, Geometry, ManifoldBackend, Shape,
+    Solid, cuboid,
 };
 
 /// Rounding can leave slivers where nothing should remain, in cubic meters.
@@ -33,27 +34,46 @@ impl fmt::Display for BuildError {
 
 impl Error for BuildError {}
 
-/// Builds the solid described by a shape, within the limits of a part.
-pub fn build_solid(shape: &Shape) -> Result<Solid, BuildError> {
-    build_solid_within(shape, MAX_TIME)
+/// When to stop building a shape before it is ready.
+#[derive(Clone, Debug)]
+pub struct BuildLimits {
+    pub time: Duration,
+    pub cancellation: Cancellation,
 }
 
-/// Builds a solid like `build_solid`, with a different time limit.
-pub fn build_solid_within(shape: &Shape, time_limit: Duration) -> Result<Solid, BuildError> {
+impl Default for BuildLimits {
+    fn default() -> Self {
+        Self {
+            time: MAX_TIME,
+            cancellation: Cancellation::default(),
+        }
+    }
+}
+
+/// Builds the solid described by a shape, within the limits of a part.
+pub fn build_solid(shape: &Shape) -> Result<Solid, BuildError> {
+    build_solid_within(shape, &BuildLimits::default())
+}
+
+/// Builds a solid like `build_solid`, with another time limit or a way to cancel it.
+pub fn build_solid_within(shape: &Shape, limits: &BuildLimits) -> Result<Solid, BuildError> {
     if let Some(problem) = find_excess(shape) {
         return Err(BuildError {
             path: String::new(),
             problem,
         });
     }
-    let backend = ManifoldBackend::with_time_limit(time_limit).map_err(|error| BuildError {
-        path: String::new(),
-        problem: format!("could not start the engine: {error}"),
-    })?;
+    let backend =
+        ManifoldBackend::with_limits(limits.time, &limits.cancellation).map_err(|error| {
+            BuildError {
+                path: String::new(),
+                problem: format!("could not start the engine: {error}"),
+            }
+        })?;
     let builder = Builder {
         backend,
         start: Instant::now(),
-        time_limit,
+        time_limit: limits.time,
     };
     builder.build_shape(shape, "")
 }

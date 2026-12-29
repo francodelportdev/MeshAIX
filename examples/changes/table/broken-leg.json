@@ -1,0 +1,12 @@
+{
+  "parts": [
+    {
+      "part_id": "tabletop",
+      "shape": { "op": "box", "size": [1.6, 0.7, 0.04], "position": [0, 0, 0.72] }
+    },
+    {
+      "part_id": "leg-2",
+      "shape": { "op": "box", "size": [0.05, 0.05, -0.7], "position": [0.525, -0.275, 0.35] }
+    }
+  ]
+}

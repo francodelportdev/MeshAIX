@@ -8,7 +8,7 @@ use manifold_rust::types::{Error, MeshGL64, OpType};
 
 use super::surfaces::Surfaces;
 use super::timer::Timer;
-use super::{BooleanBackend, BooleanError};
+use super::{BooleanBackend, BooleanError, Cancellation};
 use crate::Solid;
 use crate::vector::face_normal;
 
@@ -19,26 +19,32 @@ const REMOVED: f64 = -1.0;
 #[derive(Default)]
 pub struct ManifoldBackend {
     token: CancelToken,
+    cancellation: Cancellation,
     _timer: Option<Timer>,
 }
 
 impl ManifoldBackend {
-    /// Creates a backend that stops, even in the middle of an operation, when the time is up.
-    pub fn with_time_limit(limit: Duration) -> io::Result<Self> {
+    /// Creates a backend that stops, even in the middle of an operation, when the time is up or it is cancelled.
+    pub fn with_limits(time: Duration, cancellation: &Cancellation) -> io::Result<Self> {
         let token = CancelToken::new();
+        cancellation.watch(&token);
         let canceller = token.clone();
-        let timer = Timer::start(limit, move || canceller.cancel())?;
+        let timer = Timer::start(time, move || canceller.cancel())?;
         Ok(Self {
             token,
+            cancellation: cancellation.clone(),
             _timer: Some(timer),
         })
     }
 
-    fn check_time(&self) -> Result<(), BooleanError> {
-        if self.token.is_cancelled() {
-            return Err(BooleanError::TimedOut);
+    fn check_stopped(&self) -> Result<(), BooleanError> {
+        if !self.token.is_cancelled() {
+            return Ok(());
         }
-        Ok(())
+        if self.cancellation.is_cancelled() {
+            return Err(BooleanError::Cancelled);
+        }
+        Err(BooleanError::TimedOut)
     }
 
     fn combine(&self, first: &Manifold, second: &Manifold, operation: OpType) -> Manifold {
@@ -54,7 +60,7 @@ impl ManifoldBackend {
         solids
             .iter()
             .map(|solid| {
-                self.check_time()?;
+                self.check_stopped()?;
                 to_manifold(solid, surfaces, facing)
             })
             .collect()
@@ -76,7 +82,7 @@ impl ManifoldBackend {
 
     fn export(&self, manifold: &Manifold, surfaces: &Surfaces) -> Result<Solid, BooleanError> {
         // A cancelled operation gives an empty mesh, which must not pass as a result.
-        self.check_time()?;
+        self.check_stopped()?;
         if manifold.status() != Error::NoError {
             return Err(BooleanError::Failed {
                 reason: format!("{:?}", manifold.status()),
@@ -98,7 +104,7 @@ impl ManifoldBackend {
             facet_count - 1
         };
         for (triangle, facet) in corners.iter().zip(&mesh.face_id) {
-            self.check_time()?;
+            self.check_stopped()?;
             let points = triangle.map(|vertex| positions[vertex as usize]);
             let (normals, facet) = match surfaces.normals_of(*facet as usize, points) {
                 Some(normals) => (

@@ -1,3 +1,4 @@
+mod cancellation;
 mod manifold;
 mod surfaces;
 mod timer;
@@ -7,6 +8,7 @@ use std::fmt;
 
 use crate::Solid;
 
+pub use cancellation::Cancellation;
 pub use manifold::ManifoldBackend;
 
 /// Why solids could not be combined.
@@ -15,6 +17,7 @@ pub enum BooleanError {
     InvalidInput { reason: String },
     Failed { reason: String },
     TimedOut,
+    Cancelled,
 }
 
 impl fmt::Display for BooleanError {
@@ -23,6 +26,7 @@ impl fmt::Display for BooleanError {
             Self::InvalidInput { reason } => write!(f, "shape is not a valid solid: {reason}"),
             Self::Failed { reason } => write!(f, "could not combine the shapes: {reason}"),
             Self::TimedOut => write!(f, "combining the shapes took too long"),
+            Self::Cancelled => write!(f, "the calculation was cancelled"),
         }
     }
 }

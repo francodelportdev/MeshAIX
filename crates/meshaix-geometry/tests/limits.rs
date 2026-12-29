@@ -1,6 +1,7 @@
+use std::thread;
 use std::time::{Duration, Instant};
 
-use meshaix_geometry::{build_solid, build_solid_within, parse_shape};
+use meshaix_geometry::{BuildLimits, build_solid, build_solid_within, parse_shape};
 
 const BOX: &str = r#"{ "op": "box", "size": [0.1, 0.1, 0.1] }"#;
 const TOO_SLOW: &str = include_str!("../../../examples/too-slow.json");
@@ -92,8 +93,12 @@ fn counts_the_points_of_a_profile() {
 #[test]
 fn stops_in_the_middle_of_an_operation_and_keeps_working() {
     let slow = parse_shape(TOO_SLOW).expect("recipe");
+    let limits = BuildLimits {
+        time: Duration::from_millis(300),
+        ..Default::default()
+    };
     let start = Instant::now();
-    let message = build_solid_within(&slow, Duration::from_millis(300))
+    let message = build_solid_within(&slow, &limits)
         .expect_err("it takes several seconds")
         .to_string();
     // Far more than it needs, so a busy computer does not fail the test.
@@ -103,4 +108,21 @@ fn stops_in_the_middle_of_an_operation_and_keeps_working() {
 
     let quick = parse_shape(&row(BOX, 3)).expect("recipe");
     assert!((build_solid(&quick).expect("solid").volume() - 0.003).abs() < 1e-12);
+}
+
+#[test]
+fn stops_when_another_thread_cancels() {
+    let slow = parse_shape(TOO_SLOW).expect("recipe");
+    let limits = BuildLimits::default();
+    let cancellation = limits.cancellation.clone();
+    let start = Instant::now();
+    let error = thread::scope(|scope| {
+        scope.spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            cancellation.cancel();
+        });
+        build_solid_within(&slow, &limits).expect_err("it takes several seconds")
+    });
+    assert!(start.elapsed() < Duration::from_secs(3));
+    assert_eq!(error.problem, "the calculation was cancelled");
 }
