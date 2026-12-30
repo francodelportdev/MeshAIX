@@ -19,6 +19,8 @@ const CONTACT_SHARE: f64 = 0.01;
 const MIN_CONTACT_GAP: f64 = 0.000_001;
 /// Parts often sink into others, like a blade in its handle, but some of it still shows.
 const MIN_HIDDEN_SHARE: f64 = 0.9;
+/// More would fill the context of an agent, which fixes a few at a time anyway.
+const MAX_WARNINGS: usize = 10;
 
 /// Something in the model that is probably a mistake, but does not block a change.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -40,6 +42,26 @@ pub enum WarningKind {
     Overlap,
     /// The checks could not finish, so there may be other problems.
     Incomplete,
+}
+
+/// Keeps the first warnings and tells how many were left out.
+///
+/// The parts in `changed` go first, in the order of their groups.
+pub fn limit_warnings(mut warnings: Vec<Warning>, changed: [&[&str]; 2]) -> (Vec<Warning>, usize) {
+    warnings.sort_by_key(|warning| {
+        // Without this one, a short list would look like a model with nothing else wrong.
+        if warning.kind == WarningKind::Incomplete {
+            return 0;
+        }
+        let names_any = |group: &[&str]| warning.part_ids.iter().any(|id| group.contains(&&**id));
+        1 + changed
+            .iter()
+            .position(|group| names_any(group))
+            .unwrap_or(changed.len())
+    });
+    let left_out = warnings.len().saturating_sub(MAX_WARNINGS);
+    warnings.truncate(MAX_WARNINGS);
+    (warnings, left_out)
 }
 
 /// Looks for parts that float or are hidden inside others, in the whole model.
@@ -463,8 +485,22 @@ mod tests {
 
     use meshaix_geometry::Cancellation;
 
-    use super::{WarningKind, check_parts_within};
+    use super::{MAX_WARNINGS, Warning, WarningKind, check_parts_within, limit_warnings};
     use crate::Scene;
+
+    #[test]
+    fn never_leaves_out_that_the_checks_did_not_finish() {
+        let warning = |kind| Warning {
+            kind,
+            part_ids: vec!["part_1".to_owned()],
+            message: String::new(),
+        };
+        let mut warnings = vec![warning(WarningKind::Floating); MAX_WARNINGS];
+        warnings.push(warning(WarningKind::Incomplete));
+        let (kept, left_out) = limit_warnings(warnings, [&["part_1"], &[]]);
+        assert_eq!(kept[0].kind, WarningKind::Incomplete);
+        assert_eq!((kept.len(), left_out), (MAX_WARNINGS, 1));
+    }
 
     #[test]
     fn says_when_there_was_no_time_to_check() {

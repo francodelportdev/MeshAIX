@@ -152,6 +152,7 @@ function ModelReport({
           {warning.type}: {warning.message}
         </p>
       ))}
+      {report.warnings_left_out > 0 && <p>And {report.warnings_left_out} more warnings</p>}
     </div>
   );
 }

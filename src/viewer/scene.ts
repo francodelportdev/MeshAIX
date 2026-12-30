@@ -29,7 +29,10 @@ export interface Warning {
 export interface ChangedParts {
   parts: PartSummary[];
   model: Extent;
+  /** Up to 10, with the parts that changed first. */
   warnings: Warning[];
+  /** How many more there are. */
+  warnings_left_out: number;
 }
 
 /** A part named in a response. */
