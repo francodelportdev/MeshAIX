@@ -604,7 +604,7 @@ Tiempo real significa:
 - Inglés y español neutro, sin voseo. La primera vez usa el idioma del sistema; si no es ninguno de los dos, inglés. Se cambia desde el menú, sin reiniciar, y se recuerda.
 - Todo lo que ve el usuario está en los dos: menús, ayuda, avisos, errores y diálogos. Los textos van en archivos aparte, y una prueba falla si falta alguno.
 - Los errores se muestran en lenguaje simple, con el detalle técnico plegado.
-- Los ejemplos se abren con los nombres de sus piezas en el idioma elegido: Cofre o Chest. Cambiar de idioma no renombra un proyecto ya abierto.
+- Los ejemplos se abren con los nombres de sus piezas en el idioma elegido: Cofre o Chest. Al cambiar de idioma, un ejemplo abierto que no fue modificado también cambia su nombre y los de sus piezas. Si el usuario ya lo editó o lo guardó, no se renombra nada.
 - En español, los números llevan coma decimal. Los campos aceptan coma y punto.
 
 ## 9. Texturas y UV

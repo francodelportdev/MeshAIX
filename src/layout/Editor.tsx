@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { EXAMPLES, PART_NAMES, type Example } from "../examples/examples";
 import { Header } from "../header/Header";
 import { useI18n } from "../i18n/I18nContext";
+import type { Language } from "../i18n/languages";
 import { useScene } from "../viewer/useScene";
 import { Viewer } from "../viewer/Viewer";
 import { ErrorNotice } from "./ErrorNotice";
@@ -14,9 +15,13 @@ export function Editor() {
   const { parts, error, openParts } = useScene();
   const [projectName, setProjectName] = useState("");
 
+  const latestExample = useRef(EXAMPLES[0]);
+  const openLanguage = useRef<Language | null>(null);
+
   const openExample = useCallback(
     async (example: Example) => {
-      // Kept as text, so changing the language later does not rename an open project.
+      latestExample.current = example;
+      openLanguage.current = language;
       const name = t(example.label);
       if (await openParts(JSON.stringify(example.content), PART_NAMES[language])) {
         setProjectName(name);
@@ -25,13 +30,11 @@ export function Editor() {
     [language, openParts, t],
   );
 
-  const hasStarted = useRef(false);
   useEffect(() => {
-    // React runs effects twice in development, and changing the language runs this one again.
-    if (hasStarted.current) return;
-    hasStarted.current = true;
-    void openExample(EXAMPLES[0]);
-  }, [openExample]);
+    // React runs effects twice in development, and the engine must get only one request.
+    if (openLanguage.current === language) return;
+    void openExample(latestExample.current);
+  }, [language, openExample]);
 
   return (
     <div className="flex h-screen flex-col">
