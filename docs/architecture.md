@@ -8,6 +8,9 @@
 | `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
 | `examples` | Recipes shown in the viewer: a shape, or a list of `parts`. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
+| `src/header` | Top bar of the app |
+| `src/i18n` | Texts in each language, one JSON file per language |
+| `src/theme` | Color tokens, fonts and the picked theme |
 | `src/viewer` | Reads engine meshes and shows them with Three.js |
 | `src/benchmark`, `src-tauri/src/benchmark.rs` | Temporary benchmarks, see [stage 0 results](stage-0-results.md) |
 
@@ -64,6 +67,13 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale, and repeats its texture backwards so it does not read mirrored.
 
 The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs.
+
+## Interface
+
+- **Colors:** `tokens.css` defines the tokens of the design for each theme and maps them in Tailwind, as in `bg-panel`. Components never write raw colors.
+- **Theme:** `useTheme` follows the system until the user picks one, and writes it in `data-theme`. The window starts hidden and Rust shows it when the page has loaded, so it never flashes the wrong theme.
+- **Texts:** `useI18n` gives `t("theme.light")`. To add a text, write it in `en.json` and `es.json`. TypeScript rejects unknown keys, and a test fails if one is missing in a language.
+- **Preferences:** `preferences.ts` keeps them in the local storage of the app, not in the project.
 
 ## MAIX format, version 1
 

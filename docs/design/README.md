@@ -79,8 +79,9 @@ Reference window 1280×800. Minimum 1024×700.
 
 ## Header
 
-Logo, app name, project name, undo, redo, then on the right: connected model, theme switch, Export.
+Logo, app name, project name with its menu, undo, redo, then on the right: connected model, theme switch, Export.
 
+- The project menu has Examples, New, Open, Save as and the language.
 - Undo and redo are disabled, not hidden, when there is nothing to do.
 - Export opens a menu: GLB "For games, with textures", OBJ "Works almost everywhere", STL "Shape only, no textures".
 - Hidden parts are not exported by default. When there are any, the menu says how many and offers "Include hidden parts".
@@ -96,7 +97,8 @@ Parts on top, Library below.
 ## Viewport
 
 - Drag orbits, wheel zooms, click selects. A drag under 5px counts as a click.
-- The selected part shows its edges in `--selection`. Do not tint its surface: the user is judging its color.
+- Opening a model and "Fit view" frame it whole, whatever its size, with a margin and clear of the panels. Editing a part does not move the camera.
+- The selected part shows its outline and its sharp edges in `--selection`, not every line of the mesh. Do not tint its surface: the user is judging its color.
 - While a texture is dragged over the viewport, the part under the pointer is highlighted before dropping.
 - Top left: part and triangle count. Top right: zoom in, zoom out, fit view.
 - Environment light, reflections and soft shadows.
@@ -190,7 +192,7 @@ Title "Connect your model". Four options in a 2×2 grid: OpenAI-compatible API, 
 
 ## Language
 
-English by default, Spanish available. All text comes from translation files. Leave room: Spanish runs longer.
+English and neutral Spanish. The first launch follows the system language, or uses English if it is neither. The user changes it from the project menu, without restarting, and it is remembered. All text comes from translation files. In Spanish, numbers use a decimal comma, and fields accept both signs. Leave room: Spanish runs longer.
 
 ## What to build in each stage
 

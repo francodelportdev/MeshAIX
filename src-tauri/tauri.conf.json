@@ -12,7 +12,8 @@
   "app": {
     "windows": [
       {
-        "title": "meshaix",
+        "title": "MeshAIX",
+        "visible": false,
         "width": 1280,
         "height": 800
       }

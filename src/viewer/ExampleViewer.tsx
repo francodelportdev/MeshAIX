@@ -104,7 +104,7 @@ function ExamplePicker({
         <button
           key={example.name}
           aria-pressed={example === selected}
-          className="rounded bg-neutral-700 px-3 py-2 aria-pressed:bg-teal-700"
+          className="rounded bg-raised px-3 py-2 aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => onSelect(example)}
         >
           {example.name}
@@ -126,7 +126,7 @@ function ExampleChanges({
       {changes.map((change) => (
         <button
           key={change.name}
-          className="rounded bg-neutral-700 px-3 py-2"
+          className="rounded bg-raised px-3 py-2"
           onClick={() => onApply(change)}
         >
           {change.name}
@@ -139,7 +139,7 @@ function ExampleChanges({
 function LastUpdates({ updates }: { updates: PartUpdate[] }) {
   const aliases = (list: PartUpdate[]) => list.map((update) => update.alias).join(", ") || "none";
   return (
-    <p className="font-mono text-neutral-300">
+    <p className="font-mono text-muted">
       Last meshes received: {aliases(updates.filter((update) => !update.isReused))}
       <br />
       Without a new mesh to receive: {aliases(updates.filter((update) => update.isReused))}
@@ -155,7 +155,7 @@ function ModelReport({
   report: NonNullable<SceneView["report"]>;
 }) {
   return (
-    <div className="font-mono text-neutral-300">
+    <div className="font-mono text-muted">
       <p>Model: {report.model.size.join(" x ")} m</p>
       <p>Changed: {updates.map(({ alias, size }) => `${alias} ${size.join(" x ")}`).join(", ")}</p>
       {report.followers.length > 0 && (
@@ -167,7 +167,7 @@ function ModelReport({
         </p>
       )}
       {report.warnings.map((warning) => (
-        <p key={warning.type + warning.part_ids.join()} role="status" className="text-amber-400">
+        <p key={warning.type + warning.part_ids.join()} role="status" className="text-danger">
           {warning.type}: {warning.message}
         </p>
       ))}
@@ -197,9 +197,9 @@ export function ExampleViewer() {
         <directionalLight position={[3, 5, 4]} intensity={2} />
         <SpinningModel parts={parts} texture={isGridShown ? testGrid : null} />
       </Canvas>
-      <section className="absolute left-4 right-4 top-4 flex flex-col gap-3 text-sm text-white">
+      <section className="absolute left-4 right-4 top-4 flex flex-col gap-3 text-sm">
         <ExamplePicker selected={example} onSelect={setExample} />
-        <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-neutral-300">
+        <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-muted">
           {example.recipe}
         </pre>
         {example.changes.length > 0 && (
@@ -212,20 +212,20 @@ export function ExampleViewer() {
         )}
         <button
           aria-pressed={isGridShown}
-          className="self-start rounded bg-neutral-700 px-3 py-2 aria-pressed:bg-teal-700"
+          className="self-start rounded bg-raised px-3 py-2 aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => setIsGridShown(!isGridShown)}
         >
           Test grid (10 cm cells)
         </button>
         {isBusy && (
-          <button className="self-start rounded bg-neutral-700 px-3 py-2" onClick={cancel}>
+          <button className="self-start rounded bg-raised px-3 py-2" onClick={cancel}>
             Cancel
           </button>
         )}
         <LastUpdates updates={updates} />
         {report && <ModelReport updates={updates} report={report} />}
         {error && (
-          <p role="alert" className="font-mono text-red-400">
+          <p role="alert" className="font-mono text-danger">
             {error}
           </p>
         )}

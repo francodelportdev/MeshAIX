@@ -1,1 +1,18 @@
 @import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource/dm-mono/400.css";
+@import "@fontsource/dm-mono/500.css";
+@import "./theme/tokens.css";
+
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}

@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light;
+  --bg: #edf1f2;
+  --panel: #fcfdfd;
+  --raised: #e6ecee;
+  --line: #cdd7da;
+  --text: #162024;
+  --muted: #52626a;
+  --accent: #0b736d;
+  --on-accent: #ffffff;
+  --accent-soft: #d9eeec;
+  --danger: #b3261e;
+  --viewport: #d3e0e4;
+  --grid: #b4c7cd;
+  --selection: #00655f;
+  --axis-x: #b3261e;
+  --axis-y: #1b6e2c;
+  --axis-z: #1f56b5;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14191c;
+  --panel: #1c2327;
+  --raised: #283136;
+  --line: #3a454b;
+  --text: #e9eef0;
+  --muted: #a6b3ba;
+  --accent: #4fd1c5;
+  --on-accent: #06211f;
+  --accent-soft: #1d3a3a;
+  --danger: #ff9a90;
+  --viewport: #11272d;
+  --grid: #24434a;
+  --selection: #7df0e5;
+  --axis-x: #ff9a90;
+  --axis-y: #86d991;
+  --axis-z: #8dbbff;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-viewport: var(--viewport);
+  --color-grid: var(--grid);
+  --color-selection: var(--selection);
+  --color-axis-x: var(--axis-x);
+  --color-axis-y: var(--axis-y);
+  --color-axis-z: var(--axis-z);
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --font-mono: "DM Mono", monospace;
+}

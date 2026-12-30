@@ -111,7 +111,10 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 | `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje |
 | `render_preview` | `view?` | Devuelve una imagen con 4 vistas: frente, derecha, atrás e izquierda, con la cámara un poco elevada. Con `view`, solo esa. Solo si el modelo acepta imágenes |
 
+- **Comandos solo de la app:** renombrar, ocultar o mostrar, apoyar en el piso, restablecer, deshacer y rehacer. Pasan por la misma cola que las herramientas, pero en v0.1 no se ofrecen al agente.
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
+- Una pieza nueva es gris claro satinada, hasta que `set_material` diga otra cosa.
+- **Errores del motor:** llevan un código. La interfaz muestra con él un texto simple en el idioma elegido, con el detalle plegado; el agente recibe el detalle en inglés.
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
 - Los pedidos que cambian el modelo esperan en cola y se aplican en el orden en que llegaron, porque algunos modelos mandan varias llamadas a la vez. Cada uno parte del resultado del anterior y devuelve su propia respuesta. Si uno falla, los siguientes se ejecutan igual.
 - Un cálculo solo se descarta con una acción explícita: Cancelar, o abrir otro modelo. Corta el cálculo en curso y vacía la cola; esos pedidos devuelven un error que dice que se cancelaron.
@@ -351,7 +354,9 @@ Al escalar con `transform_part` o el inspector, un punto queda fijo en el modelo
 
 El giro usa siempre el origen de la receta. Si un mismo pedido trae `position` y `scale`, vale esa posición.
 
-**Apoyar en el piso** es un botón del inspector para cuando algo queda hundido o en el aire. Sube o baja el grupo entero hasta que su punto más bajo toca `z = 0`. Es un paso de deshacer.
+**Apoyar en el piso** es un botón del inspector para cuando algo queda hundido o en el aire. Sube o baja el grupo entero hasta que su punto más bajo toca `z = 0`. El grupo es el de la primera base: con la tapa seleccionada baja el cofre completo, no solo la tapa. Es un paso de deshacer.
+
+**Restablecer** quita lo que se movió, giró o escaló a mano, y deja la pieza como dicen su receta y su `place`.
 
 ### Respuesta de `set_parts`
 
@@ -501,6 +506,8 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
 - Mientras el agente trabaja, el visor se puede mover pero el inspector queda en solo lectura, para no mezclar cambios.
 - Un pedido que no cambió nada no agrega un paso.
+- El historial guarda hasta 100 pasos y se vacía al abrir otro proyecto.
+- Atajos: `Ctrl+Z` deshace, `Ctrl+Shift+Z` rehace, `Ctrl+S` guarda, `Ctrl+O` abre y `Supr` elimina la pieza seleccionada. En macOS, con `Cmd`. No actúan mientras se escribe en un campo.
 
 ## 7. Proveedores de IA
 
@@ -574,6 +581,8 @@ El aspecto y el comportamiento en pantalla están en [`docs/design/README.md`](d
 
 Además:
 
+- **Menú del proyecto:** en el nombre del proyecto, con Ejemplos, Nuevo, Abrir, Guardar como e idioma.
+- **Encuadre:** al abrir un modelo o tocar "Centrar la vista", la cámara lo encuadra entero, sea una espada o una casa, con margen y sin que lo tapen los paneles. Editar una pieza no mueve la cámara.
 - **Temas:** claro y oscuro. La primera vez usa el del sistema; después recuerda el que elija el usuario.
 - **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.
 - **Eliminar pieza:** sin pedir confirmación, porque se puede deshacer.
@@ -590,7 +599,13 @@ Tiempo real significa:
 
 **Referencia:** menos de 200 ms desde que se pide a Rust una malla de 100.000 triángulos hasta su primer cuadro. Se mide, pero no bloquea.
 
-Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detalle técnico plegado.
+### Idiomas
+
+- Inglés y español neutro, sin voseo. La primera vez usa el idioma del sistema; si no es ninguno de los dos, inglés. Se cambia desde el menú, sin reiniciar, y se recuerda.
+- Todo lo que ve el usuario está en los dos: menús, ayuda, avisos, errores y diálogos. Los textos van en archivos aparte, y una prueba falla si falta alguno.
+- Los errores se muestran en lenguaje simple, con el detalle técnico plegado.
+- Los ejemplos se abren con los nombres de sus piezas en el idioma elegido: Cofre o Chest. Cambiar de idioma no renombra un proyecto ya abierto.
+- En español, los números llevan coma decimal. Los campos aceptan coma y punto.
 
 ## 9. Texturas y UV
 
@@ -631,6 +646,10 @@ mi-barco.meshaix/
 
 `project.json` lleva un número de versión desde el primer día. Guardado automático y escritura atómica (archivo temporal y después renombrar).
 
+- **Dos archivos a la vez:** `project.json` y `model.json` llevan el mismo número de guardado. La versión anterior se conserva hasta que los dos están completos; si un corte los deja distintos, se abre la anterior.
+- **Antes de elegir una carpeta:** el guardado automático usa un borrador interno, que se recupera al volver a abrir la app.
+- **`cache/`:** no se hace en la etapa 1b, porque los modelos se arman rápido a partir de sus recetas.
+
 ## 12. Etapas
 
 Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona.
@@ -646,7 +665,8 @@ Estado: criterios cumplidos. Ver `docs/stage-1-results.md`, con las medidas y lo
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
 Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
-Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo.
+Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs`, el canvas de tamaño fijo y la cuadrícula numerada de prueba. La cuadrícula del piso queda.
+Sin agente, el menú Ejemplos abre los modelos de `examples/`, con sus materiales. Que cada pieza conserve su `part_id` al cambiar la receta se comprueba con pruebas automáticas.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
 **1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles, `sweep` por un camino y perfiles curvos con `smooth` en `extrude` y `revolve`.
@@ -664,7 +684,7 @@ Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyect
 
 **3. Texturas e IDs.** Importar, alias, `@`, sugerencias. Canales de color, relieve, rugosidad y metal. Unas 12 texturas CC0 de 1K incluidas, con su origen y licencia anotados.
 Del diseño: biblioteca con la pestaña Texturas, importar texturas, arrastrarlas sobre una pieza, controles de textura con giro, texturas avanzadas, `@` y sugerencias.
-Veta: por defecto, la veta de la textura sigue el lado más largo de la pieza.
+Veta: por defecto, la veta de la textura sigue el lado más largo de la pieza. Caso de prueba: la tapa de `treasure-chest`, donde hoy la textura sale girada 90° respecto del cuerpo.
 Para decidir: comparar con texturas reales si en conos y baldes conviene que la textura no se incline hacia atrás.
 Listo cuando: "esa madera en el casco" asigna la textura correcta, renombrar el alias no rompe la asignación, y el instalador no crece más de 40 MB por las texturas.
 
