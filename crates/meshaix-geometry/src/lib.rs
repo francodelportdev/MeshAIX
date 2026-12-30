@@ -16,8 +16,10 @@ mod round;
 mod shading;
 mod shape;
 mod solid;
+mod texture;
 mod transform;
 mod trigonometry;
+mod unroll;
 mod vector;
 
 pub use boolean::{BooleanBackend, BooleanError, Cancellation, ManifoldBackend};
@@ -30,4 +32,4 @@ pub use recipe::{RecipeError, describe_json_error, parse_shape, read_shape};
 pub use shading::shaded_mesh;
 pub use shape::{Axis, ExtrudeProfile, Geometry, Shape};
 pub use solid::{Bounds, Solid, cuboid};
-pub use transform::Transform;
+pub use transform::{Matrix, Transform, rotate, rotation_degrees, rotation_matrix, transpose};

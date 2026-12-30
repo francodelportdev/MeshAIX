@@ -6,11 +6,10 @@ use manifold_rust::cancel::CancelToken;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL64, OpType};
 
-use super::surfaces::Surfaces;
+use super::surfaces::{SurfaceCorners, Surfaces};
 use super::timer::Timer;
 use super::{BooleanBackend, BooleanError, Cancellation};
 use crate::Solid;
-use crate::vector::face_normal;
 
 const KEPT: f64 = 1.0;
 const REMOVED: f64 = -1.0;
@@ -95,6 +94,7 @@ impl ManifoldBackend {
             positions: positions.to_vec(),
             triangles: Vec::with_capacity(corners.len()),
             normals: Vec::with_capacity(corners.len()),
+            uvs: Vec::with_capacity(corners.len()),
             facets: Vec::with_capacity(corners.len()),
         };
         let mut new_facets = HashMap::new();
@@ -106,16 +106,17 @@ impl ManifoldBackend {
         for (triangle, facet) in corners.iter().zip(&mesh.face_id) {
             self.check_stopped()?;
             let points = triangle.map(|vertex| positions[vertex as usize]);
-            let (normals, facet) = match surfaces.normals_of(*facet as usize, points) {
-                Some(normals) => (
-                    normals,
+            let (surface, facet) = match surfaces.corners_of(*facet as usize, points) {
+                Some(surface) => (
+                    surface,
                     *new_facets.entry(*facet).or_insert_with(&mut next_facet),
                 ),
                 // The library rarely names the wrong face, and then the triangle becomes its own.
-                None => ([face_normal(points); 3], next_facet()),
+                None => (SurfaceCorners::flat(points), next_facet()),
             };
             solid.triangles.push(triangle.map(|vertex| vertex as u32));
-            solid.normals.push(normals);
+            solid.normals.push(surface.normals);
+            solid.uvs.push(surface.uvs);
             solid.facets.push(facet);
         }
         Ok(solid)

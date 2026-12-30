@@ -2,21 +2,29 @@ import type { BufferGeometry } from "three";
 import { decodeMaix } from "./maix";
 import { createMeshGeometry } from "./meshGeometry";
 
-type Position = [x: number, y: number, z: number];
+type Vector = [x: number, y: number, z: number];
+
+/** Where a part is in the model, with everything its bases do to it. */
+export interface Pose {
+  position: Vector;
+  /** Degrees around each axis, as `THREE.Euler` with order `XYZ`. */
+  rotation: Vector;
+  scale: number;
+}
 
 /** A part named in the response of `set_parts`. */
 export interface PartSummary {
   part_id: string;
   alias: string;
-  position: Position;
-  /** If not, only the position may have changed. */
+  pose: Pose;
+  /** If not, only the pose may have changed. */
   mesh_changed: boolean;
 }
 
 export interface ScenePart {
   id: string;
   alias: string;
-  position: Position;
+  pose: Pose;
   geometry: BufferGeometry;
 }
 
@@ -31,10 +39,10 @@ export function loadUpdates(
   fetchMesh: (partId: string) => Promise<ArrayBuffer>,
 ): Promise<PartUpdate[]> {
   return Promise.all(
-    parts.map(async ({ part_id, alias, position, mesh_changed }) => ({
+    parts.map(async ({ part_id, alias, pose, mesh_changed }) => ({
       id: part_id,
       alias,
-      position,
+      pose,
       geometry: mesh_changed ? createMeshGeometry(decodeMaix(await fetchMesh(part_id))) : null,
     })),
   );

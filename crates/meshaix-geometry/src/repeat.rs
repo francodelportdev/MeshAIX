@@ -1,3 +1,4 @@
+use crate::texture::flip_uvs;
 use crate::{Axis, Solid, Transform};
 
 /// Reflects a solid across the plane through the origin that faces an axis.
@@ -23,6 +24,10 @@ pub fn reflect(solid: &Solid, axis: Axis) -> Solid {
             .normals
             .iter()
             .map(|[a, b, c]| [*a, *c, *b].map(flip))
+            .collect(),
+        uvs: flip_uvs(solid, index)
+            .iter()
+            .map(|[a, b, c]| [*a, *c, *b])
             .collect(),
         facets: solid.facets.clone(),
     }

@@ -8,7 +8,7 @@ import {
   type ScenePart,
 } from "./scene";
 
-type Command = "open_parts" | "set_parts";
+type Command = "open_parts" | "set_parts" | "transform_part";
 type Outcome = { Ok: { parts: PartSummary[] } } | { Err: string };
 
 export interface SceneView {
@@ -21,6 +21,8 @@ export interface SceneView {
   openParts: (request: string) => void;
   /** Queues a change of some parts of the model. */
   setParts: (request: string) => void;
+  /** Queues a move, turn or scale of a part and the ones that follow it. */
+  transformPart: (request: string) => void;
   /** Stops the current request and empties the queue. */
   cancel: () => void;
 }
@@ -79,8 +81,9 @@ export function useScene(): SceneView {
 
   const openParts = useCallback((request: string) => send("open_parts", request), [send]);
   const setParts = useCallback((request: string) => send("set_parts", request), [send]);
+  const transformPart = useCallback((request: string) => send("transform_part", request), [send]);
   const cancel = useCallback(() => {
     invoke("cancel_parts").catch((cause: unknown) => setError(String(cause)));
   }, []);
-  return { parts, updates, error, isBusy: pending > 0, openParts, setParts, cancel };
+  return { parts, updates, error, isBusy: pending > 0, openParts, setParts, transformPart, cancel };
 }

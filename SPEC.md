@@ -309,6 +309,8 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 - **Si cambia la receta de la base:** la app vuelve a ubicar las piezas que dependen de ella, en el mismo paso de deshacer. Solo cambia su posición, no su forma.
 - **Grupo:** las piezas con `place` siguen a su base. Al mover, girar o escalar la base con `transform_part` o el inspector, la transformación se aplica a todo el grupo, incluidas las piezas que dependen de otras del grupo. El piso no forma grupo.
 - Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
+- Si `set_parts` trae un `place` distinto, la pieza se ubica de nuevo sin contar cuánto se había movido a mano. Si trae el mismo `place`, no cambia nada.
+- Si una pieza que ya existe entra a un grupo, sale o cambia de base, conserva el tamaño y el giro con que se ve. La app ajusta sus valores propios para compensar: una que salió de una base al 150 % y vuelve queda en 100 %, como al principio. Una pieza nueva toma el tamaño y el giro del grupo.
 - En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
 - `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
 - Una referencia inexistente o circular devuelve un error y no se aplica nada. Si no existe, el error lista los alias disponibles; si es circular, muestra el recorrido.
@@ -351,7 +353,7 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 }
 ```
 
-- Para el visor, cada pieza lleva además su posición y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que la posición.
+- Para el visor, cada pieza lleva además su posición, giro y escala en el modelo, y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que esos datos.
 - Medidas y límites en metros, con todas las transformaciones aplicadas.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
 - `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
@@ -555,7 +557,12 @@ Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detal
 
 El motor genera las UV junto con la forma. En v0.1:
 
-- Por defecto, usa UV por proyección de caja, con escala en metros: una unidad de UV es 1 m. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
+- Las UV van en metros: una unidad de UV es 1 m de superficie. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
+- **Caras planas:** la textura se apoya sin deformarse, derecha y legible desde afuera.
+- **Cilindros, conos, `revolve` y costados de `extrude`:** la textura da la vuelta con una sola costura, atrás. Si el eje de la forma apunta hacia atrás, la costura queda abajo. En los bordes filosos de un `revolve` cada tramo sigue por su cuenta, y coinciden en el frente.
+- **Superficies curvas en los dos sentidos** (`sphere`, `torus` y perfiles suaves de `revolve`): ninguna textura plana las cubre sin deformarse. El motor elige, para cada una, la forma de desenrollar con menos deformación.
+- **Cortes y uniones:** no mueven ni estiran la textura del resto de la pieza. La superficie que deja un corte lleva la textura de la herramienta. En `mirror`, la copia no queda con la textura espejada.
+- **Escala:** la textura conserva su tamaño real. El `scale` de una receta se cuenta al generar las UV. Al escalar una pieza o un grupo, la malla no cambia: el visor y la exportación multiplican las UV por la escala. Para agrandar la textura se usa `repeat`.
 - Si la malla importada ya trae UV, se respetan.
 - Dibujos que deben caer en un lugar exacto (una cara, un logo) quedan fuera de v0.1.
 - Canales: color, relieve (mapa de normales), rugosidad y metal.

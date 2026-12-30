@@ -3,12 +3,16 @@
 mod alias;
 mod id;
 mod layout;
+mod numbers;
 mod place;
+mod pose;
 mod queue;
 mod request;
 mod scene;
+mod transform;
 
 pub use place::{Align, Base, Place};
+pub use pose::{Frame, Pose};
 pub use queue::SceneQueue;
 pub use request::SceneError;
-pub use scene::{Part, PartSummary, Scene, SetPartsResponse};
+pub use scene::{Adjustment, ChangedParts, Part, PartSummary, Scene};

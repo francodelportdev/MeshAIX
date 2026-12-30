@@ -1,5 +1,7 @@
 use crate::round::{cone, flat_radius};
-use crate::{BooleanBackend, BooleanError, Solid, cuboid};
+use crate::solid::stretched_cuboid;
+use crate::texture::TextureFit;
+use crate::{BooleanBackend, BooleanError, Solid};
 
 /// Which ends of a hollow shape have no wall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,11 +24,13 @@ pub fn hollow_box(
     backend: &impl BooleanBackend,
     size: [f64; 3],
     hollow: &Hollow,
+    fit: &TextureFit,
 ) -> Result<Solid, BooleanError> {
     let [x, y, height] = size;
     let gap = 2.0 * hollow.wall;
-    empty(backend, &cuboid(size), height, hollow, |inner_height| {
-        cuboid([x - gap, y - gap, inner_height])
+    let outer = stretched_cuboid(size, fit.stretch);
+    empty(backend, &outer, height, hollow, |inner_height| {
+        stretched_cuboid([x - gap, y - gap, inner_height], fit.stretch)
     })
 }
 
@@ -37,12 +41,13 @@ pub fn hollow_cylinder(
     height: f64,
     sides: u32,
     hollow: &Hollow,
+    fit: &TextureFit,
 ) -> Result<Solid, BooleanError> {
     // Measured on the flat sides, or a prism with few sides would get thinner walls.
     let inner_radius = radius * (1.0 - hollow.wall / flat_radius(radius, sides));
-    let outer = cone(radius, radius, height, sides);
+    let outer = cone(radius, radius, height, sides, fit);
     empty(backend, &outer, height, hollow, |inner_height| {
-        cone(inner_radius, inner_radius, inner_height, sides)
+        cone(inner_radius, inner_radius, inner_height, sides, fit)
     })
 }
 

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { loadUpdates, mergeParts, type PartSummary } from "./scene";
+import { loadUpdates, mergeParts, type PartSummary, type Pose } from "./scene";
 
 const FIXTURE = new URL("../../crates/meshaix-geometry/tests/fixtures/cube.maix", import.meta.url);
 
@@ -12,10 +12,10 @@ function fetchCube(): Promise<ArrayBuffer> {
 const TOP: PartSummary = {
   part_id: "part_1",
   alias: "top",
-  position: [0, 0, 1],
+  pose: { position: [0, 0, 1], rotation: [0, 0, 0], scale: 1 },
   mesh_changed: true,
 };
-const LEG: PartSummary = { ...TOP, part_id: "part_2", alias: "leg", position: [1, 0, 0] };
+const LEG: PartSummary = { ...TOP, part_id: "part_2", alias: "leg" };
 
 describe("scene parts", () => {
   it("asks only for the meshes that changed and keeps the others", async () => {
@@ -32,11 +32,12 @@ describe("scene parts", () => {
   it("moves a part without asking for its mesh", async () => {
     const before = mergeParts([], await loadUpdates([TOP, LEG], fetchCube));
     const fetchMesh = vi.fn(fetchCube);
-    const moved: PartSummary = { ...LEG, position: [2, 0, 0], mesh_changed: false };
+    const pose: Pose = { position: [2, 0, 0], rotation: [0, 0, 45], scale: 1.5 };
+    const moved: PartSummary = { ...LEG, pose, mesh_changed: false };
     const after = mergeParts(before, await loadUpdates([moved], fetchMesh));
 
     expect(fetchMesh).not.toHaveBeenCalled();
-    expect(after[1].position).toEqual([2, 0, 0]);
+    expect(after[1].pose).toEqual(pose);
     expect(after[1].geometry).toBe(before[1].geometry);
   });
 
