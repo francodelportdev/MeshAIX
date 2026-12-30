@@ -1,5 +1,16 @@
 {
-  "language.label": "Language",
+  "menu.examples": "Examples",
+  "menu.language": "Language",
+  "example.treasureChest": "Treasure chest",
+  "example.tavernTable": "Tavern table",
+  "example.sword": "Sword",
+  "example.spokedWheel": "Spoked wheel",
+  "example.vase": "Vase",
+  "parts.title": "Parts",
+  "inspector.title": "Part properties",
+  "inspector.empty": "No part is selected.",
+  "error.open": "The model could not be opened.",
+  "error.details": "Details",
   "theme.label": "Theme",
   "theme.light": "Light",
   "theme.dark": "Dark"

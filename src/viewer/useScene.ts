@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { PartNames } from "../examples/examples";
 import {
   loadUpdates,
   mergeParts,
@@ -9,6 +10,8 @@ import {
 } from "./scene";
 
 type Command = "open_parts" | "set_parts" | "transform_part";
+/** What a command takes. Only opening a model takes the names of its parts. */
+type Payload = { request: string; names?: PartNames };
 type Outcome = { Ok: ChangedParts } | { Err: string };
 
 export interface SceneView {
@@ -19,12 +22,12 @@ export interface SceneView {
   report: Omit<ChangedParts, "parts"> | null;
   error: string | null;
   isBusy: boolean;
-  /** Cancels everything and replaces the model with the parts of a request. */
-  openParts: (request: string) => void;
+  /** Cancels everything and replaces the model. Tells whether it is on screen. */
+  openParts: (request: string, names: PartNames) => Promise<boolean>;
   /** Queues a change of some parts of the model. */
-  setParts: (request: string) => void;
+  setParts: (request: string) => Promise<boolean>;
   /** Queues a move, turn or scale of a part and the ones that follow it. */
-  transformPart: (request: string) => void;
+  transformPart: (request: string) => Promise<boolean>;
   /** Stops the current request and empties the queue. */
   cancel: () => void;
 }
@@ -33,10 +36,10 @@ function fetchMesh(meshId: number): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("part_mesh", { meshId });
 }
 
-function sendRequest(command: Command, request: string): Promise<Outcome> {
+function sendRequest(command: Command, payload: Payload): Promise<Outcome> {
   return new Promise((resolve) => {
     const outcome = new Channel<Outcome>(resolve);
-    invoke(command, { request, outcome }).catch((cause: unknown) =>
+    invoke(command, { ...payload, outcome }).catch((cause: unknown) =>
       resolve({ Err: String(cause) }),
     );
   });
@@ -51,23 +54,23 @@ export function useScene(): SceneView {
   const [pending, setPending] = useState(0);
   const model = useRef(0);
   const shown = useRef<ScenePart[]>([]);
-  const lastShown = useRef(Promise.resolve());
+  const lastShown = useRef<Promise<unknown>>(Promise.resolve());
 
-  const send = useCallback((command: Command, request: string) => {
+  const send = useCallback((command: Command, payload: Payload) => {
     if (command === "open_parts") model.current += 1;
     const ownModel = model.current;
     const isStale = () => ownModel !== model.current;
 
     const show = async (answer: Promise<Outcome>) => {
       const outcome = await answer;
-      if (isStale()) return;
+      if (isStale()) return false;
       if ("Err" in outcome) {
         setError(outcome.Err);
-        return;
+        return false;
       }
       const current = command === "open_parts" ? [] : shown.current;
       const loaded = await loadUpdates(outcome.Ok.parts, current, fetchMesh);
-      if (isStale()) return;
+      if (isStale()) return false;
       const previous = new Set(shown.current.map((part) => part.geometry));
       shown.current = mergeParts(current, loaded);
       shown.current.forEach((part) => previous.delete(part.geometry));
@@ -76,23 +79,33 @@ export function useScene(): SceneView {
       setPartList(shown.current);
       setUpdates(loaded);
       setReport(outcome.Ok);
+      return true;
     };
 
     setError(null);
     setPending((count) => count + 1);
-    const answer = sendRequest(command, request);
+    const answer = sendRequest(command, payload);
     // Shown one by one, or an older mesh of the same part could arrive last.
-    lastShown.current = lastShown.current
+    const isShown = lastShown.current
       .then(() => show(answer))
       .catch((cause: unknown) => {
         if (!isStale()) setError(String(cause));
+        return false;
       })
       .finally(() => setPending((count) => count - 1));
+    lastShown.current = isShown;
+    return isShown;
   }, []);
 
-  const openParts = useCallback((request: string) => send("open_parts", request), [send]);
-  const setParts = useCallback((request: string) => send("set_parts", request), [send]);
-  const transformPart = useCallback((request: string) => send("transform_part", request), [send]);
+  const openParts = useCallback(
+    (request: string, names: PartNames) => send("open_parts", { request, names }),
+    [send],
+  );
+  const setParts = useCallback((request: string) => send("set_parts", { request }), [send]);
+  const transformPart = useCallback(
+    (request: string) => send("transform_part", { request }),
+    [send],
+  );
   const cancel = useCallback(() => {
     invoke("cancel_parts").catch((cause: unknown) => setError(String(cause)));
   }, []);

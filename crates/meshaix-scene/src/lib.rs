@@ -5,6 +5,7 @@ mod checks;
 mod form;
 mod id;
 mod layout;
+mod names;
 mod numbers;
 mod place;
 mod pose;
@@ -16,6 +17,7 @@ mod transform;
 
 pub use checks::{Warning, WarningKind};
 pub use form::{CopyOf, Mirror};
+pub use names::PartNames;
 pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
 pub use queue::SceneQueue;

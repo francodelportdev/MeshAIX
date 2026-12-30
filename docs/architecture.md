@@ -7,9 +7,11 @@
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
 | `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
-| `examples` | Recipes shown in the viewer: a shape, or a list of `parts`. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
-| `src/header` | Top bar of the app |
+| `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
+| `src/examples` | The models of the Examples menu |
+| `src/header` | Top bar of the app, with the project menu |
 | `src/i18n` | Texts in each language, one JSON file per language |
+| `src/layout` | The main screen: header, side panels and viewport |
 | `src/theme` | Color tokens, fonts and the picked theme |
 | `src/viewer` | Reads engine meshes and shows them with Three.js |
 | `src/benchmark`, `src-tauri/src/benchmark.rs` | Temporary benchmarks, see [stage 0 results](stage-0-results.md) |
@@ -62,16 +64,16 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 
 - `set_parts` and `transform_part` add a request to the queue.
 - `cancel_parts` stops the running request and empties the queue. What was already applied stays.
-- `open_parts` cancels everything and starts a new model.
+- `open_parts` cancels everything and starts a new model. It can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
 
 These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale, and repeats its texture backwards so it does not read mirrored.
 
-The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs.
+The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs, only when the app starts with `VITE_TEST_GRID=1`.
 
 ## Interface
 
 - **Colors:** `tokens.css` defines the tokens of the design for each theme and maps them in Tailwind, as in `bg-panel`. Components never write raw colors.
-- **Theme:** `useTheme` follows the system until the user picks one, and writes it in `data-theme`. The window starts hidden and Rust shows it when the page has loaded, so it never flashes the wrong theme.
+- **Theme:** `useTheme` follows the system until the user picks one, and writes it in `data-theme`. The window starts hidden and Rust shows it when the page has loaded, so it never flashes the wrong theme. If the page fails or takes more than 3 seconds, the window shows anyway.
 - **Texts:** `useI18n` gives `t("theme.light")`. To add a text, write it in `en.json` and `es.json`. TypeScript rejects unknown keys, and a test fails if one is missing in a language.
 - **Preferences:** `preferences.ts` keeps them in the local storage of the app, not in the project.
 

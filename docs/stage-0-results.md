@@ -74,4 +74,4 @@ VITE_BENCHMARK=load bun run tauri build --no-bundle
 ./target/release/meshaix
 ```
 
-Each one starts by itself and prints its results in the terminal. Without `VITE_BENCHMARK`, both can be started from the buttons in the app. The code is temporary and is removed when stage 1b ends.
+Each one starts by itself and prints its results in the terminal. The code is temporary and is removed when stage 1b ends.

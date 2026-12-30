@@ -5,7 +5,7 @@ use std::thread;
 
 use meshaix_geometry::Cancellation;
 
-use crate::{ChangedParts, Scene, SceneError};
+use crate::{ChangedParts, PartNames, Scene, SceneError};
 
 type Outcome = Result<ChangedParts, SceneError>;
 
@@ -31,7 +31,7 @@ struct Job {
 
 /// What a request does.
 enum Action {
-    OpenParts,
+    OpenParts(PartNames),
     SetParts,
     TransformPart,
 }
@@ -70,10 +70,17 @@ impl SceneQueue {
     }
 
     /// Cancels everything and queues a request that replaces the whole model.
-    pub fn open_parts(&self, request: String, reply: impl FnOnce(Outcome) + Send + 'static) {
+    ///
+    /// Its parts get the names in `names`, if they are there.
+    pub fn open_parts(
+        &self,
+        request: String,
+        names: PartNames,
+        reply: impl FnOnce(Outcome) + Send + 'static,
+    ) {
         let mut entry = lock(&self.entry);
         entry.cancel();
-        entry.add(request, Action::OpenParts, reply);
+        entry.add(request, Action::OpenParts(names), reply);
     }
 
     /// Stops the current request and empties the queue. Requests already applied stay.
@@ -114,14 +121,15 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
 fn run_job(job: &Job, scene: &Mutex<Scene>) -> Outcome {
     // Works on a copy, so the model can be read during a slow request.
     let mut next = match job.action {
-        Action::OpenParts => Scene::default(),
+        Action::OpenParts(_) => Scene::default(),
         Action::SetParts | Action::TransformPart => lock(scene).clone(),
     };
-    let outcome = match job.action {
+    let outcome = match &job.action {
         Action::TransformPart => next.transform_part_unless(&job.request, &job.cancellation),
-        Action::OpenParts | Action::SetParts => {
-            next.set_parts_unless(&job.request, &job.cancellation)
+        Action::OpenParts(names) => {
+            next.set_translated_parts(&job.request, names, &job.cancellation)
         }
+        Action::SetParts => next.set_parts_unless(&job.request, &job.cancellation),
     };
     if job.cancellation.is_cancelled() {
         return Err(SceneError::cancelled());
