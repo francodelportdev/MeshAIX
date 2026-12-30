@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { MathUtils, type BufferGeometry, type Group } from "three";
+import { MathUtils, type BufferGeometry, type Group, type Texture } from "three";
 import { EXAMPLES, type Example, type ExampleChange } from "./examples";
 import type { PartUpdate, Pose, ScenePart } from "./scene";
+import { createTestGrid } from "./testGrid";
 import { useScene } from "./useScene";
 
 const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
@@ -10,14 +11,35 @@ const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 // Tells the parts apart until they have materials.
 const PART_COLORS = ["#d9a441", "#4f9d8f", "#c8553d", "#5b7db1", "#9b6fae", "#8a9a5b"];
 
+/** Repeats the texture more on a larger part, so it keeps its real size. */
+function TexturedMaterial({
+  texture,
+  scale,
+  color,
+}: {
+  texture: Texture;
+  scale: number;
+  color: string;
+}) {
+  const map = useMemo(() => {
+    const copy = texture.clone();
+    copy.repeat.setScalar(scale);
+    return copy;
+  }, [texture, scale]);
+  useEffect(() => () => map.dispose(), [map]);
+  return <meshStandardMaterial color={color} map={map} />;
+}
+
 function PartMesh({
   geometry,
   pose,
   color,
+  texture,
 }: {
   geometry: BufferGeometry;
   pose: Pose;
   color: string;
+  texture: Texture | null;
 }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
@@ -27,12 +49,16 @@ function PartMesh({
       rotation={pose.rotation.map(MathUtils.degToRad) as Pose["rotation"]}
       scale={pose.scale}
     >
-      <meshStandardMaterial color={color} />
+      {texture ? (
+        <TexturedMaterial texture={texture} scale={pose.scale} color={color} />
+      ) : (
+        <meshStandardMaterial color={color} />
+      )}
     </mesh>
   );
 }
 
-function SpinningModel({ parts }: { parts: ScenePart[] }) {
+function SpinningModel({ parts, texture }: { parts: ScenePart[]; texture: Texture | null }) {
   const group = useRef<Group>(null);
   useFrame((_, delta) => {
     if (group.current) group.current.rotation.z += delta * 0.6;
@@ -46,6 +72,7 @@ function SpinningModel({ parts }: { parts: ScenePart[] }) {
             geometry={part.geometry}
             pose={part.pose}
             color={PART_COLORS[index % PART_COLORS.length]}
+            texture={texture}
           />
         ))}
       </group>
@@ -112,6 +139,8 @@ function LastUpdates({ updates }: { updates: PartUpdate[] }) {
 /** Shows the example recipes, built by the Rust engine. */
 export function ExampleViewer() {
   const [example, setExample] = useState(EXAMPLES[0]);
+  const [testGrid] = useState(createTestGrid);
+  const [isGridShown, setIsGridShown] = useState(true);
   const { parts, updates, error, isBusy, openParts, setParts, transformPart, cancel } = useScene();
 
   useEffect(() => {
@@ -125,7 +154,7 @@ export function ExampleViewer() {
       <Canvas camera={{ position: [0, 1.5, 2.5] }}>
         <ambientLight intensity={0.6} />
         <directionalLight position={[3, 5, 4]} intensity={2} />
-        <SpinningModel parts={parts} />
+        <SpinningModel parts={parts} texture={isGridShown ? testGrid : null} />
       </Canvas>
       <section className="absolute left-4 right-4 top-4 flex flex-col gap-3 text-sm text-white">
         <ExamplePicker selected={example} onSelect={setExample} />
@@ -140,6 +169,13 @@ export function ExampleViewer() {
             }
           />
         )}
+        <button
+          aria-pressed={isGridShown}
+          className="self-start rounded bg-neutral-700 px-3 py-2 aria-pressed:bg-teal-700"
+          onClick={() => setIsGridShown(!isGridShown)}
+        >
+          Test grid (10 cm cells)
+        </button>
         {isBusy && (
           <button className="self-start rounded bg-neutral-700 px-3 py-2" onClick={cancel}>
             Cancel

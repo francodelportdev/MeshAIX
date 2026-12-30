@@ -20,12 +20,22 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
    `Transform` places every point and removes rounding errors, so faces that should touch share the same coordinates. `repeat.rs` makes the copies of `mirror`, `linear_array` and `radial_array`, which are then joined like any union.
    `limits.rs` holds the limits of a part. Shapes and levels are counted first, and triangles before each operation. A timer stops the running operation when the time is up, and `Cancellation` stops it from another thread, so a bad recipe never blocks the app.
    Nested shapes are built from the inside out. A `BuildError` says which part of the recipe leaves nothing or cannot be combined.
-3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals of its original face.
-4. `shaded_mesh` turns the result into a `Mesh`, with box-projected UVs, one tile per meter. Equal vertices are stored once.
+3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals and the texture of its original face.
+4. `shaded_mesh` turns the result into a `Mesh`. Equal vertices are stored once.
 5. `encode_maix` writes it in the MAIX binary format.
 6. The `part_mesh` command returns the bytes of one part as a binary response, without JSON.
 7. `decodeMaix` validates them and returns typed arrays over the same buffer.
 8. The viewer loads the arrays into a `BufferGeometry`. A single root node converts Z up to Y up.
+
+### UVs
+
+One UV unit is one meter of surface. Each shape makes its UVs with its triangles, and cuts and copies carry them along.
+
+- `texture.rs` lays flat faces with `planar_uv`. `Surroundings` goes down the recipe with the scales and turns around each shape, so its texture is measured at its final size and its seam ends up at the back.
+- `unroll.rs` lays the walls of `lathe`. A cylinder becomes a strip and a cone becomes a fan, both exact. Walls curved both ways use the option with the lowest worst distortion. A sphere keeps the length of its rings and its area, but the texture leans more towards the back. A torus or a barrel becomes a strip that stretches a little.
+- A face left by a cut is seen from the other side, so its texture is flipped. `mirror` flips each piece of texture along the axis of the reflection.
+- A recipe with a different `scale` on each axis is exact for boxes, extrusions, cylinders and turned shapes that stay round. Elliptical cones, and shapes turned inside a stretched one, are approximate.
+- The scale of a part is not in its mesh. The viewer repeats the texture by that scale, and the export must do the same.
 
 Rotations match `THREE.Euler` with order `XYZ`. Rust and TypeScript are tested against the same `transforms.json`. Quarter turns are exact, so rotated faces can still coincide.
 
@@ -49,7 +59,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 
 These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. `useScene` then asks for the new meshes only, one `part_mesh` per part.
 
-The viewer gives each part a color from a fixed list until materials arrive in stage 1b.
+The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs.
 
 ## MAIX format, version 1
 

@@ -2,6 +2,7 @@ use std::f64::consts::PI;
 
 use crate::lathe::{ProfileEnds, lathe};
 use crate::outline::Corners;
+use crate::texture::TextureFit;
 use crate::trigonometry::sin_cos_degrees;
 use crate::vector::Vector;
 use crate::{Axis, Solid};
@@ -30,7 +31,7 @@ pub fn flat_radius(radius: f64, segments: u32) -> f64 {
 }
 
 /// Builds a sphere centered at the origin.
-pub fn sphere(radius: f64, segments: u32) -> Solid {
+pub fn sphere(radius: f64, segments: u32, fit: &TextureFit) -> Solid {
     let bands = (segments / 2).max(2);
     let profile: Vec<_> = (0..=bands)
         .map(|band| {
@@ -39,21 +40,27 @@ pub fn sphere(radius: f64, segments: u32) -> Solid {
             [radius * cos, radius * sin]
         })
         .collect();
-    lathe(&profile, ProfileEnds::OnAxis, Corners::Smooth, segments)
+    lathe(
+        &profile,
+        ProfileEnds::OnAxis,
+        Corners::Smooth,
+        segments,
+        fit,
+    )
 }
 
 /// Builds a cone along Z, cut flat when the top radius is not zero.
-pub fn cone(radius: f64, top_radius: f64, height: f64, segments: u32) -> Solid {
+pub fn cone(radius: f64, top_radius: f64, height: f64, segments: u32, fit: &TextureFit) -> Solid {
     let top = height / 2.0;
     let mut profile = vec![[0.0, -top], [radius, -top], [top_radius, top]];
     if top_radius > 0.0 {
         profile.push([0.0, top]);
     }
-    lathe(&profile, ProfileEnds::OnAxis, Corners::Sharp, segments)
+    lathe(&profile, ProfileEnds::OnAxis, Corners::Sharp, segments, fit)
 }
 
 /// Builds a ring around Z. `radius` goes from the center to the middle of the tube.
-pub fn torus(radius: f64, tube_radius: f64, segments: u32) -> Solid {
+pub fn torus(radius: f64, tube_radius: f64, segments: u32, fit: &TextureFit) -> Solid {
     let mut tube_segments = (segments / 2).max(3);
     if segments >= MIN_AUTO_SEGMENTS {
         tube_segments = tube_segments.next_multiple_of(4);
@@ -64,7 +71,13 @@ pub fn torus(radius: f64, tube_radius: f64, segments: u32) -> Solid {
             [radius + tube_radius * cos, tube_radius * sin]
         })
         .collect();
-    lathe(&profile, ProfileEnds::Joined, Corners::Smooth, segments)
+    lathe(
+        &profile,
+        ProfileEnds::Joined,
+        Corners::Smooth,
+        segments,
+        fit,
+    )
 }
 
 /// Turns a solid built along Z so it runs along another axis, without rounding.

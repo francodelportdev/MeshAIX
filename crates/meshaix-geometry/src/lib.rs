@@ -16,8 +16,10 @@ mod round;
 mod shading;
 mod shape;
 mod solid;
+mod texture;
 mod transform;
 mod trigonometry;
+mod unroll;
 mod vector;
 
 pub use boolean::{BooleanBackend, BooleanError, Cancellation, ManifoldBackend};

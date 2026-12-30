@@ -7,9 +7,11 @@ use crate::limits::{MAX_TIME, MAX_TRIANGLES, find_excess};
 use crate::profile::{extrude, revolve};
 use crate::repeat::{reflect, repeat_along_line, repeat_around_axis};
 use crate::round::{align_to_axis, auto_segments, cone, sphere, torus};
+use crate::solid::stretched_cuboid;
+use crate::texture::{Surroundings, TextureFit};
 use crate::{
-    BooleanBackend, BooleanError, Cancellation, ExtrudeProfile, Geometry, ManifoldBackend, Shape,
-    Solid, cuboid,
+    Axis, BooleanBackend, BooleanError, Cancellation, ExtrudeProfile, Geometry, ManifoldBackend,
+    Shape, Solid,
 };
 
 /// Rounding can leave slivers where nothing should remain, in cubic meters.
@@ -75,7 +77,7 @@ pub fn build_solid_within(shape: &Shape, limits: &BuildLimits) -> Result<Solid, 
         start: Instant::now(),
         time_limit: limits.time,
     };
-    builder.build_shape(shape, "")
+    builder.build_shape(shape, "", &Surroundings::none())
 }
 
 /// Builds the shapes of one part, which share the time limit.
@@ -86,8 +88,14 @@ struct Builder {
 }
 
 impl Builder {
-    fn build_shape(&self, shape: &Shape, path: &str) -> Result<Solid, BuildError> {
-        let mut solid = self.build_geometry(&shape.geometry, path)?;
+    fn build_shape(
+        &self,
+        shape: &Shape,
+        path: &str,
+        around: &Surroundings,
+    ) -> Result<Solid, BuildError> {
+        let mut solid =
+            self.build_geometry(&shape.geometry, path, &around.within(&shape.transform))?;
         if solid.triangles.len() > MAX_TRIANGLES {
             return Err(too_many_triangles(solid.triangles.len(), path));
         }
@@ -95,15 +103,23 @@ impl Builder {
         Ok(solid)
     }
 
-    fn build_geometry(&self, geometry: &Geometry, path: &str) -> Result<Solid, BuildError> {
+    fn build_geometry(
+        &self,
+        geometry: &Geometry,
+        path: &str,
+        around: &Surroundings,
+    ) -> Result<Solid, BuildError> {
+        let upright = around.fit(Axis::Z);
         let solid = match geometry {
-            Geometry::Box { size, hollow: None } => cuboid(*size),
+            Geometry::Box { size, hollow: None } => stretched_cuboid(*size, upright.stretch),
             Geometry::Box {
                 size,
                 hollow: Some(hollow),
-            } => hollow_box(&self.backend, *size, hollow)
+            } => hollow_box(&self.backend, *size, hollow, &upright)
                 .map_err(|error| self.failed(path, "wall", &error))?,
-            Geometry::Sphere { radius, segments } => sphere(*radius, sides(*segments, *radius)),
+            Geometry::Sphere { radius, segments } => {
+                sphere(*radius, sides(*segments, *radius), &upright)
+            }
             Geometry::Cylinder {
                 radius,
                 height,
@@ -112,10 +128,13 @@ impl Builder {
                 hollow,
             } => {
                 let sides = sides(*segments, *radius);
+                let fit = around.fit(*axis);
                 let solid = match hollow {
-                    None => cone(*radius, *radius, *height, sides),
-                    Some(hollow) => hollow_cylinder(&self.backend, *radius, *height, sides, hollow)
-                        .map_err(|error| self.failed(path, "wall", &error))?,
+                    None => cone(*radius, *radius, *height, sides, &fit),
+                    Some(hollow) => {
+                        hollow_cylinder(&self.backend, *radius, *height, sides, hollow, &fit)
+                            .map_err(|error| self.failed(path, "wall", &error))?
+                    }
                 };
                 align_to_axis(solid, *axis)
             }
@@ -127,7 +146,10 @@ impl Builder {
                 segments,
             } => {
                 let sides = sides(*segments, radius.max(*top_radius));
-                align_to_axis(cone(*radius, *top_radius, *height, sides), *axis)
+                align_to_axis(
+                    cone(*radius, *top_radius, *height, sides, &around.fit(*axis)),
+                    *axis,
+                )
             }
             Geometry::Torus {
                 radius,
@@ -136,18 +158,23 @@ impl Builder {
                 segments,
             } => {
                 let sides = sides(*segments, radius + tube_radius);
-                align_to_axis(torus(*radius, *tube_radius, sides), *axis)
+                align_to_axis(
+                    torus(*radius, *tube_radius, sides, &around.fit(*axis)),
+                    *axis,
+                )
             }
-            Geometry::Extrude { profile, height } => extrude_profile(profile, *height),
+            Geometry::Extrude { profile, height } => extrude_profile(profile, *height, &upright),
             Geometry::Revolve { profile, segments } => {
                 let radius = profile.points().iter().map(|[x, _]| *x).fold(0.0, f64::max);
-                revolve(profile, sides(*segments, radius))
+                revolve(profile, sides(*segments, radius), &upright)
             }
-            Geometry::Union { shapes } => {
-                self.join(&self.build_shapes(shapes, path, "shapes")?, path, "shapes")?
-            }
+            Geometry::Union { shapes } => self.join(
+                &self.build_shapes(shapes, path, "shapes", around)?,
+                path,
+                "shapes",
+            )?,
             Geometry::Intersect { shapes } => {
-                let solids = self.build_shapes(shapes, path, "shapes")?;
+                let solids = self.build_shapes(shapes, path, "shapes", around)?;
                 check_triangles(count_triangles(&solids), path, "shapes")?;
                 let shared = self
                     .backend
@@ -158,8 +185,8 @@ impl Builder {
                 require_volume(shared, path, "shapes", problem)?
             }
             Geometry::Subtract { from, tools } => {
-                let base = self.build_shape(from, &field_path(path, "from"))?;
-                let tools = self.build_shapes(tools, path, "tools")?;
+                let base = self.build_shape(from, &field_path(path, "from"), around)?;
+                let tools = self.build_shapes(tools, path, "tools", around)?;
                 check_triangles(count_triangles(&tools), path, "tools")?;
                 let rest = self
                     .backend
@@ -170,12 +197,19 @@ impl Builder {
                 require_volume(rest, path, "tools", problem)?
             }
             Geometry::Mirror { shape, axis } => {
-                let solid = self.build_shape(shape, &field_path(path, "shape"))?;
-                let reflection = reflect(&solid, *axis);
+                let solid = self.build_shape(shape, &field_path(path, "shape"), around)?;
+                let reflection = if *axis == Axis::Y {
+                    // Built again, or the seams at the back would end up at the front.
+                    let path = field_path(path, "shape");
+                    let source = self.build_shape(shape, &path, &around.with_front_as_back())?;
+                    reflect(&source, *axis)
+                } else {
+                    reflect(&solid, *axis)
+                };
                 self.join(&[solid, reflection], path, "shape")?
             }
             Geometry::LinearArray { shape, count, step } => {
-                let solid = self.build_repeated(shape, *count, path)?;
+                let solid = self.build_repeated(shape, *count, path, around)?;
                 self.join(&repeat_along_line(&solid, *count, *step), path, "shape")?
             }
             Geometry::RadialArray {
@@ -183,7 +217,7 @@ impl Builder {
                 count,
                 radius,
             } => {
-                let solid = self.build_repeated(shape, *count, path)?;
+                let solid = self.build_repeated(shape, *count, path, around)?;
                 self.join(&repeat_around_axis(&solid, *count, *radius), path, "shape")?
             }
         };
@@ -191,8 +225,14 @@ impl Builder {
     }
 
     /// Builds a shape that will be copied, checking the total before using memory for the copies.
-    fn build_repeated(&self, shape: &Shape, count: u32, path: &str) -> Result<Solid, BuildError> {
-        let solid = self.build_shape(shape, &field_path(path, "shape"))?;
+    fn build_repeated(
+        &self,
+        shape: &Shape,
+        count: u32,
+        path: &str,
+        around: &Surroundings,
+    ) -> Result<Solid, BuildError> {
+        let solid = self.build_shape(shape, &field_path(path, "shape"), around)?;
         check_triangles(solid.triangles.len() * count as usize, path, "shape")?;
         Ok(solid)
     }
@@ -202,12 +242,17 @@ impl Builder {
         shapes: &[Shape],
         path: &str,
         field: &str,
+        around: &Surroundings,
     ) -> Result<Vec<Solid>, BuildError> {
         shapes
             .iter()
             .enumerate()
             .map(|(index, shape)| {
-                self.build_shape(shape, &field_path(path, &format!("{field}[{index}]")))
+                self.build_shape(
+                    shape,
+                    &field_path(path, &format!("{field}[{index}]")),
+                    around,
+                )
             })
             .collect()
     }
@@ -262,13 +307,15 @@ fn sides(segments: Option<u32>, radius: f64) -> u32 {
     segments.unwrap_or_else(|| auto_segments(radius))
 }
 
-fn extrude_profile(profile: &ExtrudeProfile, height: f64) -> Solid {
+fn extrude_profile(profile: &ExtrudeProfile, height: f64, fit: &TextureFit) -> Solid {
     match profile {
-        ExtrudeProfile::Outline(contour) => extrude(contour, height),
+        ExtrudeProfile::Outline(contour) => extrude(contour, height, fit),
         ExtrudeProfile::Circle { radius, segments } => {
-            cone(*radius, *radius, height, sides(*segments, *radius))
+            cone(*radius, *radius, height, sides(*segments, *radius), fit)
         }
-        ExtrudeProfile::Rectangle { size: [x, y] } => cuboid([*x, *y, height]),
+        ExtrudeProfile::Rectangle { size: [x, y] } => {
+            stretched_cuboid([*x, *y, height], fit.stretch)
+        }
     }
 }
 

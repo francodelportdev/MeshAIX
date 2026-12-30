@@ -18,16 +18,25 @@ pub fn outward(points: &[[f64; 2]], side: usize) -> [f64; 2] {
     [end[1] - start[1], start[0] - end[0]]
 }
 
-/// The direction a side faces at the corner it shares with its neighbor.
-pub fn corner_normal(side: [f64; 2], neighbor: [f64; 2], corners: Corners) -> [f64; 2] {
+/// Whether an outline has no sharp edge between a side and the next one.
+pub fn joins_smoothly(points: &[[f64; 2]], side: usize, corners: Corners) -> bool {
+    let next = outward(points, (side + 1) % points.len());
+    is_smooth(outward(points, side), next, corners)
+}
+
+fn is_smooth(side: [f64; 2], neighbor: [f64; 2], corners: Corners) -> bool {
     let [a, b] = [normalize(side), normalize(neighbor)];
-    let is_smooth = match corners {
+    match corners {
         Corners::Smooth => true,
         Corners::Sharp => false,
         Corners::ByAngle => a[0] * b[0] + a[1] * b[1] >= MIN_SMOOTH_COSINE,
-    };
-    if !is_smooth {
-        return a;
+    }
+}
+
+/// The direction a side faces at the corner it shares with its neighbor.
+pub fn corner_normal(side: [f64; 2], neighbor: [f64; 2], corners: Corners) -> [f64; 2] {
+    if !is_smooth(side, neighbor, corners) {
+        return normalize(side);
     }
     // Longer sides weigh more, so a flat side next to a small curve still looks flat.
     normalize([side[0] + neighbor[0], side[1] + neighbor[1]])

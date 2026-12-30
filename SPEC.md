@@ -557,7 +557,12 @@ Interfaz en inglés y español. Mostrar errores en lenguaje simple, con el detal
 
 El motor genera las UV junto con la forma. En v0.1:
 
-- Por defecto, usa UV por proyección de caja, con escala en metros: una unidad de UV es 1 m. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
+- Las UV van en metros: una unidad de UV es 1 m de superficie. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
+- **Caras planas:** la textura se apoya sin deformarse, derecha y legible desde afuera.
+- **Cilindros, conos, `revolve` y costados de `extrude`:** la textura da la vuelta con una sola costura, atrás. Si el eje de la forma apunta hacia atrás, la costura queda abajo. En los bordes filosos de un `revolve` cada tramo sigue por su cuenta, y coinciden en el frente.
+- **Superficies curvas en los dos sentidos** (`sphere`, `torus` y perfiles suaves de `revolve`): ninguna textura plana las cubre sin deformarse. El motor elige, para cada una, la forma de desenrollar con menos deformación.
+- **Cortes y uniones:** no mueven ni estiran la textura del resto de la pieza. La superficie que deja un corte lleva la textura de la herramienta. En `mirror`, la copia no queda con la textura espejada.
+- **Escala:** la textura conserva su tamaño real. El `scale` de una receta se cuenta al generar las UV. Al escalar una pieza o un grupo, la malla no cambia: el visor y la exportación multiplican las UV por la escala. Para agrandar la textura se usa `repeat`.
 - Si la malla importada ya trae UV, se respetan.
 - Dibujos que deben caer en un lugar exacto (una cara, un logo) quedan fuera de v0.1.
 - Canales: color, relieve (mapa de normales), rugosidad y metal.

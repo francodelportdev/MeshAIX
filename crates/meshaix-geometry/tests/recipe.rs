@@ -49,6 +49,7 @@ fn places_points_like_three_js() {
             positions: vec![case.point],
             triangles: Vec::new(),
             normals: Vec::new(),
+            uvs: Vec::new(),
             facets: Vec::new(),
         };
         transform.apply(&mut solid);

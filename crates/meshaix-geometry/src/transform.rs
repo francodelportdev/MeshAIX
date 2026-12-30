@@ -1,6 +1,6 @@
 use crate::Solid;
 use crate::trigonometry::sin_cos_degrees;
-use crate::vector::{Vector, normalize};
+use crate::vector::{Vector, dot, normalize};
 
 /// A turn, as rows.
 pub type Matrix = [[f64; 3]; 3];
@@ -30,6 +30,8 @@ impl Default for Transform {
 
 impl Transform {
     /// Moves every point of a solid and turns its normals.
+    ///
+    /// The texture goes along, because shapes already measure it with every scale around them.
     pub fn apply(&self, solid: &mut Solid) {
         let matrix = rotation_matrix(self.rotation);
         for point in &mut solid.positions {
@@ -38,6 +40,12 @@ impl Transform {
         for normals in &mut solid.normals {
             *normals = normals.map(|normal| self.transform_normal(&matrix, normal));
         }
+    }
+
+    /// The scale and then the turn, without the position.
+    pub fn matrix(&self) -> Matrix {
+        rotation_matrix(self.rotation)
+            .map(|row| std::array::from_fn(|axis| row[axis] * self.scale[axis]))
     }
 
     fn transform_point(&self, matrix: &Matrix, point: Vector) -> Vector {
@@ -67,6 +75,12 @@ fn remove_rounding(value: f64) -> f64 {
 /// Turns a vector.
 pub fn rotate(matrix: &Matrix, vector: Vector) -> Vector {
     matrix.map(|[x, y, z]| x * vector[0] + y * vector[1] + z * vector[2])
+}
+
+/// Joins two turns or scales. The second one is applied first.
+pub fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
+    let columns = transpose(b);
+    a.map(|row| columns.map(|column| dot(row, column)))
 }
 
 /// Builds the turn of `THREE.Euler` with order `XYZ`, from degrees.
