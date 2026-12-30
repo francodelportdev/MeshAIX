@@ -1,6 +1,8 @@
 /** A request that changes some parts of an example. */
 export interface ExampleChange {
   name: string;
+  /** Without a list of `parts`, the file moves, turns or scales one. */
+  isTransform: boolean;
   request: string;
 }
 
@@ -41,7 +43,11 @@ function createExample([path, text]: [string, string]): Example {
     request: JSON.stringify("parts" in content ? content : { parts: [{ name, shape: content }] }),
     changes: Object.entries(CHANGE_FILES)
       .filter(([changePath]) => changePath.includes(`/changes/${name}/`))
-      .map(([changePath, request]) => ({ name: fileName(changePath), request })),
+      .map(([changePath, request]) => ({
+        name: fileName(changePath),
+        isTransform: !("parts" in (JSON.parse(request) as object)),
+        request,
+      })),
   };
 }
 

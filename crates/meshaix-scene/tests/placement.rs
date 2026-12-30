@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use meshaix_scene::{Scene, SetPartsResponse};
+use meshaix_scene::{ChangedParts, Scene};
 use serde_json::{Value, json};
 
 const TABLE: &str = include_str!("../../../examples/table.json");
@@ -18,7 +18,7 @@ fn open(request: &str) -> Scene {
     scene
 }
 
-fn send(scene: &mut Scene, parts: &Value) -> SetPartsResponse {
+fn send(scene: &mut Scene, parts: &Value) -> ChangedParts {
     let request = json!({ "parts": parts }).to_string();
     scene.set_parts(&request).expect("parts")
 }
@@ -29,10 +29,7 @@ fn error(scene: &mut Scene, parts: &Value) -> String {
     let message = scene.set_parts(&request).expect_err("error").to_string();
     assert_eq!(scene.parts().len(), before.parts().len());
     for (before, after) in before.parts().iter().zip(scene.parts()) {
-        assert_eq!(
-            (&before.place, before.position),
-            (&after.place, after.position)
-        );
+        assert_eq!((&before.place, &before.frame), (&after.place, &after.frame));
     }
     message
 }
@@ -51,10 +48,10 @@ fn assert_limits(scene: &Scene, part: &str, expected: [[f64; 2]; 3]) {
 }
 
 fn position(scene: &Scene, part: &str) -> [f64; 3] {
-    scene.find(part).expect(part).position
+    scene.find(part).expect(part).frame.pose().position
 }
 
-fn changes(response: &SetPartsResponse) -> Vec<(&str, bool)> {
+fn changes(response: &ChangedParts) -> Vec<(&str, bool)> {
     let parts = response.parts.iter();
     parts
         .map(|part| (&*part.alias, part.mesh_changed))
@@ -84,7 +81,7 @@ fn widening_the_tabletop_moves_the_legs() {
             ("leg-4", false)
         ]
     );
-    assert_eq!(response.parts[1].position, position(&scene, "leg-1"));
+    assert_eq!(response.parts[1].pose.position, position(&scene, "leg-1"));
     assert_limits(
         &scene,
         "tabletop",

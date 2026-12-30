@@ -2,12 +2,13 @@ use meshaix_geometry::Bounds;
 use serde_json::{Map, Value};
 
 use crate::alias::FLOOR;
+use crate::numbers::read_vector;
+use crate::pose::round_to_nanometers;
 
 const EXAMPLES: &str = r#"{ "on": "chest" } or { "to": "tabletop", "align": { "x": "min", "z": "before" }, "offset": [0.05, 0, 0] }"#;
 const FIELDS: [&str; 4] = ["on", "to", "align", "offset"];
 const AXES: [&str; 3] = ["x", "y", "z"];
 const MAX_OFFSET: f64 = 10_000.0;
-const NANOMETERS: f64 = 1e9;
 
 /// Where a part goes with respect to another one.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,11 +57,15 @@ impl Place {
             round_to_nanometers(aligned + self.offset[axis])
         })
     }
-}
 
-/// Removes rounding errors such as 0.7000000000000001. Adding zero turns -0 into 0.
-fn round_to_nanometers(value: f64) -> f64 {
-    (value * NANOMETERS).round() / NANOMETERS + 0.0
+    /// The point of a part that touches its base, or matches it, in recipe coordinates.
+    pub fn contact(&self, part: &Bounds) -> [f64; 3] {
+        std::array::from_fn(|axis| match self.align[axis] {
+            Align::Min | Align::After => part.min[axis],
+            Align::Center => (part.min[axis] + part.max[axis]) / 2.0,
+            Align::Max | Align::Before => part.max[axis],
+        })
+    }
 }
 
 /// Reads `place`, using `find_part` to turn an ID or alias into an ID.
@@ -101,7 +106,9 @@ pub fn read_place(
         }
         z = Some(Align::After);
     }
-    let offset = read_offset(fields).map_err(error)?;
+    let offset = read_vector(fields, "offset", MAX_OFFSET, "m")
+        .map_err(|problem| error(format!(".{problem}")))?
+        .unwrap_or_default();
     let Some(reference) = reference.as_str() else {
         return Err(error(format!(".{field}: must be text, got {reference}")));
     };
@@ -144,26 +151,4 @@ fn read_align(fields: &Map<String, Value>) -> Result<[Option<Align>; 3], String>
         });
     }
     Ok(align)
-}
-
-fn read_offset(fields: &Map<String, Value>) -> Result<[f64; 3], String> {
-    let mut offset = [0.0; 3];
-    let Some(value) = fields.get("offset") else {
-        return Ok(offset);
-    };
-    let Some(items) = value.as_array().filter(|items| items.len() == 3) else {
-        return Err(format!(".offset: must be a list of 3 numbers, got {value}"));
-    };
-    for (axis, item) in items.iter().enumerate() {
-        offset[axis] = item
-            .as_f64()
-            .filter(|meters| meters.abs() <= MAX_OFFSET)
-            .ok_or_else(|| {
-                format!(
-                    ".offset[{axis}]: must be a number from -{MAX_OFFSET} to {MAX_OFFSET} m, \
-                     got {item}"
-                )
-            })?;
-    }
-    Ok(offset)
 }

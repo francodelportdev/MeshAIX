@@ -8,9 +8,11 @@ use serde_json::Value;
 
 use crate::alias::alias_of;
 use crate::id::new_id;
-use crate::layout::{find_circle, place_parts};
+use crate::layout::{find_circle, place_parts, sort_bases_first};
 use crate::place::{Base, Place, read_place};
-use crate::request::{Change, SceneError, Target, parse_request, read_changes};
+use crate::pose::{Frame, Point, Pose};
+use crate::request::{Change, SceneError, Target, parse_request, read_changes, read_transform};
+use crate::transform::{keep_look, rescale_from_full_size, transform};
 
 /// A part of the model.
 #[derive(Clone, Debug)]
@@ -25,22 +27,59 @@ pub struct Part {
     pub recipe: Value,
     /// Shared between copies of the scene, because most changes keep most meshes.
     pub mesh: Arc<Mesh>,
-    /// The limits of the shape before moving it to its position.
+    /// The corners of the shape, exact, in recipe coordinates.
+    pub points: Arc<Vec<Point>>,
+    /// The limits of the shape in recipe coordinates.
     pub recipe_bounds: Bounds,
     /// How it follows another part.
     pub place: Option<Place>,
-    /// Where the origin of the recipe is in the model, in meters.
-    pub position: [f64; 3],
+    /// What was changed by hand. A new recipe keeps it.
+    pub adjustment: Adjustment,
+    /// Where the part ends up in the model. Calculated from the rest.
+    pub frame: Frame,
+}
+
+/// How a part was moved, turned and scaled apart from its recipe and its place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Adjustment {
+    /// Meters, in the recipe coordinates of its base.
+    pub shift: Point,
+    /// Degrees around each axis, without the turn of its base.
+    pub rotation: Point,
+    /// 1 is the size of the recipe, without the scale of its base.
+    pub scale: f64,
+}
+
+impl Default for Adjustment {
+    fn default() -> Self {
+        Self {
+            shift: [0.0; 3],
+            rotation: [0.0; 3],
+            scale: 1.0,
+        }
+    }
 }
 
 impl Part {
     /// The limits of the part in the model.
     pub fn bounds(&self) -> Bounds {
-        let moved = |corner: [f64; 3]| std::array::from_fn(|i| corner[i] + self.position[i]);
-        Bounds {
-            min: moved(self.recipe_bounds.min),
-            max: moved(self.recipe_bounds.max),
-        }
+        Bounds::around(self.model_points())
+    }
+
+    /// The corners of the shape in the model.
+    pub fn model_points(&self) -> impl Iterator<Item = Point> {
+        self.points.iter().map(|point| self.frame.apply(*point))
+    }
+
+    /// Stops following the base, without moving.
+    fn detach(&mut self) {
+        let (rotation, scale) = Frame::model().compensate(&self.frame);
+        self.place = None;
+        self.adjustment = Adjustment {
+            shift: self.frame.position,
+            rotation,
+            scale,
+        };
     }
 }
 
@@ -52,7 +91,7 @@ pub struct Scene {
 
 /// The parts of a request, and then the ones that moved because they follow them.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct SetPartsResponse {
+pub struct ChangedParts {
     pub parts: Vec<PartSummary>,
 }
 
@@ -61,8 +100,8 @@ pub struct SetPartsResponse {
 pub struct PartSummary {
     pub part_id: String,
     pub alias: String,
-    pub position: [f64; 3],
-    /// Tells whether the mesh is new. If not, only the position may have changed.
+    pub pose: Pose,
+    /// Tells whether the mesh is new. If not, only the pose may have changed.
     pub mesh_changed: bool,
 }
 
@@ -78,6 +117,7 @@ struct Entry {
 struct BuiltShape {
     recipe: Value,
     mesh: Arc<Mesh>,
+    points: Arc<Vec<Point>>,
     bounds: Bounds,
 }
 
@@ -95,7 +135,7 @@ impl Scene {
     }
 
     /// Creates or changes the parts of a JSON request, or none of them if one fails.
-    pub fn set_parts(&mut self, json: &str) -> Result<SetPartsResponse, SceneError> {
+    pub fn set_parts(&mut self, json: &str) -> Result<ChangedParts, SceneError> {
         self.set_parts_unless(json, &Cancellation::default())
     }
 
@@ -104,7 +144,7 @@ impl Scene {
         &mut self,
         json: &str,
         cancellation: &Cancellation,
-    ) -> Result<SetPartsResponse, SceneError> {
+    ) -> Result<ChangedParts, SceneError> {
         let request = parse_request(json)?;
         let changes = read_changes(&request)?;
         let mut entries = self.entries();
@@ -114,42 +154,79 @@ impl Scene {
 
         let mut parts = self.parts.clone();
         let is_rebuilt: Vec<bool> = shapes.iter().map(Option::is_some).collect();
+        let mut newly_placed = Vec::new();
         for (&target, shape) in targets.iter().zip(shapes) {
             let entry = entries[target].clone();
-            apply(&mut parts, target, entry, shape);
+            if apply(&mut parts, target, entry, shape) {
+                newly_placed.push(target);
+            }
         }
         place_parts(&mut parts);
+        // A part takes its turn and size from its base, so bases must be ready before.
+        sort_bases_first(&parts, &mut newly_placed);
+        for index in newly_placed {
+            let old = &self.parts[index];
+            if base_of(&parts[index]) != base_of(old) {
+                keep_look(&mut parts, index, &old.frame);
+            }
+            rescale_from_full_size(&mut parts, index);
+        }
 
-        let sent = targets.iter().copied().zip(is_rebuilt);
+        let sent: Vec<(usize, bool)> = targets.into_iter().zip(is_rebuilt).collect();
+        Ok(self.replace_parts(parts, &sent))
+    }
+
+    /// Moves, turns or scales a part from a JSON request. The ones that follow it go with it.
+    pub fn transform_part(&mut self, json: &str) -> Result<ChangedParts, SceneError> {
+        let request = read_transform(json)?;
+        let index = self.find_index(&request.part)?;
+        let mut parts = self.parts.clone();
+        transform(&mut parts, index, &request);
+        Ok(self.replace_parts(parts, &[(index, false)]))
+    }
+
+    /// Changes the list of parts, and reports the ones sent and the ones that moved.
+    fn replace_parts(&mut self, parts: Vec<Part>, sent: &[(usize, bool)]) -> ChangedParts {
         let followers = (0..self.parts.len())
-            .filter(|index| !targets.contains(index))
-            .filter(|&index| parts[index].position != self.parts[index].position)
+            .filter(|index| !sent.iter().any(|(other, _)| other == index))
+            .filter(|&index| parts[index].frame.pose() != self.parts[index].frame.pose())
             .map(|index| (index, false));
         let summaries = sent
+            .iter()
+            .copied()
             .chain(followers)
             .map(|(index, mesh_changed)| PartSummary {
                 part_id: parts[index].id.clone(),
                 alias: parts[index].alias.clone(),
-                position: parts[index].position,
+                pose: parts[index].frame.pose(),
                 mesh_changed,
             })
             .collect();
         self.parts = parts;
-        Ok(SetPartsResponse { parts: summaries })
+        ChangedParts { parts: summaries }
     }
 
     /// Deletes a part. The ones placed on it stay where they are, without a base.
     pub fn delete_part(&mut self, reference: &str) -> Result<(), SceneError> {
-        let entries = self.entries();
-        let index = find_entry(&entries, reference).map_err(|problem| SceneError {
-            part: format!("{reference:?}"),
-            problem,
-        })?;
+        let index = self.find_index(reference)?;
         let deleted = Base::Part(self.parts.remove(index).id);
         for part in &mut self.parts {
-            part.place = part.place.take().filter(|place| place.base != deleted);
+            if part
+                .place
+                .as_ref()
+                .is_some_and(|place| place.base == deleted)
+            {
+                part.detach();
+            }
         }
         Ok(())
+    }
+
+    fn find_index(&self, reference: &str) -> Result<usize, SceneError> {
+        find_entry(&self.entries(), reference).map_err(|problem| SceneError {
+            part: format!("{reference:?}"),
+            problem,
+        })
     }
 
     fn entries(&self) -> Vec<Entry> {
@@ -329,32 +406,56 @@ fn build_shapes(
                 recipe: recipe.clone(),
                 mesh: Arc::new(shaded_mesh(&solid)),
                 bounds: solid.bounds(),
+                points: Arc::new(solid.positions),
             }))
         })
         .collect()
 }
 
+/// The part it follows. The ground does not turn or scale, so it counts as none.
+fn base_of(part: &Part) -> Option<&str> {
+    match &part.place.as_ref()?.base {
+        Base::Ground => None,
+        Base::Part(id) => Some(id),
+    }
+}
+
 /// Updates a part, or adds it at the end. A new part always has a shape.
-fn apply(parts: &mut Vec<Part>, target: usize, entry: Entry, shape: Option<BuiltShape>) {
-    if let Some(part) = parts.get_mut(target) {
-        part.place = entry.place;
-        if let Some(shape) = shape {
-            part.recipe = shape.recipe;
-            part.mesh = shape.mesh;
-            part.recipe_bounds = shape.bounds;
-        }
-    } else if let Some(shape) = shape {
-        parts.push(Part {
+///
+/// Tells whether an existing part has a new place.
+fn apply(parts: &mut Vec<Part>, target: usize, entry: Entry, shape: Option<BuiltShape>) -> bool {
+    let Some(part) = parts.get_mut(target) else {
+        parts.extend(shape.map(|shape| Part {
             id: entry.id,
             name: entry.name,
             alias: entry.alias,
             recipe: shape.recipe,
             mesh: shape.mesh,
+            points: shape.points,
             recipe_bounds: shape.bounds,
             place: entry.place,
-            position: [0.0; 3],
-        });
+            adjustment: Adjustment::default(),
+            frame: Frame::model(),
+        }));
+        return false;
+    };
+    if let Some(shape) = shape {
+        part.recipe = shape.recipe;
+        part.mesh = shape.mesh;
+        part.points = shape.points;
+        part.recipe_bounds = shape.bounds;
     }
+    if part.place == entry.place {
+        return false;
+    }
+    if entry.place.is_none() {
+        part.detach();
+        return false;
+    }
+    part.place = entry.place;
+    // The new place must not depend on where the part was.
+    part.adjustment.shift = [0.0; 3];
+    true
 }
 
 /// Completes the path of a problem inside a shape, such as `shape.size[0]`.

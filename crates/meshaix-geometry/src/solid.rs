@@ -37,6 +37,20 @@ pub struct Bounds {
     pub max: [f64; 3],
 }
 
+impl Bounds {
+    /// Finds the limits of some points, of which there must be one or more.
+    pub fn around(points: impl IntoIterator<Item = [f64; 3]>) -> Self {
+        let empty = Self {
+            min: [f64::INFINITY; 3],
+            max: [f64::NEG_INFINITY; 3],
+        };
+        points.into_iter().fold(empty, |bounds, point| Self {
+            min: std::array::from_fn(|axis| bounds.min[axis].min(point[axis])),
+            max: std::array::from_fn(|axis| bounds.max[axis].max(point[axis])),
+        })
+    }
+}
+
 /// Builds a box of the given size centered at the origin.
 pub fn cuboid(size: [f64; 3]) -> Solid {
     let [x, y, z] = size.map(|length| length / 2.0);
@@ -73,16 +87,7 @@ impl Solid {
 
     /// The limits on every axis.
     pub fn bounds(&self) -> Bounds {
-        let limit = |start: f64, choose: fn(f64, f64) -> f64| {
-            std::array::from_fn(|axis| {
-                let values = self.positions.iter().map(|point| point[axis]);
-                values.fold(start, choose)
-            })
-        };
-        Bounds {
-            min: limit(f64::INFINITY, f64::min),
-            max: limit(f64::NEG_INFINITY, f64::max),
-        }
+        Bounds::around(self.positions.iter().copied())
     }
 
     /// The space inside, in cubic meters.

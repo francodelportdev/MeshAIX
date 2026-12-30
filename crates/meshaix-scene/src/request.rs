@@ -4,11 +4,21 @@ use std::fmt;
 use meshaix_geometry::describe_json_error;
 use serde_json::{Map, Value};
 
+use crate::numbers::{read_number, read_vector};
+
 const EXAMPLE: &str =
     r#"{ "parts": [{ "name": "Chest", "shape": { "op": "box", "size": [0.8, 0.5, 0.4] } }] }"#;
 const FIELDS: [&str; 4] = ["part_id", "name", "shape", "place"];
 
-/// Why a list of parts was not applied, written so an agent can fix it.
+const TRANSFORM_EXAMPLE: &str =
+    r#"{ "part_id": "chest", "position": [1, 0, 0], "rotation": [0, 0, 45], "scale": 150 }"#;
+const TRANSFORM_FIELDS: [&str; 4] = ["part_id", "position", "rotation", "scale"];
+const MAX_POSITION: f64 = 10_000.0;
+const MAX_ROTATION: f64 = 36_000.0;
+const MIN_PERCENT: f64 = 1.0;
+const MAX_PERCENT: f64 = 10_000.0;
+
+/// Why a request was not applied, written so an agent can fix it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneError {
     /// Which part failed, such as `parts[1] "Lid"`. Empty for the whole request.
@@ -152,4 +162,62 @@ fn request_error(problem: &str) -> SceneError {
         part: String::new(),
         problem: format!("{problem}. Example: {EXAMPLE}"),
     }
+}
+
+/// How to move, turn or scale a part. What is missing stays as it was.
+pub struct TransformRequest {
+    /// The ID or alias.
+    pub part: String,
+    /// The final position in the model, in meters.
+    pub position: Option<[f64; 3]>,
+    /// The own turn of the part, in degrees.
+    pub rotation: Option<[f64; 3]>,
+    /// The own size of the part, in percent.
+    pub scale: Option<f64>,
+}
+
+/// Reads a request to transform a part.
+pub fn read_transform(json: &str) -> Result<TransformRequest, SceneError> {
+    let error = |part: &str, problem: String| SceneError {
+        part: part.to_owned(),
+        problem: format!("{problem}. Example: {TRANSFORM_EXAMPLE}"),
+    };
+    let request: Value =
+        serde_json::from_str(json).map_err(|cause| error("", describe_json_error(&cause)))?;
+    let Some(fields) = request.as_object() else {
+        return Err(error("", format!("must be an object, got {request}")));
+    };
+    let part = read_text(fields, "part_id")
+        .and_then(|part| part.ok_or_else(|| "part_id: missing field".to_owned()))
+        .map_err(|problem| error("", problem))?;
+    let label = format!("{part:?}");
+    if let Some(unknown) = fields
+        .keys()
+        .find(|name| !TRANSFORM_FIELDS.contains(&name.as_str()))
+    {
+        let known = TRANSFORM_FIELDS.join(", ");
+        return Err(error(
+            &label,
+            format!("{unknown}: unknown field, use only: {known}"),
+        ));
+    }
+    let transform = TransformRequest {
+        part: part.to_owned(),
+        position: read_vector(fields, "position", MAX_POSITION, "m")
+            .map_err(|problem| error(&label, problem))?,
+        rotation: read_vector(fields, "rotation", MAX_ROTATION, "degrees")
+            .map_err(|problem| error(&label, problem))?,
+        scale: fields
+            .get("scale")
+            .map(|value| read_number(value, MIN_PERCENT, MAX_PERCENT, "%"))
+            .transpose()
+            .map_err(|problem| error(&label, format!("scale: {problem}")))?,
+    };
+    if fields.len() == 1 {
+        return Err(error(
+            &label,
+            "needs \"position\", \"rotation\" or \"scale\"".to_owned(),
+        ));
+    }
+    Ok(transform)
 }

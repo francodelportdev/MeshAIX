@@ -2,7 +2,8 @@ use crate::Solid;
 use crate::trigonometry::sin_cos_degrees;
 use crate::vector::{Vector, normalize};
 
-type Matrix = [[f64; 3]; 3];
+/// A turn, as rows.
+pub type Matrix = [[f64; 3]; 3];
 
 const NANOMETERS: f64 = 1e9;
 /// Larger differences are real distances, in meters.
@@ -63,15 +64,55 @@ fn remove_rounding(value: f64) -> f64 {
     value
 }
 
-fn rotate(matrix: &Matrix, vector: Vector) -> Vector {
+/// Turns a vector.
+pub fn rotate(matrix: &Matrix, vector: Vector) -> Vector {
     matrix.map(|[x, y, z]| x * vector[0] + y * vector[1] + z * vector[2])
 }
 
-fn rotation_matrix(rotation: [f64; 3]) -> Matrix {
+/// Builds the turn of `THREE.Euler` with order `XYZ`, from degrees.
+pub fn rotation_matrix(rotation: [f64; 3]) -> Matrix {
     let [(sx, cx), (sy, cy), (sz, cz)] = rotation.map(sin_cos_degrees);
     [
         [cy * cz, -cy * sz, sy],
         [cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy],
         [sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy],
     ]
+}
+
+/// Swaps rows and columns, which undoes a turn.
+pub fn transpose(matrix: &Matrix) -> Matrix {
+    std::array::from_fn(|row| std::array::from_fn(|column| matrix[column][row]))
+}
+
+/// Finds the degrees that give a turn, the opposite of `rotation_matrix`.
+pub fn rotation_degrees(matrix: &Matrix) -> [f64; 3] {
+    let [[a, b, sin_y], [d, e, f], [g, h, i]] = *matrix;
+    let x = libm::atan2(-f, i);
+    let y = libm::atan2(sin_y, libm::hypot(a, b));
+    // Undoing X first keeps the result exact when Y is close to a quarter turn.
+    let (sin_x, cos_x) = libm::sincos(x);
+    let z = libm::atan2(cos_x * d + sin_x * g, cos_x * e + sin_x * h);
+    // Adding zero turns -0 into 0.
+    [x, y, z].map(|angle| angle.to_degrees() + 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rotation_degrees, rotation_matrix};
+
+    #[test]
+    fn finds_degrees_that_give_the_same_turn() {
+        let angles = [-170.0, -90.0, -89.999_999_9, -30.0, 0.0, 45.0, 90.0, 180.0];
+        for x in angles {
+            for y in angles {
+                for z in angles {
+                    let matrix = rotation_matrix([x, y, z]);
+                    let again = rotation_matrix(rotation_degrees(&matrix));
+                    for (value, other) in matrix.iter().flatten().zip(again.iter().flatten()) {
+                        assert!((value - other).abs() < 1e-14, "{x} {y} {z}");
+                    }
+                }
+            }
+        }
+    }
 }

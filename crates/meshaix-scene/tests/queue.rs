@@ -1,10 +1,10 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use meshaix_scene::{SceneError, SceneQueue, SetPartsResponse};
+use meshaix_scene::{ChangedParts, SceneError, SceneQueue};
 use serde_json::{Value, json};
 
-type Outcome = Result<SetPartsResponse, SceneError>;
+type Outcome = Result<ChangedParts, SceneError>;
 
 const CANCELLED: &str = "the request was cancelled. Nothing was changed";
 /// Far more than any of these requests needs.
