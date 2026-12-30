@@ -50,6 +50,8 @@ export interface Follower {
 /** A part named in a response. */
 export interface PartSummary extends Extent {
   part_id: string;
+  /** The visible name. */
+  name: string;
   alias: string;
   pose: Pose;
   /** The axes along which the mesh is reflected. */
@@ -62,6 +64,7 @@ export interface PartSummary extends Extent {
 
 export interface ScenePart {
   id: string;
+  name: string;
   alias: string;
   size: Vector;
   pose: Pose;
@@ -99,8 +102,9 @@ export async function loadUpdates(
   const firstWithMesh = new Map(
     parts.map((part) => [part.mesh_id, part.part_id] as const).reverse(),
   );
-  return parts.map(({ part_id, alias, size, pose, mirror, mesh_id }) => ({
+  return parts.map(({ part_id, name, alias, size, pose, mirror, mesh_id }) => ({
     id: part_id,
+    name,
     alias,
     size,
     pose,
@@ -114,8 +118,8 @@ export async function loadUpdates(
 /** Updates the parts that changed in their place, and adds the new ones at the end. */
 export function mergeParts(current: ScenePart[], updates: PartUpdate[]): ScenePart[] {
   const changed = new Map(
-    updates.flatMap(({ id, alias, size, pose, mirror, meshId, geometry }) =>
-      geometry ? [[id, { id, alias, size, pose, mirror, meshId, geometry }] as const] : [],
+    updates.flatMap(({ id, name, alias, size, pose, mirror, meshId, geometry }) =>
+      geometry ? [[id, { id, name, alias, size, pose, mirror, meshId, geometry }] as const] : [],
     ),
   );
   const kept = current.map((part) => changed.get(part.id) ?? part);

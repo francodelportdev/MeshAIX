@@ -390,7 +390,7 @@ Incluye las piezas enviadas, sus copias y las que se movieron por depender de el
 }
 ```
 
-- Para el visor, cada pieza lleva además su posición, giro y escala en el modelo, cómo se refleja, y qué malla usa y si cambió. Una malla se envía una sola vez, aunque la usen varias piezas, y solo si no está ya en el visor.
+- Para el visor, cada pieza lleva además su nombre, su posición, giro y escala en el modelo, cómo se refleja, y qué malla usa y si cambió. Una malla se envía una sola vez, aunque la usen varias piezas, y solo si no está ya en el visor.
 - `followers`: cuando una pieza cambia de tamaño, lista las que la siguen, directamente o a través de otras, y conservaron el suyo. Trae sus medidas y a quién siguen, para que el agente revise si las ajusta. No incluye las que ya venían en el pedido ni las copias que cambiaron con su original. Con `transform_part` queda vacía, porque el grupo se escala entero.
 - Medidas y límites en metros, con todas las transformaciones aplicadas. `parts` trae los de cada pieza que cambió o se movió, y `model` los del modelo entero.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota. Se consideran en contacto hasta 1 mm de separación, o el 1 % de la medida más grande del modelo si es menos. El aviso mide hasta la pieza a la que sigue o, si no sigue a ninguna, hasta la más cercana.

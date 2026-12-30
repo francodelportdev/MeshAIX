@@ -18,7 +18,7 @@ function open(): void {
   cleanup();
   render(
     <I18nProvider>
-      <Header />
+      <Header projectName="Boat" onOpenExample={vi.fn()} />
     </I18nProvider>,
   );
 }
@@ -59,7 +59,8 @@ describe("header", () => {
   it("changes the language at once and remembers both choices", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "Claro" }));
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "en" } });
+    fireEvent.click(screen.getByRole("button", { name: "Boat" }));
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
     expect(screen.getByRole("button", { name: "Light" }).ariaPressed).toBe("true");
 
     open();

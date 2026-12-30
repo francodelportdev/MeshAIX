@@ -1,7 +1,7 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use meshaix_scene::{ChangedParts, SceneError, SceneQueue};
+use meshaix_scene::{ChangedParts, PartNames, SceneError, SceneQueue};
 use serde_json::{Value, json};
 
 type Outcome = Result<ChangedParts, SceneError>;
@@ -47,7 +47,9 @@ fn set_parts(queue: &SceneQueue, request: String) -> Receiver<Outcome> {
 
 fn open_parts(queue: &SceneQueue, request: String) -> Receiver<Outcome> {
     let (reply, outcome) = channel();
-    queue.open_parts(request, move |result| reply.send(result).expect("reply"));
+    queue.open_parts(request, PartNames::new(), move |result| {
+        reply.send(result).expect("reply")
+    });
     outcome
 }
 

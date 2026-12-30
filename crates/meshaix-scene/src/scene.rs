@@ -14,6 +14,7 @@ use crate::id::new_id;
 use crate::layout::{
     find_bases, find_circle, find_group, find_part_bases, place_parts, sort_bases_first,
 };
+use crate::names::{PartNames, translate_names};
 use crate::place::{Base, Place, read_place};
 use crate::pose::{Frame, Point, Pose, round_to_nanometers, subtract};
 use crate::request::{Change, SceneError, Target, parse_request, read_changes, read_transform};
@@ -184,6 +185,7 @@ impl From<Bounds> for Extent {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PartSummary {
     pub part_id: String,
+    pub name: String,
     pub alias: String,
     #[serde(flatten)]
     pub extent: Extent,
@@ -236,8 +238,27 @@ impl Scene {
         json: &str,
         cancellation: &Cancellation,
     ) -> Result<ChangedParts, SceneError> {
-        let request = parse_request(json)?;
-        let changes = read_changes(&request)?;
+        self.apply_changes(&parse_request(json)?, cancellation)
+    }
+
+    /// Creates the parts of a request with their names in another language.
+    pub(crate) fn set_translated_parts(
+        &mut self,
+        json: &str,
+        names: &PartNames,
+        cancellation: &Cancellation,
+    ) -> Result<ChangedParts, SceneError> {
+        let mut request = parse_request(json)?;
+        translate_names(&mut request, names);
+        self.apply_changes(&request, cancellation)
+    }
+
+    fn apply_changes(
+        &mut self,
+        request: &Value,
+        cancellation: &Cancellation,
+    ) -> Result<ChangedParts, SceneError> {
+        let changes = read_changes(request)?;
         let mut entries = self.entries();
         let targets = add_targets(&mut entries, &changes)?;
         set_places(&mut entries, &changes, &targets)?;
@@ -390,6 +411,7 @@ impl Scene {
             .chain(also_changed)
             .map(|index| PartSummary {
                 part_id: parts[index].id.clone(),
+                name: parts[index].name.clone(),
                 alias: parts[index].alias.clone(),
                 extent: bounds[index].into(),
                 pose: parts[index].frame.pose(),

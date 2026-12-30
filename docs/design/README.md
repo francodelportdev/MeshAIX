@@ -71,6 +71,7 @@ Reference window 1280×800. Minimum 1024×700.
 | Viewport | Remaining space |
 | Chat | Below the viewport, message log 72px high, input 48px |
 
+- Until the chat arrives in stage 2, the viewport takes its space.
 - Buttons and inputs: 40 to 48px high. Icon buttons: 44×44px.
 - Radius: 8px controls, 10px chat input and option cards, 12px menus, 16px dialogs.
 - Panel side padding: 16px. Gap between related controls: 6 to 8px.

@@ -18,6 +18,7 @@ function fetchCube(): Promise<ArrayBuffer> {
 
 const TOP: PartSummary = {
   part_id: "part_1",
+  name: "Top",
   alias: "top",
   size: [1, 1, 1],
   bounds: { min: [-0.5, -0.5, 0.5], max: [0.5, 0.5, 1.5] },
@@ -26,7 +27,7 @@ const TOP: PartSummary = {
   mesh_id: 1,
   mesh_changed: true,
 };
-const LEG: PartSummary = { ...TOP, part_id: "part_2", alias: "leg", mesh_id: 2 };
+const LEG: PartSummary = { ...TOP, part_id: "part_2", name: "Leg", alias: "leg", mesh_id: 2 };
 
 describe("scene parts", () => {
   it("asks only for the meshes that changed and keeps the others", async () => {

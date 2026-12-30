@@ -1,5 +1,5 @@
 use meshaix_geometry::encode_maix;
-use meshaix_scene::{ChangedParts, SceneQueue};
+use meshaix_scene::{ChangedParts, PartNames, SceneQueue};
 use tauri::State;
 use tauri::ipc::{Channel, Response};
 
@@ -10,8 +10,13 @@ type Outcome = Result<ChangedParts, String>;
 
 /// Cancels everything and replaces the whole model with new parts.
 #[tauri::command]
-pub fn open_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
-    queue.open_parts(request, move |result| {
+pub fn open_parts(
+    queue: State<'_, SceneQueue>,
+    request: String,
+    names: PartNames,
+    outcome: Channel<Outcome>,
+) {
+    queue.open_parts(request, names, move |result| {
         send(&outcome, result.map_err(|error| error.to_string()));
     });
 }
