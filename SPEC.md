@@ -309,7 +309,8 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 - **Si cambia la receta de la base:** la app vuelve a ubicar las piezas que dependen de ella, en el mismo paso de deshacer. Solo cambia su posición, no su forma.
 - **Grupo:** las piezas con `place` siguen a su base. Al mover, girar o escalar la base con `transform_part` o el inspector, la transformación se aplica a todo el grupo, incluidas las piezas que dependen de otras del grupo. El piso no forma grupo.
 - Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
-- Si `set_parts` trae un `place` distinto, la pieza se ubica de nuevo sin contar cuánto se había movido a mano, y conserva su giro y su escala. Si trae el mismo `place`, no cambia nada.
+- Si `set_parts` trae un `place` distinto, la pieza se ubica de nuevo sin contar cuánto se había movido a mano. Si trae el mismo `place`, no cambia nada.
+- Si una pieza que ya existe entra a un grupo, sale o cambia de base, conserva el tamaño y el giro con que se ve. La app ajusta sus valores propios para compensar: una que salió de una base al 150 % y vuelve queda en 100 %, como al principio. Una pieza nueva toma el tamaño y el giro del grupo.
 - En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
 - `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
 - Una referencia inexistente o circular devuelve un error y no se aplica nada. Si no existe, el error lista los alias disponibles; si es circular, muestra el recorrido.

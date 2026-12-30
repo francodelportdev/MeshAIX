@@ -8,11 +8,11 @@ use serde_json::Value;
 
 use crate::alias::alias_of;
 use crate::id::new_id;
-use crate::layout::{find_circle, place_parts};
+use crate::layout::{find_circle, place_parts, sort_bases_first};
 use crate::place::{Base, Place, read_place};
 use crate::pose::{Frame, Point, Pose};
 use crate::request::{Change, SceneError, Target, parse_request, read_changes, read_transform};
-use crate::transform::{rescale_from_full_size, transform};
+use crate::transform::{keep_look, rescale_from_full_size, transform};
 
 /// A part of the model.
 #[derive(Clone, Debug)]
@@ -73,9 +73,7 @@ impl Part {
 
     /// Stops following the base, without moving.
     fn detach(&mut self) {
-        let Pose {
-            rotation, scale, ..
-        } = self.frame.pose();
+        let (rotation, scale) = Frame::model().compensate(&self.frame);
         self.place = None;
         self.adjustment = Adjustment {
             shift: self.frame.position,
@@ -164,7 +162,13 @@ impl Scene {
             }
         }
         place_parts(&mut parts);
+        // A part takes its turn and size from its base, so bases must be ready before.
+        sort_bases_first(&parts, &mut newly_placed);
         for index in newly_placed {
+            let old = &self.parts[index];
+            if base_of(&parts[index]) != base_of(old) {
+                keep_look(&mut parts, index, &old.frame);
+            }
             rescale_from_full_size(&mut parts, index);
         }
 
@@ -406,6 +410,14 @@ fn build_shapes(
             }))
         })
         .collect()
+}
+
+/// The part it follows. The ground does not turn or scale, so it counts as none.
+fn base_of(part: &Part) -> Option<&str> {
+    match &part.place.as_ref()?.base {
+        Base::Ground => None,
+        Base::Part(id) => Some(id),
+    }
 }
 
 /// Updates a part, or adds it at the end. A new part always has a shape.

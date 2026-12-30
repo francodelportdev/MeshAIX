@@ -81,6 +81,12 @@ pub fn base_frame(parts: &[Part], index: usize) -> Frame {
     find_part_bases(parts)[index].map_or_else(Frame::model, |base| parts[base].frame.clone())
 }
 
+/// Sorts parts so each one comes after the ones it follows.
+pub fn sort_bases_first(parts: &[Part], indices: &mut [usize]) {
+    let bases = find_part_bases(parts);
+    indices.sort_by_key(|&index| std::iter::successors(bases[index], |&base| bases[base]).count());
+}
+
 /// Lists a part and all the ones that follow it, directly or through others.
 pub fn find_group(parts: &[Part], index: usize) -> Vec<usize> {
     let bases = find_part_bases(parts);

@@ -444,3 +444,160 @@ fn explains_what_is_wrong_with_a_transform() {
         assert!(pairs.all(|(before, after)| before.frame == after.frame));
     }
 }
+
+/// Compares how big a part is and which way it looks, wherever it is.
+fn assert_same_look(before: &Scene, after: &Scene, part: &str) {
+    let look = |scene: &Scene| {
+        let frame = scene.find(part).expect(part).frame.clone();
+        (frame.rotation, frame.scale)
+    };
+    let ((old_turn, old_scale), (new_turn, new_scale)) = (look(before), look(after));
+    for (old, new) in old_turn.into_iter().zip(new_turn) {
+        assert_near(new, old, part);
+    }
+    assert_near([new_scale; 3], [old_scale; 3], part);
+}
+
+/// A chest at 150 % and 30 degrees, next to a crate at 200 % and tilted.
+fn two_groups() -> Scene {
+    let mut scene = open(CHEST);
+    let crate_box = json!({ "op": "box", "size": [1, 1, 1] });
+    let place = json!({ "on": "ground", "offset": [4, 0, 0] });
+    send(
+        &mut scene,
+        &json!([{ "name": "Crate", "shape": crate_box, "place": place }]),
+    );
+    transform(
+        &mut scene,
+        &json!({ "part_id": "chest", "rotation": [0, 0, 30], "scale": 150 }),
+    );
+    transform(
+        &mut scene,
+        &json!({ "part_id": "crate", "rotation": [15, 0, -70], "scale": 200 }),
+    );
+    scene
+}
+
+#[test]
+fn a_part_that_leaves_and_comes_back_is_as_before() {
+    let mut scene = two_groups();
+    let before = scene.clone();
+    let steps = [
+        json!([{ "part_id": "lid", "place": null }]),
+        json!([{ "part_id": "lid", "place": { "on": "ground" } }]),
+        json!([{ "part_id": "lid", "place": { "on": "crate" } }]),
+        json!([{ "part_id": "lid", "place": { "on": "chest" } }]),
+    ];
+    for step in steps {
+        send(&mut scene, &step);
+        assert_same_look(&before, &scene, "lid");
+        assert_same_look(&before, &scene, "latch");
+        assert_same_layout(&scene, &before, "lid", "latch");
+    }
+    // Exactly 100 % and without a turn, not 225 % and 60 degrees.
+    let lid = scene.find("lid").expect("lid");
+    assert_eq!(
+        (lid.adjustment.rotation, lid.adjustment.scale),
+        ([0.0; 3], 1.0)
+    );
+    assert_same_layout(&scene, &before, "chest", "lid");
+}
+
+#[test]
+fn a_part_with_own_values_keeps_them_after_coming_back() {
+    let mut scene = two_groups();
+    transform(
+        &mut scene,
+        &json!({ "part_id": "lid", "rotation": [0, 0, 10], "scale": 70 }),
+    );
+    // Upright, because a turn is around the origin and tilting would move the bottom.
+    transform(
+        &mut scene,
+        &json!({ "part_id": "crate", "rotation": [0, 0, -70] }),
+    );
+    let before = scene.clone();
+    send(
+        &mut scene,
+        &json!([{ "part_id": "lid", "place": { "on": "crate" } }]),
+    );
+    assert_same_look(&before, &scene, "lid");
+    // On the crate, it touches the top with the center of its bottom.
+    let crate_frame = &scene.find("crate").expect("crate").frame;
+    let lid_frame = &scene.find("lid").expect("lid").frame;
+    let (top, bottom) = (
+        crate_frame.apply([0.0, 0.0, 0.5]),
+        lid_frame.apply([0.0, 0.0, -0.05]),
+    );
+    assert_near(bottom, top, "contact");
+
+    send(
+        &mut scene,
+        &json!([{ "part_id": "lid", "place": { "on": "chest" } }]),
+    );
+    let lid = scene.find("lid").expect("lid");
+    assert_eq!(
+        (lid.adjustment.rotation, lid.adjustment.scale),
+        ([0.0, 0.0, 10.0], 0.7)
+    );
+    assert_same_layout(&scene, &before, "chest", "lid");
+}
+
+#[test]
+fn changes_several_bases_in_one_request() {
+    let mut scene = two_groups();
+    let before = scene.clone();
+    // The latch is listed first, although the lid, its new base's base, changes too.
+    let swap = json!([
+        { "part_id": "latch", "place": { "on": "chest" } },
+        { "part_id": "chest", "place": { "on": "lid" } },
+        { "part_id": "lid", "place": { "on": "crate" } }
+    ]);
+    send(&mut scene, &swap);
+    for part in ["crate", "chest", "lid", "latch"] {
+        assert_same_look(&before, &scene, part);
+    }
+}
+
+#[test]
+fn a_new_part_takes_the_size_and_turn_of_the_group() {
+    let mut scene = two_groups();
+    let small = json!({ "op": "box", "size": [0.1, 0.1, 0.1] });
+    let parts = json!([
+        { "name": "Handle", "shape": small, "place": { "on": "lid" } },
+        // An old part that goes on a new one keeps its look.
+        { "part_id": "crate", "place": { "on": "handle" } }
+    ]);
+    let before = scene.clone();
+    send(&mut scene, &parts);
+    let handle = scene.find("handle").expect("handle").frame.pose();
+    assert_near(handle.rotation, [0.0, 0.0, 30.0], "handle");
+    assert_near([handle.scale; 3], [1.5; 3], "handle");
+    assert_same_look(&before, &scene, "crate");
+}
+
+#[test]
+fn a_whole_table_keeps_its_size_when_it_leaves_a_group() {
+    let mut scene = open(TABLE);
+    let floor = json!({ "op": "box", "size": [4, 4, 0.1] });
+    send(
+        &mut scene,
+        &json!([
+            { "name": "Stage", "shape": floor, "place": { "on": "ground" } },
+            { "part_id": "tabletop", "place": { "on": "stage", "offset": [0, 0, 0.7] } }
+        ]),
+    );
+    transform(&mut scene, &json!({ "part_id": "stage", "scale": 150 }));
+    let before = scene.clone();
+    let place = json!({ "on": "ground", "offset": [0, 0, 0.7] });
+    send(
+        &mut scene,
+        &json!([{ "part_id": "tabletop", "place": place }]),
+    );
+    for part in ["tabletop", "leg-1", "leg-4"] {
+        assert_same_look(&before, &scene, part);
+    }
+    for leg in LEGS {
+        assert_same_layout(&scene, &before, "tabletop", leg);
+        assert_near([lowest(&scene, leg); 3], [0.0; 3], leg);
+    }
+}

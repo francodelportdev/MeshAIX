@@ -3,7 +3,7 @@ use meshaix_geometry::Bounds;
 use crate::Part;
 use crate::layout::{base_frame, find_group, place_parts};
 use crate::place::Base;
-use crate::pose::{Point, add, subtract};
+use crate::pose::{Frame, Point, add, subtract};
 use crate::request::TransformRequest;
 
 /// Turns, scales and moves a part, and with it the ones that follow it.
@@ -23,6 +23,14 @@ pub fn transform(parts: &mut [Part], index: usize, request: &TransformRequest) {
         let current = parts[index].frame.position;
         move_by(parts, index, subtract(position, current));
     }
+}
+
+/// Turns and scales a part so it looks as it did in `old`, although it has another base.
+pub fn keep_look(parts: &mut [Part], index: usize, old: &Frame) {
+    let (rotation, scale) = base_frame(parts, index).compensate(old);
+    parts[index].adjustment.rotation = rotation;
+    parts[index].adjustment.scale = scale;
+    place_parts(parts);
 }
 
 /// Scales a base again after placing it somewhere else, as if it had been at 100 % before.

@@ -38,7 +38,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
 - `place.rs` reads `place` and finds a position from the limits of the part and its base. `on` is stored as the same alignment written with `to`.
 - `layout.rs` rejects circles, and places every part after its base. The `Frame` of a part is the frame of its base joined with its own, so a group moves, turns and scales together without touching any mesh.
-- `transform.rs` applies `transform_part`. It only changes the `Adjustment` of a part, which is kept apart from the recipe and the place. The adjustment is measured in the recipe coordinates of the base, and the scale is taken around the point that touches the base. That is why a group stays together when a recipe changes later.
+- `transform.rs` applies `transform_part`. It only changes the `Adjustment` of a part, which is kept apart from the recipe and the place. The adjustment is measured in the recipe coordinates of the base, and the scale is taken around the point that touches the base. That is why a group stays together when a recipe changes later. When a part changes its base, its own turn and scale are recalculated so it looks the same.
 - `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
 
 `SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.
