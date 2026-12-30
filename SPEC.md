@@ -616,6 +616,7 @@ Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño 
 
 **1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas. Normales suaves en superficies curvas, conservando filosos los bordes de los cortes. UV con escala en metros. Ubicación relativa entre piezas. `set_parts`, todavía sin agente, con medidas, límites y avisos de piezas flotantes o superpuestas.
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas; al cambiar el alto del cofre, la tapa queda apoyada; al ensanchar el tablero de la mesa, las patas siguen a la misma distancia de los bordes; al girar la base, gira todo el grupo; y una pieza separada o superpuesta a propósito genera su aviso sin bloquear.
+Estado: criterios cumplidos. Ver `docs/stage-1-results.md`, con las medidas y lo que costó escribir en las recetas.
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
 Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).

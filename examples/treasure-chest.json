@@ -1,0 +1,285 @@
+{
+  "parts": [
+    {
+      "name": "Base",
+      "shape": {
+        "op": "union",
+        "shapes": [
+          { "op": "box", "size": [0.88, 0.58, 0.035], "position": [0, 0, 0.0475] },
+          {
+            "op": "mirror",
+            "axis": "x",
+            "shape": {
+              "op": "mirror",
+              "axis": "y",
+              "shape": {
+                "op": "cone",
+                "radius": 0.032,
+                "top_radius": 0.045,
+                "height": 0.04,
+                "segments": 8,
+                "position": [0.38, 0.23, 0.02]
+              }
+            }
+          }
+        ]
+      },
+      "place": { "on": "ground" }
+    },
+    {
+      "name": "Body",
+      "shape": {
+        "op": "subtract",
+        "from": { "op": "box", "size": [0.8, 0.5, 0.32], "wall": 0.035 },
+        "tools": [
+          {
+            "op": "mirror",
+            "axis": "y",
+            "shape": {
+              "op": "linear_array",
+              "count": 3,
+              "step": [0, 0, 0.08],
+              "shape": { "op": "box", "size": [1, 0.02, 0.012], "position": [0, -0.25, -0.08] }
+            }
+          },
+          {
+            "op": "mirror",
+            "axis": "x",
+            "shape": {
+              "op": "linear_array",
+              "count": 3,
+              "step": [0, 0, 0.08],
+              "shape": { "op": "box", "size": [0.02, 1, 0.012], "position": [-0.4, 0, -0.08] }
+            }
+          }
+        ]
+      },
+      "place": { "on": "base" }
+    },
+    {
+      "name": "Corner irons",
+      "shape": {
+        "op": "mirror",
+        "axis": "x",
+        "shape": {
+          "op": "mirror",
+          "axis": "y",
+          "shape": {
+            "op": "union",
+            "shapes": [
+              {
+                "op": "extrude",
+                "height": 0.32,
+                "profile": [
+                  [0.41, 0.26],
+                  [0.35, 0.26],
+                  [0.35, 0.24],
+                  [0.39, 0.24],
+                  [0.39, 0.2],
+                  [0.41, 0.2]
+                ]
+              },
+              {
+                "op": "linear_array",
+                "count": 3,
+                "step": [0, 0, 0.12],
+                "shape": {
+                  "op": "sphere",
+                  "radius": 0.009,
+                  "segments": 8,
+                  "position": [0.375, 0.26, -0.12]
+                }
+              },
+              {
+                "op": "linear_array",
+                "count": 3,
+                "step": [0, 0, 0.12],
+                "shape": {
+                  "op": "sphere",
+                  "radius": 0.009,
+                  "segments": 8,
+                  "position": [0.41, 0.225, -0.12]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "place": { "on": "base" }
+    },
+    {
+      "name": "Lid",
+      "shape": {
+        "op": "intersect",
+        "shapes": [
+          {
+            "op": "cylinder",
+            "radius": 0.292,
+            "height": 0.82,
+            "axis": "x",
+            "segments": 14,
+            "wall": 0.03,
+            "open": "none",
+            "position": [0, 0, -0.12]
+          },
+          { "op": "box", "size": [1, 1, 0.2], "position": [0, 0, 0.1] }
+        ]
+      },
+      "place": { "on": "body" }
+    },
+    {
+      "name": "Lid straps",
+      "shape": {
+        "op": "mirror",
+        "axis": "x",
+        "shape": {
+          "op": "intersect",
+          "shapes": [
+            {
+              "op": "cylinder",
+              "radius": 0.304,
+              "height": 0.07,
+              "axis": "x",
+              "segments": 14,
+              "wall": 0.03,
+              "open": "both",
+              "position": [0.24, 0, -0.12]
+            },
+            { "op": "box", "size": [1, 1, 0.2], "position": [0, 0, 0.1] }
+          ]
+        }
+      },
+      "place": { "to": "lid", "align": { "z": "min" } }
+    },
+    {
+      "name": "Body straps",
+      "shape": {
+        "op": "mirror",
+        "axis": "x",
+        "shape": {
+          "op": "mirror",
+          "axis": "y",
+          "shape": {
+            "op": "union",
+            "shapes": [
+              { "op": "box", "size": [0.07, 0.03, 0.32], "position": [0.24, -0.248, 0] },
+              {
+                "op": "linear_array",
+                "count": 3,
+                "step": [0, 0, 0.12],
+                "shape": {
+                  "op": "sphere",
+                  "radius": 0.011,
+                  "segments": 8,
+                  "position": [0.24, -0.263, -0.12]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "place": { "on": "base" }
+    },
+    {
+      "name": "Lock plate",
+      "shape": {
+        "op": "subtract",
+        "from": {
+          "op": "extrude",
+          "height": 0.024,
+          "rotation": [90, 0, 0],
+          "profile": [
+            [-0.065, 0.07],
+            [0.065, 0.07],
+            [0.065, -0.02],
+            [0.045, -0.055],
+            [0, -0.08],
+            [-0.045, -0.055],
+            [-0.065, -0.02]
+          ]
+        },
+        "tools": [
+          {
+            "op": "cylinder",
+            "radius": 0.011,
+            "height": 0.1,
+            "axis": "y",
+            "position": [0, 0, -0.018]
+          },
+          { "op": "box", "size": [0.01, 0.1, 0.03], "position": [0, 0, -0.035] }
+        ]
+      },
+      "place": { "to": "body", "align": { "y": "before", "z": "max" }, "offset": [0, 0.01, 0] }
+    },
+    {
+      "name": "Hasp",
+      "shape": {
+        "op": "union",
+        "shapes": [
+          { "op": "box", "size": [0.055, 0.016, 0.07], "position": [0, 0, 0.03] },
+          {
+            "op": "cylinder",
+            "radius": 0.0275,
+            "height": 0.016,
+            "axis": "y",
+            "position": [0, 0, -0.005]
+          },
+          { "op": "sphere", "radius": 0.012, "position": [0, -0.008, -0.005] }
+        ]
+      },
+      "place": {
+        "to": "lock-plate",
+        "align": { "y": "before", "z": "max" },
+        "offset": [0, 0.004, 0.035]
+      }
+    },
+    {
+      "name": "Left handle",
+      "shape": {
+        "op": "union",
+        "shapes": [
+          {
+            "op": "torus",
+            "radius": 0.05,
+            "tube_radius": 0.009,
+            "axis": "x",
+            "position": [0, 0, -0.04]
+          },
+          {
+            "op": "cylinder",
+            "radius": 0.028,
+            "height": 0.034,
+            "axis": "x",
+            "segments": 8,
+            "position": [0, 0, 0.012]
+          }
+        ]
+      },
+      "place": { "to": "body", "align": { "x": "before" }, "offset": [0.01, 0, 0.02] }
+    },
+    {
+      "name": "Right handle",
+      "shape": {
+        "op": "union",
+        "shapes": [
+          {
+            "op": "torus",
+            "radius": 0.05,
+            "tube_radius": 0.009,
+            "axis": "x",
+            "position": [0, 0, -0.04]
+          },
+          {
+            "op": "cylinder",
+            "radius": 0.028,
+            "height": 0.034,
+            "axis": "x",
+            "segments": 8,
+            "position": [0, 0, 0.012]
+          }
+        ]
+      },
+      "place": { "to": "body", "align": { "x": "after" }, "offset": [-0.01, 0, 0.02] }
+    }
+  ]
+}
