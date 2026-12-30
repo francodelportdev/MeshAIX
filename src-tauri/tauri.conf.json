@@ -14,9 +14,10 @@
       {
         "title": "MeshAIX",
         "visible": false,
+        "decorations": false,
         "width": 1280,
         "height": 800,
-        "minWidth": 1024,
+        "minWidth": 680,
         "minHeight": 700
       }
     ],

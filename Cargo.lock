@@ -1905,6 +1905,7 @@ dependencies = [
 name = "meshaix"
 version = "0.1.0"
 dependencies = [
+ "gtk",
  "meshaix-geometry",
  "meshaix-scene",
  "serde",
