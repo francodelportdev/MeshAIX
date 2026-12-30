@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
 import type { ChangedParts, PartSummary } from "../viewer/scene";
+import type { Viewer } from "../viewer/Viewer";
 import { Editor } from "./Editor";
 
 interface Payload {
@@ -12,9 +13,15 @@ interface Payload {
   outcome: { answer: (outcome: { Ok: ChangedParts } | { Err: string }) => void };
 }
 
-const engine = vi.hoisted(() => ({ invoke: vi.fn(), isBroken: false }));
+const engine = vi.hoisted(() => ({ invoke: vi.fn(), isBroken: false, models: 0 }));
 
-vi.mock("../viewer/Viewer", () => ({ Viewer: () => null }));
+vi.mock("../viewer/Viewer", () => ({
+  Viewer: ({ parts, openedModels, onSelect }: ComponentProps<typeof Viewer>) => (
+    <button data-testid="viewer" onClick={() => onSelect(parts[3].id)}>
+      {openedModels}
+    </button>
+  ),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: engine.invoke,
   Channel: class {
@@ -29,9 +36,14 @@ function answer(_command: string, { request, names, outcome }: Payload): Promise
     return Promise.resolve();
   }
   const { parts } = JSON.parse(request) as { parts: { name: string }[] };
+  engine.models += 1;
   const summaries = parts.map(
     ({ name }, index) =>
-      ({ part_id: `part_${index}`, name: names[name] ?? name, mesh_id: 1 }) as PartSummary,
+      ({
+        part_id: `part_${engine.models}_${index}`,
+        name: names[name] ?? name,
+        mesh_id: 1,
+      }) as PartSummary,
   );
   outcome.answer({ Ok: { parts: summaries } as ChangedParts });
   return Promise.resolve();
@@ -99,6 +111,28 @@ describe("editor", () => {
     expect(screen.getByText("Grip")).toBeDefined();
     expect(screen.queryByText("Empuñadura")).toBeNull();
     expect(openRequests()).toHaveLength(3);
+  });
+
+  it("keeps the view and the selected part when the language changes", async () => {
+    openEditor();
+    const project = await screen.findByRole("button", { name: "Cofre del tesoro" });
+    expect(screen.getByText("Haz clic en una pieza del modelo para seleccionarla.")).toBeDefined();
+    fireEvent.click(screen.getByTestId("viewer"));
+    expect(screen.getByRole("heading", { name: "Tapa" })).toBeDefined();
+    fireEvent.click(project);
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(await screen.findByRole("heading", { name: "Lid" })).toBeDefined();
+    expect(screen.getByTestId("viewer").textContent).toBe("1");
+  });
+
+  it("frames another model and selects nothing in it", async () => {
+    openEditor();
+    fireEvent.click(await screen.findByRole("button", { name: "Cofre del tesoro" }));
+    fireEvent.click(screen.getByTestId("viewer"));
+    fireEvent.click(screen.getByRole("button", { name: "Espada" }));
+    await screen.findByText("Empuñadura");
+    expect(screen.getByTestId("viewer").textContent).toBe("2");
+    expect(screen.getByText("Haz clic en una pieza del modelo para seleccionarla.")).toBeDefined();
   });
 
   it("translates the example picked last, although it was still opening", async () => {

@@ -103,6 +103,7 @@ Parts on top, Library below.
 ## Viewport
 
 - Drag orbits, drag with the right button pans, the wheel zooms toward the pointer, click selects. A drag under 5px counts as a click.
+- "Fit view" keeps the direction the user is looking from.
 - Opening a model and "Fit view" frame it whole, whatever its size, with a margin and clear of the panels. Editing a part does not move the camera.
 - The selected part shows its outline and its sharp edges in `--selection`, not every line of the mesh. Do not tint its surface: the user is judging its color.
 - While a texture is dragged over the viewport, the part under the pointer is highlighted before dropping.
@@ -112,7 +113,7 @@ Parts on top, Library below.
 - Handles run the same commands as the inspector: changes show while dragging, and one drag is one undo step. Holding Ctrl snaps to a grid.
 - Environment light, reflections and soft shadows.
 - Moving, rotating or scaling a part also moves the parts placed on it, as one group.
-- Render on demand, not in a constant loop.
+- Render on demand, not in a constant loop, except while auto-rotate is on.
 
 ## Inspector
 

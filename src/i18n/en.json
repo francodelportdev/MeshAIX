@@ -8,7 +8,7 @@
   "example.vase": "Vase",
   "parts.title": "Parts",
   "inspector.title": "Part properties",
-  "inspector.empty": "No part is selected.",
+  "inspector.empty": "Click a part of the model to select it.",
   "error.open": "The model could not be opened.",
   "error.details": "Details",
   "theme.label": "Theme",
@@ -18,5 +18,12 @@
   "window.minimize": "Minimize",
   "window.maximize": "Maximize",
   "window.restore": "Restore",
-  "window.close": "Close"
+  "window.close": "Close",
+  "viewer.label": "View",
+  "viewer.parts": "Parts",
+  "viewer.triangles": "Triangles",
+  "viewer.zoomIn": "Zoom in",
+  "viewer.zoomOut": "Zoom out",
+  "viewer.fit": "Fit view",
+  "viewer.autoRotate": "Auto-rotate"
 }
