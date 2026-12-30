@@ -70,6 +70,15 @@ These commands only add to the queue, because Tauri may start async commands out
 
 The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs, only when the app starts with `VITE_TEST_GRID=1`.
 
+### Viewer
+
+- **Drawing:** a frame is drawn only when something changes, or while the auto-rotation is on.
+- **Camera:** `navigation.ts` connects the mouse to the camera, and gives the same moves to the buttons. `OrbitControls` of Three.js orbits and pans. The zoom is ours: it moves the camera and its target towards the point under the pointer, so that point stays in place and the camera never goes through the surface.
+- **Framing:** `framing.ts` finds the distance from the corners of the box of each part. `openedModels` of `useScene` changes when another model opens, and only then the viewer frames it. A new window size frames it again only if the user has not moved the view.
+- **Selection:** `useScene` keeps the ID of the selected part. When the open example is translated, its parts get new IDs, so the selection moves to the part in the same position and the camera stays.
+- **Outline:** `edges.ts` finds the edges of a mesh once, when it is selected. The shader of `SelectionOutline` always draws the sharp ones, and the others only where the surface turns away from the camera.
+- **Colors:** `useToken` gives the color of a token to the 3D view, and follows the theme.
+
 ## Interface
 
 - **Colors:** `tokens.css` defines the tokens of the design for each theme and maps them in Tailwind, as in `bg-panel`. Components never write raw colors.

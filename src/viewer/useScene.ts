@@ -16,14 +16,23 @@ type Outcome = { Ok: ChangedParts } | { Err: string };
 
 export interface SceneView {
   parts: ScenePart[];
+  /** How many models were opened, not counting the ones that kept the view. */
+  openedModels: number;
+  selectedId: string | null;
+  /** Selects a part, or none with null. */
+  selectPart: (partId: string | null) => void;
   /** What the last request changed. */
   updates: PartUpdate[];
   /** The rest of the last response: the size of the model and its warnings. */
   report: Omit<ChangedParts, "parts"> | null;
   error: string | null;
   isBusy: boolean;
-  /** Cancels everything and replaces the model. Tells whether it is on screen. */
-  openParts: (request: string, names: PartNames) => Promise<boolean>;
+  /**
+   * Cancels everything and replaces the model. Tells whether it is on screen.
+   *
+   * `keepsView` is for the same model with other names: the camera and the selection stay.
+   */
+  openParts: (request: string, names: PartNames, keepsView: boolean) => Promise<boolean>;
   /** Queues a change of some parts of the model. */
   setParts: (request: string) => Promise<boolean>;
   /** Queues a move, turn or scale of a part and the ones that follow it. */
@@ -48,6 +57,8 @@ function sendRequest(command: Command, payload: Payload): Promise<Outcome> {
 /** Keeps the parts on screen the same as the ones in the engine. */
 export function useScene(): SceneView {
   const [parts, setPartList] = useState<ScenePart[]>([]);
+  const [openedModels, setOpenedModels] = useState(0);
+  const [selectedId, selectPart] = useState<string | null>(null);
   const [updates, setUpdates] = useState<PartUpdate[]>([]);
   const [report, setReport] = useState<SceneView["report"]>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +67,7 @@ export function useScene(): SceneView {
   const shown = useRef<ScenePart[]>([]);
   const lastShown = useRef<Promise<unknown>>(Promise.resolve());
 
-  const send = useCallback((command: Command, payload: Payload) => {
+  const send = useCallback((command: Command, payload: Payload, keepsView = true) => {
     if (command === "open_parts") model.current += 1;
     const ownModel = model.current;
     const isStale = () => ownModel !== model.current;
@@ -71,12 +82,18 @@ export function useScene(): SceneView {
       const current = command === "open_parts" ? [] : shown.current;
       const loaded = await loadUpdates(outcome.Ok.parts, current, fetchMesh);
       if (isStale()) return false;
-      const previous = new Set(shown.current.map((part) => part.geometry));
+      const before = shown.current;
+      const previous = new Set(before.map((part) => part.geometry));
       shown.current = mergeParts(current, loaded);
       shown.current.forEach((part) => previous.delete(part.geometry));
       // Copies share a geometry, so it is freed only when no part has it.
       previous.forEach((geometry) => geometry.dispose());
       setPartList(shown.current);
+      if (!keepsView) setOpenedModels((count) => count + 1);
+      if (command === "open_parts") {
+        const after = keepsView ? shown.current : [];
+        selectPart((id) => after[before.findIndex((part) => part.id === id)]?.id ?? null);
+      }
       setUpdates(loaded);
       setReport(outcome.Ok);
       return true;
@@ -98,7 +115,8 @@ export function useScene(): SceneView {
   }, []);
 
   const openParts = useCallback(
-    (request: string, names: PartNames) => send("open_parts", { request, names }),
+    (request: string, names: PartNames, keepsView: boolean) =>
+      send("open_parts", { request, names }, keepsView),
     [send],
   );
   const setParts = useCallback((request: string) => send("set_parts", { request }), [send]);
@@ -110,5 +128,18 @@ export function useScene(): SceneView {
     invoke("cancel_parts").catch((cause: unknown) => setError(String(cause)));
   }, []);
   const isBusy = pending > 0;
-  return { parts, updates, report, error, isBusy, openParts, setParts, transformPart, cancel };
+  return {
+    parts,
+    openedModels,
+    selectedId,
+    selectPart,
+    updates,
+    report,
+    error,
+    isBusy,
+    openParts,
+    setParts,
+    transformPart,
+    cancel,
+  };
 }

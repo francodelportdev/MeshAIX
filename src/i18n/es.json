@@ -8,7 +8,7 @@
   "example.vase": "Jarrón",
   "parts.title": "Piezas",
   "inspector.title": "Propiedades de la pieza",
-  "inspector.empty": "No hay ninguna pieza seleccionada.",
+  "inspector.empty": "Haz clic en una pieza del modelo para seleccionarla.",
   "error.open": "No se pudo abrir el modelo.",
   "error.details": "Detalles",
   "theme.label": "Tema",
@@ -18,5 +18,12 @@
   "window.minimize": "Minimizar",
   "window.maximize": "Maximizar",
   "window.restore": "Restaurar",
-  "window.close": "Cerrar"
+  "window.close": "Cerrar",
+  "viewer.label": "Vista",
+  "viewer.parts": "Piezas",
+  "viewer.triangles": "Triángulos",
+  "viewer.zoomIn": "Acercar",
+  "viewer.zoomOut": "Alejar",
+  "viewer.fit": "Centrar la vista",
+  "viewer.autoRotate": "Giro automático"
 }
