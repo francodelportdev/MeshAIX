@@ -105,7 +105,7 @@
           }
         }
       },
-      "place": { "on": "base" }
+      "place": { "to": "body", "align": { "z": "min" } }
     },
     {
       "name": "Lid",
@@ -178,7 +178,7 @@
           }
         }
       },
-      "place": { "on": "base" }
+      "place": { "to": "body", "align": { "z": "min" } }
     },
     {
       "name": "Lock plate",
@@ -187,7 +187,6 @@
         "from": {
           "op": "extrude",
           "height": 0.024,
-          "rotation": [90, 0, 0],
           "profile": [
             [-0.065, 0.07],
             [0.065, 0.07],
@@ -196,7 +195,8 @@
             [0, -0.08],
             [-0.045, -0.055],
             [-0.065, -0.02]
-          ]
+          ],
+          "axis": "y"
         },
         "tools": [
           {
@@ -259,26 +259,8 @@
     },
     {
       "name": "Right handle",
-      "shape": {
-        "op": "union",
-        "shapes": [
-          {
-            "op": "torus",
-            "radius": 0.05,
-            "tube_radius": 0.009,
-            "axis": "x",
-            "position": [0, 0, -0.04]
-          },
-          {
-            "op": "cylinder",
-            "radius": 0.028,
-            "height": 0.034,
-            "axis": "x",
-            "segments": 8,
-            "position": [0, 0, 0.012]
-          }
-        ]
-      },
+      "same_as": "left-handle",
+      "mirror": "x",
       "place": { "to": "body", "align": { "x": "after" }, "offset": [-0.01, 0, 0.02] }
     }
   ]

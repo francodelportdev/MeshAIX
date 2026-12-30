@@ -11,7 +11,7 @@ use crate::solid::stretched_cuboid;
 use crate::texture::{Surroundings, TextureFit};
 use crate::{
     Axis, BooleanBackend, BooleanError, Cancellation, ExtrudeProfile, Geometry, ManifoldBackend,
-    Shape, Solid,
+    Shape, Solid, Transform,
 };
 
 /// Rounding can leave slivers where nothing should remain, in cubic meters.
@@ -163,10 +163,25 @@ impl Builder {
                     *axis,
                 )
             }
-            Geometry::Extrude { profile, height } => extrude_profile(profile, *height, &upright),
-            Geometry::Revolve { profile, segments } => {
+            Geometry::Extrude {
+                profile,
+                height,
+                axis,
+            } => {
+                let turn = turn_profile(*axis);
+                let fit = around.within(&turn).fit(Axis::Z);
+                let mut solid = extrude_profile(profile, *height, &fit);
+                turn.apply(&mut solid);
+                solid
+            }
+            Geometry::Revolve {
+                profile,
+                axis,
+                segments,
+            } => {
                 let radius = profile.points().iter().map(|[x, _]| *x).fold(0.0, f64::max);
-                revolve(profile, sides(*segments, radius), &upright)
+                let sides = sides(*segments, radius);
+                align_to_axis(revolve(profile, sides, &around.fit(*axis)), *axis)
             }
             Geometry::Union { shapes } => self.join(
                 &self.build_shapes(shapes, path, "shapes", around)?,
@@ -305,6 +320,19 @@ fn too_many_triangles(triangles: usize, path: &str) -> BuildError {
 
 fn sides(segments: Option<u32>, radius: f64) -> u32 {
     segments.unwrap_or_else(|| auto_segments(radius))
+}
+
+/// Turns a raised profile so it reads as written from the front, or from the right along X.
+fn turn_profile(axis: Axis) -> Transform {
+    let rotation = match axis {
+        Axis::X => [90.0, 90.0, 0.0],
+        Axis::Y => [90.0, 0.0, 0.0],
+        Axis::Z => [0.0; 3],
+    };
+    Transform {
+        rotation,
+        ..Transform::default()
+    }
 }
 
 fn extrude_profile(profile: &ExtrudeProfile, height: f64, fit: &TextureFit) -> Solid {

@@ -41,7 +41,7 @@ pub const OPERATIONS: [Operation; 13] = [
     },
     Operation {
         name: "extrude",
-        example: r#"{ "op": "extrude", "profile": [[0, 0], [0.4, 0], [0, 0.3]], "height": 0.1 }"#,
+        example: r#"{ "op": "extrude", "profile": [[0, 0], [0.4, 0], [0, 0.3]], "height": 0.1, "axis": "y" }"#,
         read: read_extrude,
     },
     Operation {
@@ -159,17 +159,19 @@ fn read_torus(fields: &Fields) -> Result<Geometry, RecipeError> {
 }
 
 fn read_extrude(fields: &Fields) -> Result<Geometry, RecipeError> {
-    fields.allow_only(&["profile", "height", "segments"])?;
+    fields.allow_only(&["profile", "height", "axis", "segments"])?;
     Ok(Geometry::Extrude {
         profile: read_extrude_profile(fields)?,
         height: fields.number("height", LENGTH)?,
+        axis: fields.axis()?.unwrap_or(Axis::Z),
     })
 }
 
 fn read_revolve(fields: &Fields) -> Result<Geometry, RecipeError> {
-    fields.allow_only(&["profile", "segments"])?;
+    fields.allow_only(&["profile", "axis", "segments"])?;
     Ok(Geometry::Revolve {
         profile: read_revolve_profile(fields)?,
+        axis: fields.axis()?.unwrap_or(Axis::Z),
         segments: fields.segments()?,
     })
 }

@@ -3,6 +3,7 @@ import { decodeMaix } from "./maix";
 import { createMeshGeometry } from "./meshGeometry";
 
 type Vector = [x: number, y: number, z: number];
+export type Axis = "x" | "y" | "z";
 
 /** Where a part is in the model, with everything its bases do to it. */
 export interface Pose {
@@ -28,6 +29,8 @@ export interface Warning {
 /** The response of `set_parts` and `transform_part`. */
 export interface ChangedParts {
   parts: PartSummary[];
+  /** Parts that follow one with a new size and kept their own, so they may not fit. */
+  followers: Follower[];
   model: Extent;
   /** Up to 10, with the parts that changed first. */
   warnings: Warning[];
@@ -35,12 +38,25 @@ export interface ChangedParts {
   warnings_left_out: number;
 }
 
+/** A part to review because the one it follows has another size. */
+export interface Follower {
+  part_id: string;
+  alias: string;
+  /** The alias of the part it is placed on. */
+  follows: string;
+  size: Vector;
+}
+
 /** A part named in a response. */
 export interface PartSummary extends Extent {
   part_id: string;
   alias: string;
   pose: Pose;
-  /** If not, only the pose may have changed. */
+  /** The axes along which the mesh is reflected. */
+  mirror: Axis[];
+  /** The same for a part and its copies. */
+  mesh_id: number;
+  /** Tells whether the part has another mesh than before. */
   mesh_changed: boolean;
 }
 
@@ -49,40 +65,73 @@ export interface ScenePart {
   alias: string;
   size: Vector;
   pose: Pose;
+  mirror: Axis[];
+  meshId: number;
+  /** Shared by the parts with the same mesh. */
   geometry: BufferGeometry;
 }
 
-/** A part that changed, without a geometry if it only moved. */
+/** A part that changed. */
 export interface PartUpdate extends Omit<ScenePart, "geometry"> {
+  /** Missing if a later request already replaced the mesh. Its response brings the new one. */
   geometry: BufferGeometry | null;
+  /** Tells whether the mesh did not have to be sent for this part. */
+  isReused: boolean;
 }
 
-/** Asks the engine for the mesh of each part that has a new one, one message per part. */
-export function loadUpdates(
+/** Gives each part its mesh, asking the engine only once for each one not on screen. */
+export async function loadUpdates(
   parts: PartSummary[],
-  fetchMesh: (partId: string) => Promise<ArrayBuffer>,
+  current: ScenePart[],
+  fetchMesh: (meshId: number) => Promise<ArrayBuffer>,
 ): Promise<PartUpdate[]> {
-  return Promise.all(
-    parts.map(async ({ part_id, alias, size, pose, mesh_changed }) => ({
-      id: part_id,
-      alias,
-      size,
-      pose,
-      geometry: mesh_changed ? createMeshGeometry(decodeMaix(await fetchMesh(part_id))) : null,
-    })),
+  const onScreen = new Map(current.map((part) => [part.meshId, part.geometry]));
+  const missing = new Set(parts.map((part) => part.mesh_id).filter((id) => !onScreen.has(id)));
+  const loaded = new Map(
+    await Promise.all(
+      [...missing].map(async (id) => {
+        const bytes = await fetchMesh(id);
+        const geometry = bytes.byteLength > 0 ? createMeshGeometry(decodeMaix(bytes)) : null;
+        return [id, geometry] as const;
+      }),
+    ),
   );
+  const firstWithMesh = new Map(
+    parts.map((part) => [part.mesh_id, part.part_id] as const).reverse(),
+  );
+  return parts.map(({ part_id, alias, size, pose, mirror, mesh_id }) => ({
+    id: part_id,
+    alias,
+    size,
+    pose,
+    mirror,
+    meshId: mesh_id,
+    geometry: onScreen.get(mesh_id) ?? loaded.get(mesh_id) ?? null,
+    isReused: onScreen.has(mesh_id) || firstWithMesh.get(mesh_id) !== part_id,
+  }));
 }
 
 /** Updates the parts that changed in their place, and adds the new ones at the end. */
 export function mergeParts(current: ScenePart[], updates: PartUpdate[]): ScenePart[] {
-  const updatesById = new Map(updates.map((update) => [update.id, update]));
-  const kept = current.map((part) => {
-    const update = updatesById.get(part.id);
-    return update ? { ...update, geometry: update.geometry ?? part.geometry } : part;
-  });
-  const known = new Set(current.map((part) => part.id));
-  const added = updates.flatMap(({ geometry, ...part }) =>
-    geometry && !known.has(part.id) ? [{ ...part, geometry }] : [],
+  const changed = new Map(
+    updates.flatMap(({ id, alias, size, pose, mirror, meshId, geometry }) =>
+      geometry ? [[id, { id, alias, size, pose, mirror, meshId, geometry }] as const] : [],
+    ),
   );
+  const kept = current.map((part) => changed.get(part.id) ?? part);
+  const known = new Set(current.map((part) => part.id));
+  const added = [...changed.values()].filter((part) => !known.has(part.id));
   return [...kept, ...added];
+}
+
+/** Scales a mesh by the pose, and reflects it along the axes of `mirror`. */
+export function meshScale(scale: number, mirror: Axis[]): Vector {
+  const along = (axis: Axis) => (mirror.includes(axis) ? -scale : scale);
+  return [along("x"), along("y"), along("z")];
+}
+
+/** How many times the texture repeats, reflected again so it does not read mirrored. */
+export function textureRepeat(scale: number, mirror: Axis[]): [u: number, v: number] {
+  const isTurnedAround = mirror.includes("x") !== mirror.includes("y");
+  return [isTurnedAround ? -scale : scale, mirror.includes("z") ? -scale : scale];
 }

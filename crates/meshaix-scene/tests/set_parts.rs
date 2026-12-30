@@ -245,7 +245,7 @@ fn explains_what_is_wrong_with_a_request() {
         ),
         (
             r#"{ "parts": [{ "name": "A", "colour": 1 }] }"#,
-            "parts[0] \"A\": colour: unknown field, use only: part_id, name, shape, place",
+            "parts[0] \"A\": colour: unknown field, use only: part_id, name, shape, same_as, mirror, place",
         ),
         (
             r#"{ "parts": [{ "name": "A", "shape": 1 }] }"#,

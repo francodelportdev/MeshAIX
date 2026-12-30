@@ -11,18 +11,15 @@ const FLOOR_BOUNDS: Bounds = Bounds {
     max: [0.0; 3],
 };
 
-/// Finds the first of `starts` that ends up placed on itself, and the way back to it.
-pub fn find_circle<'a>(
-    ids: &[&'a str],
-    places: &[Option<&'a Place>],
-    starts: &[usize],
-) -> Option<Vec<usize>> {
-    let bases = find_bases(ids, places);
+/// Finds the first of `starts` that leads back to itself, and the way there.
+///
+/// `bases` holds what each part depends on, such as the part it is placed on.
+pub fn find_circle(bases: &[Option<usize>], starts: &[usize]) -> Option<Vec<usize>> {
     starts.iter().find_map(|&start| {
         let mut circle = vec![start];
         let mut current = bases[start];
         // A circle that does not include the start would never end.
-        while let Some(part) = current.filter(|_| circle.len() <= ids.len()) {
+        while let Some(part) = current.filter(|_| circle.len() <= bases.len()) {
             circle.push(part);
             if part == start {
                 return Some(circle);
@@ -120,7 +117,8 @@ pub fn find_part_bases(parts: &[Part]) -> Vec<Option<usize>> {
     find_bases(&ids, &places)
 }
 
-fn find_bases(ids: &[&str], places: &[Option<&Place>]) -> Vec<Option<usize>> {
+/// Like `find_part_bases`, for parts that are not in the scene yet.
+pub fn find_bases(ids: &[&str], places: &[Option<&Place>]) -> Vec<Option<usize>> {
     let indices: HashMap<&str, usize> = ids.iter().copied().zip(0..).collect();
     places
         .iter()

@@ -441,7 +441,7 @@ fn explains_what_is_wrong_with_a_place() {
     }
     let message = error(&mut open(CHEST), &json!([{ "part_id": "lid" }]));
     assert!(
-        message.contains("needs \"shape\", \"place\" or both"),
+        message.contains("needs \"shape\", \"same_as\" or \"place\""),
         "{message}"
     );
 }

@@ -25,6 +25,7 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 | Deshacer y rehacer | Personajes, esqueleto y animación |
 | Linux (plataforma principal), Windows y macOS | Conexión con Blender y otros programas |
 | | Editor de recetas y modelo en un solo archivo editable (sección 12) |
+| | Parámetros del modelo, en la v0.2 (sección 12) |
 
 ## 3. Tecnología
 
@@ -103,7 +104,7 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 |---|---|---|
 | `get_scene` | ninguna | Devuelve piezas con su nombre, alias, receta y materiales, cuáles están ocultas y la selección |
 | `list_assets` | `query?`, `type?` | Busca texturas y mallas |
-| `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas. Devuelve medidas, límites y avisos |
+| `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas y sus copias. Devuelve medidas, límites, avisos y qué piezas conviene revisar |
 | `delete_part` | `part_id` | Borra una pieza |
 | `assign_texture` | `part_id`, `texture_id`, `channel?`, `repeat?`, `rotation?` | Aplica una textura con todos sus mapas. Con `channel`, solo ese. `repeat` va de 0,25 a 12; 1 es el tamaño real |
 | `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
@@ -154,8 +155,8 @@ Campos de cada operación:
 | `cylinder` | `radius`, `height`; opcionales: `axis`, `segments`, `wall`, `open` |
 | `cone` | `radius`, `height`; opcionales: `top_radius` (0 por defecto), `axis`, `segments` |
 | `torus` | `radius`, hasta el centro del tubo, y `tube_radius`, menor que `radius`; opcionales: `axis`, `segments` |
-| `extrude` | `profile`, `height`; opcional: `segments`, si el perfil es un círculo |
-| `revolve` | `profile`, solo con puntos. Siempre da la vuelta completa; opcional: `segments` |
+| `extrude` | `profile`, `height`; opcionales: `axis` y, si el perfil es un círculo, `segments` |
+| `revolve` | `profile`, solo con puntos. Siempre da la vuelta completa; opcionales: `axis`, `segments` |
 | `union`, `intersect` | `shapes`, dos o más |
 | `subtract` | `from`, y `tools`, una o más |
 | `mirror` | `shape`, `axis`. Conserva el original y le suma su reflejo |
@@ -165,6 +166,8 @@ Campos de cada operación:
 Atajos, para que el modelo no tenga que calcular:
 
 - `axis`: `"x"`, `"y"` o `"z"`; por defecto, `"z"`. Una rueda es un `cylinder` con `"axis": "x"`, sin girarlo. En `cone`, la punta mira hacia el lado positivo.
+  - En `extrude`, `"y"` pone el perfil de pie mirando al frente, tal como se escribe: `x` va hacia la derecha e `y` hacia arriba. Con `"x"` se lee igual, mirando la pieza desde la derecha. Sirve para cerraduras, guardas y carteles.
+  - En `revolve`, el segundo número del perfil avanza hacia el lado positivo del eje.
 - `wall`: espesor de pared en metros. Hace el hueco solo. A lo ancho y a lo largo tiene que ser menor que la mitad. En un cilindro se mide sobre las caras planas, así un prisma de 4 lados tiene la misma pared que un `box`.
 - `open`: qué extremo queda abierto: `"top"`, `"bottom"`, `"both"` o `"none"`. Solo va con `wall`; por defecto, `"top"`. En un cilindro, `"top"` es el lado positivo de su eje.
   - En la altura solo cuentan las paredes que existen: con `"both"` la altura no cuenta; con `"top"` o `"bottom"` tiene que ser mayor que `wall`; con `"none"`, mayor que dos veces `wall`.
@@ -233,8 +236,8 @@ indices:   u32
 - `rotation`: `[x, y, z]` en grados, equivalente a `THREE.Euler` con orden `XYZ`. Las pruebas comparan el resultado de Rust con el de Three.js.
 - Orden de aplicación: escala, rotación, posición.
 - `box`, `sphere`, `cylinder`, `cone` y `torus`: centro de su caja envolvente en el origen. El eje de `cylinder`, `cone` y `torus` es Z.
-- `extrude`: perfil en el plano XY, tal como se escribe; la altura va sobre Z, centrada en `z = 0`.
-- `revolve`: perfil en el plano XZ con `x >= 0`, girado alrededor de Z.
+- `extrude`: perfil en el plano XY, tal como se escribe; la altura va sobre Z, centrada en `z = 0`. Con `axis`, la altura va sobre ese eje, también centrada.
+- `revolve`: perfil en el plano XZ con `x >= 0`, girado alrededor de Z o del eje que diga `axis`.
 - `loft` y `sweep`: quedan en las coordenadas escritas, sin centrar.
 - El frente de un modelo mira hacia `-Y`. Al exportar queda en `+Z`, el frente de glTF.
 - El visor convierte de Z hacia arriba a Y hacia arriba en un único nodo raíz.
@@ -277,7 +280,7 @@ Las piezas, sus nombres y sus relaciones viven en `meshaix-scene`, otro crate si
 - Las letras de otros alfabetos se conservan: "Меч" da `меч`. Un nombre sin ninguna letra ni número es un error.
 - Al cambiar el nombre cambia el alias. El `part_id` no cambia nunca.
 - El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID, ni ser `ground`, que es el piso.
-- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea. Al crear, `shape` es obligatorio. Al modificar puede ir `shape`, `place` o los dos; lo que no se envía queda como estaba.
+- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea. Al crear hace falta `shape` o `same_as`, uno de los dos. Al modificar puede ir cualquiera de ellos, `place` o ambas cosas; lo que no se envía queda como estaba.
 - Si ya existe una pieza con el alias de un `name`, o dos piezas nuevas de la misma lista generan el mismo, `set_parts` devuelve un error y no aplica nada. El error dice qué alias está ocupado, el `part_id` de la pieza que lo usa (si ya existe) y cómo seguir: usar `part_id` para modificarla u otro `name` para crear.
 - La app nunca agrega un número al alias de una pieza que crea el agente, así que el agente lo sabe de antemano.
 - Las acciones se ejecutan en orden, así que una acción puede usar el alias de una pieza creada antes en la misma lista. Esto permite crear y pintar en un solo mensaje en modo básico.
@@ -285,6 +288,23 @@ Las piezas, sus nombres y sus relaciones viven en `meshaix-scene`, otro crate si
 - Las transformaciones manuales se guardan aparte de la receta y no se pierden al regenerar.
 - La escala de una pieza es uniforme en v0.1, de 1 a 10000 %. No afecta al `scale` de las recetas, que es parte de la forma.
 - Ocultar una pieza no la borra. El estado se guarda en el proyecto.
+
+### Copias de una pieza
+
+Con `same_as`, una pieza usa la receta de otra en lugar de escribirla de nuevo. Tiene su propio nombre, `part_id` y `place`:
+
+```json
+{ "name": "Pata 2", "same_as": "pata-1", "place": { "on": "ground" } }
+{ "name": "Manija derecha", "same_as": "manija-izquierda", "mirror": "x" }
+```
+
+- `same_as` acepta un ID o un alias, también de una pieza de la misma lista, en cualquier orden. No puede ir junto con `shape`.
+- `mirror` refleja la copia: `"x"`, `"y"`, `"z"` o una lista, como `["x", "y"]`. Solo va con `same_as`. Refleja sobre el origen de la receta y no suma el original, a diferencia de la operación `mirror`. Al repetir `same_as` sin `mirror`, la copia deja de estar reflejada.
+- Si cambia la receta de la original, cambian todas las copias. Mover, girar o escalar la original no las afecta.
+- Una copia puede tener copias. Si es una cadena circular, el error muestra el recorrido.
+- Si a una copia se le manda un `shape`, deja de ser copia.
+- Si se borra la original, las copias conservan la receta y cómo se ven. La primera pasa a ser la original de las demás y, si estaba reflejada, sigue así aunque cambie su receta.
+- La malla se calcula y se envía una sola vez. El visor y la exportación reflejan esa misma malla y dan vuelta su textura, para que no se lea espejada. La costura de la textura también se refleja: con `"y"` queda adelante.
 
 ### Ubicación relativa
 
@@ -335,7 +355,7 @@ El giro usa siempre el origen de la receta. Si un mismo pedido trae `position` y
 
 ### Respuesta de `set_parts`
 
-Incluye las piezas enviadas y las que se movieron por depender de ellas:
+Incluye las piezas enviadas, sus copias y las que se movieron por depender de ellas:
 
 ```json
 {
@@ -346,6 +366,9 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
       "size": [0.8, 0.5, 0.4],
       "bounds": { "min": [-0.4, -0.25, 0], "max": [0.4, 0.25, 0.4] }
     }
+  ],
+  "followers": [
+    { "part_id": "part_01JG7MB2", "alias": "tapa", "follows": "cofre", "size": [0.84, 0.54, 0.1] }
   ],
   "model": {
     "size": [0.84, 0.54, 0.55],
@@ -362,7 +385,8 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 }
 ```
 
-- Para el visor, cada pieza lleva además su posición, giro y escala en el modelo, y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que esos datos.
+- Para el visor, cada pieza lleva además su posición, giro y escala en el modelo, cómo se refleja, y qué malla usa y si cambió. Una malla se envía una sola vez, aunque la usen varias piezas, y solo si no está ya en el visor.
+- `followers`: cuando una pieza cambia de tamaño, lista las que la siguen, directamente o a través de otras, y conservaron el suyo. Trae sus medidas y a quién siguen, para que el agente revise si las ajusta. No incluye las que ya venían en el pedido ni las copias que cambiaron con su original. Con `transform_part` queda vacía, porque el grupo se escala entero.
 - Medidas y límites en metros, con todas las transformaciones aplicadas. `parts` trae los de cada pieza que cambió o se movió, y `model` los del modelo entero.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota. Se consideran en contacto hasta 1 mm de separación, o el 1 % de la medida más grande del modelo si es menos. El aviso mide hasta la pieza a la que sigue o, si no sigue a ninguna, hasta la más cercana.
 - `overlap`: una pieza queda casi toda dentro de otra. Avisa desde el 90 % de su volumen e informa el porcentaje y la salida más corta. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
@@ -404,11 +428,13 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 
 El cofre ocupa de 0 a 0,4 m de alto, la tapa de 0,4 a 0,5 y el cierre cuelga por delante, de 0,38 a 0,5. Antes de la etapa 1c, el mismo ejemplo funciona sin `edge_radius`.
 
-Si después el cofre pasa a medir 0,6 m de alto, el agente envía solo la receta nueva del cofre. La tapa sube sola, de 0,6 a 0,7 m, y el cierre la sigue. Si en cambio cambia el ancho, la tapa se vuelve a centrar pero conserva su medida: el agente ve los nuevos límites en la respuesta y tiene que agrandarla.
+Si después el cofre pasa a medir 0,6 m de alto, el agente envía solo la receta nueva del cofre. La tapa sube sola, de 0,6 a 0,7 m, y el cierre la sigue. Si en cambio cambia el ancho, la tapa se vuelve a centrar pero conserva su medida: la respuesta la lista en `followers` y el agente tiene que agrandarla.
 
 Si el usuario gira o agranda el cofre en el inspector, la tapa y el cierre giran o se agrandan con él.
 
 ### Segundo ejemplo: mesa de cuatro patas
+
+Las patas 2, 3 y 4 son copias de la primera:
 
 ```json
 {
@@ -425,17 +451,17 @@ Si el usuario gira o agranda el cofre en el inspector, la tapa y el cierre giran
     },
     {
       "name": "Pata 2",
-      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "same_as": "pata-1",
       "place": { "to": "tablero", "align": { "x": "max", "y": "min", "z": "before" }, "offset": [-0.05, 0.05, 0] }
     },
     {
       "name": "Pata 3",
-      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "same_as": "pata-1",
       "place": { "to": "tablero", "align": { "x": "min", "y": "max", "z": "before" }, "offset": [0.05, -0.05, 0] }
     },
     {
       "name": "Pata 4",
-      "shape": { "op": "box", "size": [0.05, 0.05, 0.7] },
+      "same_as": "pata-1",
       "place": { "to": "tablero", "align": { "x": "max", "y": "max", "z": "before" }, "offset": [-0.05, -0.05, 0] }
     }
   ]
@@ -655,6 +681,7 @@ Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer mo
 
 - **Editor de recetas:** al lado del visor, con cambios en vivo en los dos sentidos: editar el texto cambia el modelo, y cambiar el modelo actualiza el texto. Un texto inválido conserva la última figura y marca el error.
 - **Un solo archivo:** el modelo se importa y se exporta como un único archivo editable, con sus texturas.
+- **Parámetros del modelo, en la v0.2:** medidas con nombre, como "alto del cofre", que varias piezas comparten en sus recetas. El usuario las mueve con un control y todas las piezas que las usan se ajustan juntas, sin pasar por el agente.
 
 ## 13. Reglas para el código
 

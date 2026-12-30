@@ -44,13 +44,13 @@ pub fn cancel_parts(queue: State<'_, SceneQueue>) {
     queue.cancel();
 }
 
-/// Sends the mesh of one part in the MAIX binary format.
+/// Sends a mesh in the MAIX binary format, or nothing if a later request already replaced it.
 #[tauri::command]
-pub async fn part_mesh(queue: State<'_, SceneQueue>, part_id: String) -> Result<Response, String> {
+pub async fn part_mesh(queue: State<'_, SceneQueue>, mesh_id: u64) -> Result<Response, String> {
     let scene = queue.scene();
-    let part = scene
-        .find(&part_id)
-        .ok_or_else(|| format!("there is no part {part_id:?}"))?;
-    let bytes = encode_maix(&part.mesh).map_err(|error| error.to_string())?;
+    let Some(mesh) = scene.find_mesh(mesh_id) else {
+        return Ok(Response::new(Vec::new()));
+    };
+    let bytes = encode_maix(mesh).map_err(|error| error.to_string())?;
     Ok(Response::new(bytes))
 }

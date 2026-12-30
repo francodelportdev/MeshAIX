@@ -3,7 +3,9 @@ mod common;
 use std::f64::consts::PI;
 
 use common::{assert_closed, assert_near, build, volume};
-use meshaix_geometry::{BooleanBackend, Contour, ContourError, ManifoldBackend, cuboid};
+use meshaix_geometry::{
+    BooleanBackend, Contour, ContourError, ManifoldBackend, build_solid, cuboid, parse_shape,
+};
 
 const STAR: &str = include_str!("../../../examples/star.json");
 const VASE: &str = include_str!("../../../examples/vase.json");
@@ -193,5 +195,35 @@ fn rejects_outlines_that_are_not_simple() {
     ];
     for (points, expected) in cases {
         assert_eq!(Contour::new(points), Err(expected));
+    }
+}
+
+#[test]
+fn builds_profiles_along_every_axis() {
+    let extrude = |extra: &str| {
+        let recipe = format!(
+            r#"{{ "op": "extrude", "profile": [[0, 0], [0.4, 0], [0, 0.3]], "height": 0.1{extra} }}"#
+        );
+        build_solid(&parse_shape(&recipe).expect("recipe")).expect("solid")
+    };
+    // From the front, X goes right. From the right side, Y does.
+    let front = extrude(r#", "axis": "y""#).bounds();
+    assert_eq!(
+        [front.min, front.max],
+        [[0.0, -0.05, 0.0], [0.4, 0.05, 0.3]]
+    );
+    let side = extrude(r#", "axis": "x""#).bounds();
+    assert_eq!([side.min, side.max], [[-0.05, 0.0, 0.0], [0.05, 0.4, 0.3]]);
+    let turned = extrude(r#", "rotation": [90, 0, 0]"#);
+    assert_eq!(extrude(r#", "axis": "y""#).positions, turned.positions);
+
+    for (axis, index) in [("x", 0), ("y", 1), ("z", 2)] {
+        let recipe = format!(
+            r#"{{ "op": "revolve", "profile": [[0, 0], [0.2, 0], [0, 0.5]], "axis": "{axis}" }}"#
+        );
+        let cone = build_solid(&parse_shape(&recipe).expect("recipe")).expect("solid");
+        assert!(cone.volume() > 0.0);
+        assert_eq!(cone.bounds().min[index], 0.0);
+        assert_eq!(cone.bounds().max[index], 0.5);
     }
 }

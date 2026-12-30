@@ -2,6 +2,7 @@
 
 mod alias;
 mod checks;
+mod form;
 mod id;
 mod layout;
 mod numbers;
@@ -14,8 +15,9 @@ mod suggestion;
 mod transform;
 
 pub use checks::{Warning, WarningKind};
+pub use form::{CopyOf, Mirror};
 pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
 pub use queue::SceneQueue;
 pub use request::SceneError;
-pub use scene::{Adjustment, ChangedParts, Extent, Limits, Part, PartSummary, Scene};
+pub use scene::{Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartSummary, Scene};

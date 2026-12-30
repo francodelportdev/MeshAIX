@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { MathUtils, type BufferGeometry, type Group, type Texture } from "three";
 import { EXAMPLES, type Example, type ExampleChange } from "./examples";
-import type { PartUpdate, Pose, ScenePart } from "./scene";
+import {
+  meshScale,
+  textureRepeat,
+  type Axis,
+  type PartUpdate,
+  type Pose,
+  type ScenePart,
+} from "./scene";
 import { createTestGrid } from "./testGrid";
 import { useScene, type SceneView } from "./useScene";
 
@@ -15,17 +22,19 @@ const PART_COLORS = ["#d9a441", "#4f9d8f", "#c8553d", "#5b7db1", "#9b6fae", "#8a
 function TexturedMaterial({
   texture,
   scale,
+  mirror,
   color,
 }: {
   texture: Texture;
   scale: number;
+  mirror: Axis[];
   color: string;
 }) {
   const map = useMemo(() => {
     const copy = texture.clone();
-    copy.repeat.setScalar(scale);
+    copy.repeat.set(...textureRepeat(scale, mirror));
     return copy;
-  }, [texture, scale]);
+  }, [texture, scale, mirror]);
   useEffect(() => () => map.dispose(), [map]);
   return <meshStandardMaterial color={color} map={map} />;
 }
@@ -33,24 +42,25 @@ function TexturedMaterial({
 function PartMesh({
   geometry,
   pose,
+  mirror,
   color,
   texture,
 }: {
   geometry: BufferGeometry;
   pose: Pose;
+  mirror: Axis[];
   color: string;
   texture: Texture | null;
 }) {
-  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <mesh
       geometry={geometry}
       position={pose.position}
       rotation={pose.rotation.map(MathUtils.degToRad) as Pose["rotation"]}
-      scale={pose.scale}
+      scale={meshScale(pose.scale, mirror)}
     >
       {texture ? (
-        <TexturedMaterial texture={texture} scale={pose.scale} color={color} />
+        <TexturedMaterial texture={texture} scale={pose.scale} mirror={mirror} color={color} />
       ) : (
         <meshStandardMaterial color={color} />
       )}
@@ -71,6 +81,7 @@ function SpinningModel({ parts, texture }: { parts: ScenePart[]; texture: Textur
             key={part.id}
             geometry={part.geometry}
             pose={part.pose}
+            mirror={part.mirror}
             color={PART_COLORS[index % PART_COLORS.length]}
             texture={texture}
           />
@@ -129,9 +140,9 @@ function LastUpdates({ updates }: { updates: PartUpdate[] }) {
   const aliases = (list: PartUpdate[]) => list.map((update) => update.alias).join(", ") || "none";
   return (
     <p className="font-mono text-neutral-300">
-      Last meshes received: {aliases(updates.filter((update) => update.geometry))}
+      Last meshes received: {aliases(updates.filter((update) => !update.isReused))}
       <br />
-      Only moved: {aliases(updates.filter((update) => !update.geometry))}
+      Without a new mesh to receive: {aliases(updates.filter((update) => update.isReused))}
     </p>
   );
 }
@@ -147,6 +158,14 @@ function ModelReport({
     <div className="font-mono text-neutral-300">
       <p>Model: {report.model.size.join(" x ")} m</p>
       <p>Changed: {updates.map(({ alias, size }) => `${alias} ${size.join(" x ")}`).join(", ")}</p>
+      {report.followers.length > 0 && (
+        <p>
+          To review:{" "}
+          {report.followers
+            .map(({ alias, follows, size }) => `${alias} (follows ${follows}) ${size.join(" x ")}`)
+            .join(", ")}
+        </p>
+      )}
       {report.warnings.map((warning) => (
         <p key={warning.type + warning.part_ids.join()} role="status" className="text-amber-400">
           {warning.type}: {warning.message}

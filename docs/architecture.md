@@ -16,14 +16,14 @@ The root `Cargo.toml` is a workspace, so Rust commands run from the repository r
 ## Mesh data flow
 
 1. `parse_shape` reads a JSON recipe and checks every value. A `RecipeError` says which field is wrong, what it got and shows a valid example.
-2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices, and each triangle knows its flat face and which way the surface looks at its corners. Corners that look the same way are smooth, and the others are sharp. Round shapes and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
+2. `build_solid` turns the shape into a `Solid` in meters, with Z up. It has shared vertices, and each triangle knows its flat face and which way the surface looks at its corners. Corners that look the same way are smooth, and the others are sharp. `axis` turns `extrude` and `revolve` after building them along Z, like the round shapes. Those and `revolve` come from `lathe`, which turns a profile around Z. `Contour` checks the outlines of `extrude` and `revolve` with whole nanometers, so rounding cannot hide a crossing.
    `Transform` places every point and removes rounding errors, so faces that should touch share the same coordinates. `repeat.rs` makes the copies of `mirror`, `linear_array` and `radial_array`, which are then joined like any union.
    `limits.rs` holds the limits of a part. Shapes and levels are counted first, and triangles before each operation. A timer stops the running operation when the time is up, and `Cancellation` stops it from another thread, so a bad recipe never blocks the app.
    Nested shapes are built from the inside out. A `BuildError` says which part of the recipe leaves nothing or cannot be combined.
 3. A `BooleanBackend` combines solids. `ManifoldBackend` is the only code that uses `manifold-rust`, see [decision 0002](decisions/0002-manifold-rust.md). It numbers the faces, and `Surfaces` uses those numbers to give each cut triangle the normals and the texture of its original face.
 4. `shaded_mesh` turns the result into a `Mesh`. Equal vertices are stored once.
 5. `encode_maix` writes it in the MAIX binary format.
-6. The `part_mesh` command returns the bytes of one part as a binary response, without JSON.
+6. The `part_mesh` command returns the bytes of one mesh as a binary response, without JSON. It is empty if a later request already replaced that mesh.
 7. `decodeMaix` validates them and returns typed arrays over the same buffer.
 8. The viewer loads the arrays into a `BufferGeometry`. A single root node converts Z up to Y up.
 
@@ -45,6 +45,8 @@ Rotations match `THREE.Euler` with order `XYZ`. Rust and TypeScript are tested a
 
 A part that is not in the request keeps its mesh. Copies of the scene share the meshes, so copying one is cheap.
 
+- `form.rs` holds a recipe with its mesh and its solid. A part with `same_as` shares the recipe and the mesh of its original, and `mirror` reflects only its solid, which is the one used to place it and to look for warnings. Changing the original gives the new form to every copy, each one after its original. Deleting it makes the first copy the original of the others.
+- `scene.rs` also lists the `followers`: the parts that follow one with a new size and kept their own.
 - `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
 - `place.rs` reads `place` and finds a position from the limits of the part and its base. `on` is stored as the same alignment written with `to`.
 - `layout.rs` rejects circles, and places every part after its base. The `Frame` of a part is the frame of its base joined with its own, so a group moves, turns and scales together without touching any mesh.
@@ -59,7 +61,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `cancel_parts` stops the running request and empties the queue. What was already applied stays.
 - `open_parts` cancels everything and starts a new model.
 
-These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. `useScene` then asks for the new meshes only, one `part_mesh` per part.
+These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale, and repeats its texture backwards so it does not read mirrored.
 
 The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs.
 

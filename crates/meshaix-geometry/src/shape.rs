@@ -52,10 +52,12 @@ pub enum Geometry {
     Extrude {
         profile: ExtrudeProfile,
         height: f64,
+        axis: Axis,
     },
-    /// The outline holds the distance to the Z axis, never negative, and the height.
+    /// The outline holds the distance to the axis, never negative, and the height.
     Revolve {
         profile: Contour,
+        axis: Axis,
         segments: Option<u32>,
     },
     Union {
