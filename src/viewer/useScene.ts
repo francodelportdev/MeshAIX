@@ -29,8 +29,8 @@ export interface SceneView {
   cancel: () => void;
 }
 
-function fetchMesh(partId: string): Promise<ArrayBuffer> {
-  return invoke<ArrayBuffer>("part_mesh", { partId });
+function fetchMesh(meshId: number): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("part_mesh", { meshId });
 }
 
 function sendRequest(command: Command, request: string): Promise<Outcome> {
@@ -50,6 +50,7 @@ export function useScene(): SceneView {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const model = useRef(0);
+  const shown = useRef<ScenePart[]>([]);
   const lastShown = useRef(Promise.resolve());
 
   const send = useCallback((command: Command, request: string) => {
@@ -64,9 +65,15 @@ export function useScene(): SceneView {
         setError(outcome.Err);
         return;
       }
-      const loaded = await loadUpdates(outcome.Ok.parts, fetchMesh);
+      const current = command === "open_parts" ? [] : shown.current;
+      const loaded = await loadUpdates(outcome.Ok.parts, current, fetchMesh);
       if (isStale()) return;
-      setPartList((current) => mergeParts(command === "open_parts" ? [] : current, loaded));
+      const previous = new Set(shown.current.map((part) => part.geometry));
+      shown.current = mergeParts(current, loaded);
+      shown.current.forEach((part) => previous.delete(part.geometry));
+      // Copies share a geometry, so it is freed only when no part has it.
+      previous.forEach((geometry) => geometry.dispose());
+      setPartList(shown.current);
       setUpdates(loaded);
       setReport(outcome.Ok);
     };

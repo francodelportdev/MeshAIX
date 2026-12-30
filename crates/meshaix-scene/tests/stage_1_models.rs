@@ -80,6 +80,8 @@ fn a_taller_chest_keeps_its_lid_on() {
     assert_near(bounds("lid").min[2], 0.565);
     assert_near(bounds("lid-straps").min[2], 0.565);
     assert_near(bounds("lock-plate").max[2], 0.565);
+    let followers: Vec<_> = changed.followers.iter().map(|part| &*part.alias).collect();
+    assert!(followers.contains(&"corner-irons") && followers.contains(&"body-straps"));
 }
 
 #[test]
@@ -187,7 +189,7 @@ fn builds_the_same_models_on_every_platform() {
         [
             0x48a2_afc7_50b7_45be,
             0x836b_54bb_d3b7_8062,
-            0xdcc0_2a84_c175_72ce
+            0x7b11_adfb_c559_cdce
         ]
     );
 }

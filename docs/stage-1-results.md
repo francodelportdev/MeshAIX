@@ -57,3 +57,19 @@ An AI model will find the same problems. They are sorted by how much they are li
 10. **Hard edges.** Without `edge_radius`, only shapes made from a profile can have cut corners, like the tabletop. It arrives in stage 1c.
 
 What was easy: all the parts were accepted on the first try, `wall` and `linear_array` saved many calculations, and `place` with `before` and `after` was enough for everything that hangs from a side. The author knew the engine well, so a model that only reads the guide will make more mistakes. The first separated leg of the tests also gave no warning, because the stretchers still held it to the rest.
+
+## After stage 1: recipe shortcuts
+
+The numbers above are from the first version of the models. Points 1, 3 and 4 were changed later, and the three models were written again:
+
+- `extrude` and `revolve` have `axis`, so the lock plate, the guard and the pommel need no `rotation`.
+- `same_as` uses the recipe of another part, with an optional `mirror`. The table has one leg and three copies, and one stretcher and its copy. The chest has one handle and its reflection.
+- When a part changes its size, the response lists the parts that follow it, with their sizes. Their sizes still do not change by themselves. In the chest, the corner irons and the body straps now follow the body instead of the base, so a taller body lists them.
+
+| Model | JSON, compact, before | After | Smaller by | JSON, as in the file, before | After |
+|---|---|---|---|---|---|
+| Chest | 3,579 characters | 3,435 | 4 % | 7,261 | 6,895 |
+| Table | 3,610 characters | 2,428 | 33 % | 7,034 | 4,411 |
+| Sword | 1,573 characters | 1,555 | 1 % | 3,250 | 3,228 |
+
+`same_as` is what saves text. `axis` saves almost nothing, but it avoids the turn that was hard to think of. The models look the same and have the same parts and triangles.

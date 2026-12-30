@@ -8,7 +8,9 @@ use crate::numbers::{read_number, read_vector};
 
 const EXAMPLE: &str =
     r#"{ "parts": [{ "name": "Chest", "shape": { "op": "box", "size": [0.8, 0.5, 0.4] } }] }"#;
-const FIELDS: [&str; 4] = ["part_id", "name", "shape", "place"];
+const COPY_EXAMPLE: &str =
+    r#"{ "name": "Leg 2", "same_as": "leg-1", "mirror": "x", "place": { "on": "ground" } }"#;
+const FIELDS: [&str; 6] = ["part_id", "name", "shape", "same_as", "mirror", "place"];
 
 const TRANSFORM_EXAMPLE: &str =
     r#"{ "part_id": "chest", "position": [1, 0, 0], "rotation": [0, 0, 45], "scale": 150 }"#;
@@ -58,6 +60,9 @@ pub enum Target<'a> {
 pub struct Change<'a> {
     pub target: Target<'a>,
     pub recipe: Option<&'a Value>,
+    /// The ID or alias of the part whose recipe it uses.
+    pub same_as: Option<&'a str>,
+    pub mirror: Option<&'a Value>,
     /// Null to stop following another part.
     pub place: Option<&'a Value>,
     index: usize,
@@ -126,9 +131,12 @@ fn read_change(index: usize, item: &Value) -> Result<Change<'_>, SceneError> {
             ));
         }
     };
+    let same_as = read_text(fields, "same_as").map_err(error)?;
     let change = Change {
         target,
         recipe: fields.get("shape"),
+        same_as,
+        mirror: fields.get("mirror"),
         place: fields.get("place"),
         index,
     };
@@ -136,12 +144,25 @@ fn read_change(index: usize, item: &Value) -> Result<Change<'_>, SceneError> {
         let known = FIELDS.join(", ");
         return Err(change.error(format!("{unknown}: unknown field, use only: {known}")));
     }
-    match (&change.target, change.recipe, change.place) {
-        (Target::New(_), None, _) => {
-            Err(change.error(format!("shape: missing field. Example: {EXAMPLE}")))
-        }
-        (Target::Existing(_), None, None) => {
-            Err(change.error("needs \"shape\", \"place\" or both".to_owned()))
+    if change.recipe.is_some() && same_as.is_some() {
+        return Err(change.error(format!(
+            "has both \"shape\" and \"same_as\". Use \"same_as\" to copy another part, \
+             or \"shape\" for its own recipe. Example: {COPY_EXAMPLE}"
+        )));
+    }
+    if change.mirror.is_some() && same_as.is_none() {
+        return Err(change.error(format!(
+            "mirror: only works together with \"same_as\". Example: {COPY_EXAMPLE}"
+        )));
+    }
+    let has_form = change.recipe.is_some() || same_as.is_some();
+    match change.target {
+        Target::New(_) if !has_form => Err(change.error(format!(
+            "shape: missing field. Example: {EXAMPLE}. \
+             To copy another part, use \"same_as\": {COPY_EXAMPLE}"
+        ))),
+        Target::Existing(_) if !has_form && change.place.is_none() => {
+            Err(change.error("needs \"shape\", \"same_as\" or \"place\"".to_owned()))
         }
         _ => Ok(change),
     }
