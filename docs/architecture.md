@@ -49,6 +49,8 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `place.rs` reads `place` and finds a position from the limits of the part and its base. `on` is stored as the same alignment written with `to`.
 - `layout.rs` rejects circles, and places every part after its base. The `Frame` of a part is the frame of its base joined with its own, so a group moves, turns and scales together without touching any mesh.
 - `transform.rs` applies `transform_part`. It only changes the `Adjustment` of a part, which is kept apart from the recipe and the place. The adjustment is measured in the recipe coordinates of the base, and the scale is taken around the point that touches the base. That is why a group stays together when a recipe changes later. When a part changes its base, its own turn and scale are recalculated so it looks the same.
+- `checks.rs` looks for parts that float or are hidden inside others, after every change and in the whole model. It uses the real surfaces, because a turned or hollow part does not fill its box. `SurfaceTree` measures distances and is kept until a part moves. `ManifoldBackend` measures shared volumes, only for parts whose boxes overlap enough. The checks never block a change, and stop after 1 s.
+- `suggestion.rs` writes how to fix a warning, with a `place` that leaves the part exactly where it touches.
 - `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
 
 `SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.

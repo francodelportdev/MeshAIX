@@ -347,17 +347,27 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
       "bounds": { "min": [-0.4, -0.25, 0], "max": [0.4, 0.25, 0.4] }
     }
   ],
+  "model": {
+    "size": [0.84, 0.54, 0.55],
+    "bounds": { "min": [-0.42, -0.27, 0], "max": [0.42, 0.27, 0.55] }
+  },
   "warnings": [
-    { "type": "floating", "part_ids": ["part_01JG7MB2"], "message": "'tapa' does not touch any other part. Nearest: 'cofre', 0.05 m away." }
+    {
+      "type": "floating",
+      "part_ids": ["part_01JG7MB2"],
+      "message": "'tapa' does not touch any other part. It follows 'cofre', 0.05 m down (-Z). To fix it, move 'tapa' 0.05 m down (-Z), for example with \"place\": { \"on\": \"cofre\" }"
+    }
   ]
 }
 ```
 
 - Para el visor, cada pieza lleva además su posición, giro y escala en el modelo, y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que esos datos.
-- Medidas y límites en metros, con todas las transformaciones aplicadas.
-- `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
-- `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
-- Los avisos miran todo el modelo y no bloquean. Las tolerancias se fijan en la etapa 1 con pruebas.
+- Medidas y límites en metros, con todas las transformaciones aplicadas. `parts` trae los de cada pieza que cambió o se movió, y `model` los del modelo entero.
+- `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota. Se consideran en contacto hasta 1 mm de separación, o el 1 % de la medida más grande del modelo si es menos. El aviso mide hasta la pieza a la que sigue o, si no sigue a ninguna, hasta la más cercana.
+- `overlap`: una pieza queda casi toda dentro de otra. Avisa desde el 90 % de su volumen e informa el porcentaje y la salida más corta. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
+- Cada aviso dice cuánto hay que mover la pieza y hacia dónde, y sugiere un `place` listo para enviar. Si el `place` ya es correcto pero la pieza se movió a mano, sugiere la `position` para `transform_part`.
+- Los avisos miran todo el modelo y no bloquean. Si la revisión pasa de 1 s, el cambio se aplica igual y un aviso `incomplete` dice que quedó sin terminar.
+- `transform_part` responde lo mismo.
 
 ### Ejemplo completo: cofre con tapa
 
@@ -624,6 +634,8 @@ Listo cuando: el mismo pedido funciona con cada adaptador sin cambiar el proyect
 
 **3. Texturas e IDs.** Importar, alias, `@`, sugerencias. Canales de color, relieve, rugosidad y metal. Unas 12 texturas CC0 de 1K incluidas, con su origen y licencia anotados.
 Del diseño: biblioteca con la pestaña Texturas, importar texturas, arrastrarlas sobre una pieza, controles de textura con giro, texturas avanzadas, `@` y sugerencias.
+Veta: por defecto, la veta de la textura sigue el lado más largo de la pieza.
+Para decidir: comparar con texturas reales si en conos y baldes conviene que la textura no se incline hacia atrás.
 Listo cuando: "esa madera en el casco" asigna la textura correcta, renombrar el alias no rompe la asignación, y el instalador no crece más de 40 MB por las texturas.
 
 **4. Importar y exportar.** Mallas importadas y los tres formatos.

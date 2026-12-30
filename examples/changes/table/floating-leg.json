@@ -1,0 +1,12 @@
+{
+  "parts": [
+    {
+      "part_id": "leg-3",
+      "place": {
+        "to": "tabletop",
+        "align": { "x": "min", "y": "max", "z": "before" },
+        "offset": [0.05, -0.05, -0.1]
+      }
+    }
+  ]
+}

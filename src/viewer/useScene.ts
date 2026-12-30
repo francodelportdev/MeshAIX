@@ -3,18 +3,20 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   loadUpdates,
   mergeParts,
-  type PartSummary,
+  type ChangedParts,
   type PartUpdate,
   type ScenePart,
 } from "./scene";
 
 type Command = "open_parts" | "set_parts" | "transform_part";
-type Outcome = { Ok: { parts: PartSummary[] } } | { Err: string };
+type Outcome = { Ok: ChangedParts } | { Err: string };
 
 export interface SceneView {
   parts: ScenePart[];
   /** What the last request changed. */
   updates: PartUpdate[];
+  /** The rest of the last response: the size of the model and its warnings. */
+  report: Omit<ChangedParts, "parts"> | null;
   error: string | null;
   isBusy: boolean;
   /** Cancels everything and replaces the model with the parts of a request. */
@@ -44,6 +46,7 @@ function sendRequest(command: Command, request: string): Promise<Outcome> {
 export function useScene(): SceneView {
   const [parts, setPartList] = useState<ScenePart[]>([]);
   const [updates, setUpdates] = useState<PartUpdate[]>([]);
+  const [report, setReport] = useState<SceneView["report"]>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const model = useRef(0);
@@ -65,6 +68,7 @@ export function useScene(): SceneView {
       if (isStale()) return;
       setPartList((current) => mergeParts(command === "open_parts" ? [] : current, loaded));
       setUpdates(loaded);
+      setReport(outcome.Ok);
     };
 
     setError(null);
@@ -85,5 +89,6 @@ export function useScene(): SceneView {
   const cancel = useCallback(() => {
     invoke("cancel_parts").catch((cause: unknown) => setError(String(cause)));
   }, []);
-  return { parts, updates, error, isBusy: pending > 0, openParts, setParts, transformPart, cancel };
+  const isBusy = pending > 0;
+  return { parts, updates, report, error, isBusy, openParts, setParts, transformPart, cancel };
 }

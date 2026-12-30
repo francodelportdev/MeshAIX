@@ -12,6 +12,8 @@ function fetchCube(): Promise<ArrayBuffer> {
 const TOP: PartSummary = {
   part_id: "part_1",
   alias: "top",
+  size: [1, 1, 1],
+  bounds: { min: [-0.5, -0.5, 0.5], max: [0.5, 0.5, 1.5] },
   pose: { position: [0, 0, 1], rotation: [0, 0, 0], scale: 1 },
   mesh_changed: true,
 };

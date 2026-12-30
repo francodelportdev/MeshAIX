@@ -4,7 +4,7 @@ import { MathUtils, type BufferGeometry, type Group, type Texture } from "three"
 import { EXAMPLES, type Example, type ExampleChange } from "./examples";
 import type { PartUpdate, Pose, ScenePart } from "./scene";
 import { createTestGrid } from "./testGrid";
-import { useScene } from "./useScene";
+import { useScene, type SceneView } from "./useScene";
 
 const Z_UP_TO_Y_UP: [number, number, number] = [-Math.PI / 2, 0, 0];
 
@@ -136,12 +136,33 @@ function LastUpdates({ updates }: { updates: PartUpdate[] }) {
   );
 }
 
+function ModelReport({
+  updates,
+  report,
+}: {
+  updates: PartUpdate[];
+  report: NonNullable<SceneView["report"]>;
+}) {
+  return (
+    <div className="font-mono text-neutral-300">
+      <p>Model: {report.model.size.join(" x ")} m</p>
+      <p>Changed: {updates.map(({ alias, size }) => `${alias} ${size.join(" x ")}`).join(", ")}</p>
+      {report.warnings.map((warning) => (
+        <p key={warning.type + warning.part_ids.join()} role="status" className="text-amber-400">
+          {warning.type}: {warning.message}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** Shows the example recipes, built by the Rust engine. */
 export function ExampleViewer() {
   const [example, setExample] = useState(EXAMPLES[0]);
   const [testGrid] = useState(createTestGrid);
   const [isGridShown, setIsGridShown] = useState(true);
-  const { parts, updates, error, isBusy, openParts, setParts, transformPart, cancel } = useScene();
+  const { parts, updates, report, error, isBusy, openParts, setParts, transformPart, cancel } =
+    useScene();
 
   useEffect(() => {
     // React runs effects twice in development, and the engine must get only one request.
@@ -182,6 +203,7 @@ export function ExampleViewer() {
           </button>
         )}
         <LastUpdates updates={updates} />
+        {report && <ModelReport updates={updates} report={report} />}
         {error && (
           <p role="alert" className="font-mono text-red-400">
             {error}
