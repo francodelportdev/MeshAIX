@@ -575,13 +575,16 @@ claude -p "<mensaje>" \
 El aspecto y el comportamiento en pantalla están en [`docs/design/README.md`](docs/design/README.md). Toda tarea de interfaz sigue ese documento. Si contradice esta especificación, parar y preguntar.
 
 - **Izquierda:** piezas arriba y biblioteca abajo, con pestañas Texturas y Mallas, miniatura y alias. Botón Importar, o arrastrar y soltar.
-- **Centro:** visor, con luz de entorno, reflejos y sombras suaves. Orbitar, acercar, tocar una pieza para seleccionarla, arrastrar una textura sobre una pieza.
+- **Centro:** visor, con luz de entorno, reflejos y sombras suaves. Girar la vista, desplazarla, acercar, tocar una pieza para seleccionarla, moverla con el mouse, arrastrar una textura sobre una pieza.
 - **Derecha:** inspector de la pieza (nombre, posición, rotación, escala, color, metal, rugosidad, texturas, repetición).
 - **Abajo:** chat, con el progreso en palabras simples ("Armando el casco").
 
 Además:
 
 - **Menú del proyecto:** en el nombre del proyecto, con Ejemplos, Nuevo, Abrir, Guardar como e idioma.
+- **Ventana:** sin la barra del sistema. El encabezado la reemplaza: se arrastra desde sus zonas vacías, y doble clic maximiza o restaura. A la derecha van minimizar, maximizar o restaurar y cerrar; en macOS se usan los botones nativos. La ventana se achica desde los bordes y se acomoda a los costados. Si la página no carga, vuelve la barra del sistema, para poder cerrarla.
+- **Vista:** arrastrar la gira y arrastrar con el botón derecho la desplaza. La ruedita acerca hacia donde está el cursor. Hay botones para acercar, alejar y centrar. El giro automático empieza apagado, con un botón para prenderlo y frenarlo.
+- **Controles en la pieza:** la pieza elegida muestra controles para moverla, girarla y escalarla con el mouse, con X, Y y Z en los colores del diseño. La escala es uniforme. Actúan sobre todo el grupo, se ve en vivo y cada arrastre es un solo paso de deshacer. Con Ctrl, se ajustan a una grilla. Usan los mismos comandos que el inspector.
 - **Encuadre:** al abrir un modelo o tocar "Centrar la vista", la cámara lo encuadra entero, sea una espada o una casa, con margen y sin que lo tapen los paneles. Editar una pieza no mueve la cámara.
 - **Temas:** claro y oscuro. La primera vez usa el del sistema; después recuerda el que elija el usuario.
 - **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.
@@ -664,7 +667,7 @@ Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan ma
 Estado: criterios cumplidos. Ver `docs/stage-1-results.md`, con las medidas y lo que costó escribir en las recetas.
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
-Del diseño: temas, distribución de la pantalla, encabezado con deshacer y rehacer, lista de piezas, visor e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
+Del diseño: temas, distribución de la pantalla, encabezado como barra de la ventana, con deshacer y rehacer, lista de piezas, visor con sus botones y los controles para mover, girar y escalar, e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
 Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs`, el canvas de tamaño fijo y la cuadrícula numerada de prueba. La cuadrícula del piso queda.
 Sin agente, el menú Ejemplos abre los modelos de `examples/`, con sus materiales. Que cada pieza conserve su `part_id` al cambiar la receta se comprueba con pruebas automáticas.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.

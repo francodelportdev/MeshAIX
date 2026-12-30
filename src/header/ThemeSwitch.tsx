@@ -22,11 +22,12 @@ export function ThemeSwitch() {
         <button
           key={option}
           aria-pressed={option === theme}
+          title={t(label)}
           className="flex items-center gap-2 px-3 text-muted -outline-offset-2 aria-pressed:bg-accent-soft aria-pressed:text-text"
           onClick={() => pickTheme(option)}
         >
           <Icon size={16} aria-hidden="true" />
-          {t(label)}
+          <span className="max-lg:sr-only">{t(label)}</span>
         </button>
       ))}
     </div>

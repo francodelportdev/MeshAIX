@@ -73,7 +73,8 @@ The viewer gives each part a color from a fixed list until materials arrive in s
 ## Interface
 
 - **Colors:** `tokens.css` defines the tokens of the design for each theme and maps them in Tailwind, as in `bg-panel`. Components never write raw colors.
-- **Theme:** `useTheme` follows the system until the user picks one, and writes it in `data-theme`. The window starts hidden and Rust shows it when the page has loaded, so it never flashes the wrong theme. If the page fails or takes more than 3 seconds, the window shows anyway.
+- **Theme:** `useTheme` follows the system until the user picks one, and writes it in `data-theme`. The window starts hidden and the app calls `show_window` once it is drawn, so it never flashes the wrong theme.
+- **Window:** it has no bar of the system. The header moves it through `data-tauri-drag-region`, and `src/window/` has its buttons. Tauri resizes it from the edges. If the page is not ready after 3 seconds, `window.rs` shows the window with the bar of the system, so it can be closed. `tauri.macos.conf.json` keeps the native buttons on macOS; it replaces the whole window entry, so a change of size goes in both files.
 - **Texts:** `useI18n` gives `t("theme.light")`. To add a text, write it in `en.json` and `es.json`. TypeScript rejects unknown keys, and a test fails if one is missing in a language.
 - **Preferences:** `preferences.ts` keeps them in the local storage of the app, not in the project.
 

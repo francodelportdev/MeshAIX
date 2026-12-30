@@ -61,7 +61,7 @@ Define them once as CSS variables, map them in Tailwind, and never write raw col
 
 ## Layout
 
-Reference window 1280×800. Minimum 1024×700.
+Reference window 1280×800. Minimum 680×700, so it fits in half a screen.
 
 | Area | Size |
 |---|---|
@@ -71,6 +71,7 @@ Reference window 1280×800. Minimum 1024×700.
 | Viewport | Remaining space |
 | Chat | Below the viewport, message log 72px high, input 48px |
 
+- Under 1024px wide, the inspector goes below the left panel, in one 316px column, and the theme switch shows only its icons.
 - Until the chat arrives in stage 2, the viewport takes its space.
 - Buttons and inputs: 40 to 48px high. Icon buttons: 44×44px.
 - Radius: 8px controls, 10px chat input and option cards, 12px menus, 16px dialogs.
@@ -82,6 +83,10 @@ Reference window 1280×800. Minimum 1024×700.
 
 Logo, app name, project name with its menu, undo, redo, then on the right: connected model, theme switch, Export.
 
+- The header replaces the title bar of the system. Dragging its empty areas moves the window, and a double click maximizes or restores it.
+- At the far right, after everything else: minimize, maximize or restore, and close. 44×44px icon buttons in `--muted`; the icon of close turns `--danger` on hover.
+- On macOS, the native buttons stay at the left and the header leaves room for them.
+- When not maximized, the window has a 1px `--line` border, because the system draws none.
 - The project menu has Examples, New, Open, Save as and the language.
 - Undo and redo are disabled, not hidden, when there is nothing to do.
 - Export opens a menu: GLB "For games, with textures", OBJ "Works almost everywhere", STL "Shape only, no textures".
@@ -97,11 +102,14 @@ Parts on top, Library below.
 
 ## Viewport
 
-- Drag orbits, wheel zooms, click selects. A drag under 5px counts as a click.
+- Drag orbits, drag with the right button pans, the wheel zooms toward the pointer, click selects. A drag under 5px counts as a click.
 - Opening a model and "Fit view" frame it whole, whatever its size, with a margin and clear of the panels. Editing a part does not move the camera.
 - The selected part shows its outline and its sharp edges in `--selection`, not every line of the mesh. Do not tint its surface: the user is judging its color.
 - While a texture is dragged over the viewport, the part under the pointer is highlighted before dropping.
-- Top left: part and triangle count. Top right: zoom in, zoom out, fit view.
+- Top left: part and triangle count. Top right: zoom in, zoom out, fit view, auto-rotate.
+- Auto-rotate starts off. Its button turns it on and stops it, and shows its state.
+- The selected part shows handles to move, rotate and scale it, with X, Y and Z in `--axis-x`, `--axis-y` and `--axis-z`. Scale has a single handle, because it is uniform.
+- Handles run the same commands as the inspector: changes show while dragging, and one drag is one undo step. Holding Ctrl snaps to a grid.
 - Environment light, reflections and soft shadows.
 - Moving, rotating or scaling a part also moves the parts placed on it, as one group.
 - Render on demand, not in a constant loop.
@@ -199,7 +207,7 @@ English and neutral Spanish. The first launch follows the system language, or us
 
 | Stage | From this design |
 |---|---|
-| 1b | Themes, layout, header with undo and redo, parts list, viewport with lights and shadows, inspector without textures |
+| 1b | Themes, layout, header as the window bar, undo and redo, parts list, viewport with its buttons, handles, lights and shadows, inspector without textures |
 | 2 | Chat with progress, tokens and errors, Cancel, connect model dialog |
 | 2b | Claude API and Claude Code options |
 | 3 | Library with the Textures tab, importing textures, dragging them onto parts, texture controls, advanced textures, `@` and suggestions |

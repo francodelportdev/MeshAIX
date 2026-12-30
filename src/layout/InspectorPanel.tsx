@@ -6,7 +6,7 @@ export function InspectorPanel() {
   return (
     <aside
       aria-label={t("inspector.title")}
-      className="w-79 shrink-0 overflow-y-auto border-l border-line bg-panel p-4 text-muted"
+      className="overflow-y-auto border-t border-r border-line bg-panel p-4 text-muted lg:border-t-0 lg:border-r-0 lg:border-l"
     >
       {t("inspector.empty")}
     </aside>

@@ -13,5 +13,10 @@
   "error.details": "Detalles",
   "theme.label": "Tema",
   "theme.light": "Claro",
-  "theme.dark": "Oscuro"
+  "theme.dark": "Oscuro",
+  "window.label": "Ventana",
+  "window.minimize": "Minimizar",
+  "window.maximize": "Maximizar",
+  "window.restore": "Restaurar",
+  "window.close": "Cerrar"
 }

@@ -37,6 +37,7 @@ function answer(_command: string, { request, names, outcome }: Payload): Promise
   return Promise.resolve();
 }
 
+vi.mock("../window/useIsMaximized", () => ({ useIsMaximized: () => false }));
 vi.mock("../viewer/maix", () => ({ decodeMaix: () => ({}) }));
 vi.mock("../viewer/meshGeometry", () => ({ createMeshGeometry: () => ({ dispose: vi.fn() }) }));
 

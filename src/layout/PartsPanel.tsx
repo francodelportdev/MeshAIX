@@ -8,7 +8,7 @@ export function PartsPanel({ parts }: { parts: ScenePart[] }) {
   return (
     <aside
       aria-labelledby="parts-title"
-      className="w-58 shrink-0 overflow-y-auto border-r border-line bg-panel py-4"
+      className="overflow-y-auto border-r border-line bg-panel py-4"
     >
       <h2 id="parts-title" className="px-4 pb-2 font-semibold">
         {t("parts.title")}

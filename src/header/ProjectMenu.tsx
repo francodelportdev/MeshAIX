@@ -52,7 +52,7 @@ export function ProjectMenu({
   return (
     <div
       ref={menu}
-      className="relative"
+      className="relative min-w-0"
       onKeyDown={(event) => {
         if (event.key === "Escape" && isOpen) close();
       }}
@@ -60,14 +60,17 @@ export function ProjectMenu({
       <button
         ref={toggle}
         aria-expanded={isOpen}
-        className="flex h-10 items-center gap-2 rounded-lg px-3 text-muted hover:bg-raised aria-expanded:bg-raised"
+        className="flex h-10 max-w-full items-center gap-2 rounded-lg px-3 text-muted hover:bg-raised aria-expanded:bg-raised"
         onClick={() => setIsOpen(!isOpen)}
       >
-        {projectName}
-        <ChevronDown size={16} aria-hidden="true" />
+        <span className="truncate">{projectName}</span>
+        <ChevronDown size={16} className="shrink-0" aria-hidden="true" />
       </button>
       {isOpen && (
-        <div className="absolute top-12 left-0 z-10 w-64 divide-y divide-line rounded-xl border border-line bg-panel shadow-lg">
+        <div
+          data-tauri-drag-region="false"
+          className="absolute top-12 left-0 z-10 w-64 divide-y divide-line rounded-xl border border-line bg-panel shadow-lg"
+        >
           <MenuGroup title={t("menu.examples")}>
             {EXAMPLES.map((example) => (
               <button

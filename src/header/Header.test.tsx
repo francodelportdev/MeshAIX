@@ -18,7 +18,7 @@ function open(): void {
   cleanup();
   render(
     <I18nProvider>
-      <Header projectName="Boat" onOpenExample={vi.fn()} />
+      <Header projectName="Boat" isMaximized={false} onOpenExample={vi.fn()} />
     </I18nProvider>,
   );
 }
