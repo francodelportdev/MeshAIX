@@ -13,6 +13,15 @@ export interface Pose {
   scale: number;
 }
 
+/** How the surface of a part looks, without its textures. */
+export interface Material {
+  /** As `#rrggbb`. */
+  color: string;
+  /** From 0 to 1, like the roughness. */
+  metallic: number;
+  roughness: number;
+}
+
 /** How much space something takes in the model, in meters. */
 export interface Extent {
   size: Vector;
@@ -26,9 +35,11 @@ export interface Warning {
   message: string;
 }
 
-/** The response of `set_parts` and `transform_part`. */
+/** What a request changed in the model. */
 export interface ChangedParts {
   parts: PartSummary[];
+  /** The IDs of all the parts in the model. The ones that are not here were deleted. */
+  order: string[];
   /** Parts that follow one with a new size and kept their own, so they may not fit. */
   followers: Follower[];
   model: Extent;
@@ -54,6 +65,8 @@ export interface PartSummary extends Extent {
   name: string;
   alias: string;
   pose: Pose;
+  material: Material;
+  visible: boolean;
   /** The axes along which the mesh is reflected. */
   mirror: Axis[];
   /** The same for a part and its copies. */
@@ -68,6 +81,8 @@ export interface ScenePart {
   alias: string;
   size: Vector;
   pose: Pose;
+  material: Material;
+  isVisible: boolean;
   mirror: Axis[];
   meshId: number;
   /** Shared by the parts with the same mesh. */
@@ -102,30 +117,34 @@ export async function loadUpdates(
   const firstWithMesh = new Map(
     parts.map((part) => [part.mesh_id, part.part_id] as const).reverse(),
   );
-  return parts.map(({ part_id, name, alias, size, pose, mirror, mesh_id }) => ({
+  return parts.map(({ part_id, visible, mesh_id, ...part }) => ({
     id: part_id,
-    name,
-    alias,
-    size,
-    pose,
-    mirror,
+    name: part.name,
+    alias: part.alias,
+    size: part.size,
+    pose: part.pose,
+    material: part.material,
+    isVisible: visible,
+    mirror: part.mirror,
     meshId: mesh_id,
     geometry: onScreen.get(mesh_id) ?? loaded.get(mesh_id) ?? null,
     isReused: onScreen.has(mesh_id) || firstWithMesh.get(mesh_id) !== part_id,
   }));
 }
 
-/** Updates the parts that changed in their place, and adds the new ones at the end. */
-export function mergeParts(current: ScenePart[], updates: PartUpdate[]): ScenePart[] {
-  const changed = new Map(
-    updates.flatMap(({ id, name, alias, size, pose, mirror, meshId, geometry }) =>
-      geometry ? [[id, { id, name, alias, size, pose, mirror, meshId, geometry }] as const] : [],
-    ),
-  );
-  const kept = current.map((part) => changed.get(part.id) ?? part);
-  const known = new Set(current.map((part) => part.id));
-  const added = [...changed.values()].filter((part) => !known.has(part.id));
-  return [...kept, ...added];
+/** Updates the parts that changed, and leaves the list as `order`, without the deleted ones. */
+export function mergeParts(
+  current: ScenePart[],
+  updates: PartUpdate[],
+  order: string[],
+): ScenePart[] {
+  const known = new Map(current.map((part) => [part.id, part]));
+  for (const update of updates) {
+    const { id, name, alias, size, pose, material, isVisible, mirror, meshId, geometry } = update;
+    if (!geometry) continue;
+    known.set(id, { id, name, alias, size, pose, material, isVisible, mirror, meshId, geometry });
+  }
+  return order.flatMap((id) => known.get(id) ?? []);
 }
 
 /** Scales a mesh by the pose, and reflects it along the axes of `mirror`. */

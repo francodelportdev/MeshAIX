@@ -15,8 +15,17 @@ const appWindow = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => appWindow }));
 
+const HISTORY = { canUndo: false, canRedo: false, undo: vi.fn(), redo: vi.fn() };
+
 function Bar() {
-  return <Header projectName="Boat" isMaximized={useIsMaximized()} onOpenExample={vi.fn()} />;
+  return (
+    <Header
+      projectName="Boat"
+      history={HISTORY}
+      isMaximized={useIsMaximized()}
+      onOpenExample={vi.fn()}
+    />
+  );
 }
 
 /** Renders the bar, and gives a way to maximize the window like the system does. */

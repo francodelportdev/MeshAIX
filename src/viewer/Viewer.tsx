@@ -5,7 +5,6 @@ import { FloorGrid } from "./FloorGrid";
 import { Z_UP_TO_Y_UP } from "./framing";
 import { ModelSummary } from "./ModelSummary";
 import type { Navigation } from "./navigation";
-import { partColor } from "./partColor";
 import { meshScale, textureRepeat, type Axis, type Pose, type ScenePart } from "./scene";
 import { SelectionOutline } from "./SelectionOutline";
 import { createTestGrid } from "./testGrid";
@@ -15,17 +14,19 @@ import { ViewNavigation } from "./ViewNavigation";
 // The default of 75 degrees stretches what is near the borders.
 const FIELD_OF_VIEW = 40;
 
+type MaterialValues = { color: string; metalness: number; roughness: number };
+
 /** Repeats the texture more on a larger part, so it keeps its real size. */
 function TexturedMaterial({
   texture,
   scale,
   mirror,
-  color,
+  material,
 }: {
   texture: Texture;
   scale: number;
   mirror: Axis[];
-  color: string;
+  material: MaterialValues;
 }) {
   const map = useMemo(() => {
     const copy = texture.clone();
@@ -33,20 +34,20 @@ function TexturedMaterial({
     return copy;
   }, [texture, scale, mirror]);
   useEffect(() => () => map.dispose(), [map]);
-  return <meshStandardMaterial color={color} map={map} />;
+  return <meshStandardMaterial {...material} map={map} />;
 }
 
 function PartMesh({
-  part: { id, geometry, pose, mirror },
-  color,
+  part: { id, geometry, pose, mirror, material },
   texture,
   isSelected,
 }: {
   part: ScenePart;
-  color: string;
   texture: Texture | null;
   isSelected: boolean;
 }) {
+  const { color, metallic, roughness } = material;
+  const values = { color, metalness: metallic, roughness };
   return (
     <mesh
       name={id}
@@ -56,9 +57,9 @@ function PartMesh({
       scale={meshScale(pose.scale, mirror)}
     >
       {texture ? (
-        <TexturedMaterial texture={texture} scale={pose.scale} mirror={mirror} color={color} />
+        <TexturedMaterial texture={texture} scale={pose.scale} mirror={mirror} material={values} />
       ) : (
-        <meshStandardMaterial color={color} />
+        <meshStandardMaterial {...values} />
       )}
       {isSelected && <SelectionOutline geometry={geometry} />}
     </mesh>
@@ -80,6 +81,7 @@ export function Viewer({
 }) {
   const [testGrid] = useState(() => (import.meta.env.VITE_TEST_GRID ? createTestGrid() : null));
   const [isRotating, setIsRotating] = useState(false);
+  const visibleParts = useMemo(() => parts.filter((part) => part.isVisible), [parts]);
   const navigationRef = useRef<Navigation>(null);
   return (
     // Without the wrapper, the canvas would keep the panels from getting narrower.
@@ -87,13 +89,12 @@ export function Viewer({
       <Canvas frameloop="demand" camera={{ fov: FIELD_OF_VIEW }}>
         <ambientLight intensity={0.6} />
         <directionalLight position={[3, 5, 4]} intensity={2} />
-        <FloorGrid parts={parts} />
+        <FloorGrid parts={visibleParts} />
         <group rotation={Z_UP_TO_Y_UP}>
-          {parts.map((part, index) => (
+          {visibleParts.map((part) => (
             <PartMesh
               key={part.id}
               part={part}
-              color={partColor(index)}
               texture={testGrid}
               isSelected={part.id === selectedId}
             />
@@ -101,7 +102,7 @@ export function Viewer({
         </group>
         <ViewNavigation
           navigationRef={navigationRef}
-          parts={parts}
+          parts={visibleParts}
           openedModels={openedModels}
           isRotating={isRotating}
           onPick={onSelect}

@@ -1,7 +1,7 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use meshaix_scene::{ChangedParts, PartNames, SceneError, SceneQueue};
+use meshaix_scene::{ChangedParts, Edit, OpenRequest, SceneError, SceneQueue};
 use serde_json::{Value, json};
 
 type Outcome = Result<ChangedParts, SceneError>;
@@ -41,14 +41,22 @@ fn change(part: &str, shape: &Value) -> String {
 
 fn set_parts(queue: &SceneQueue, request: String) -> Receiver<Outcome> {
     let (reply, outcome) = channel();
-    queue.set_parts(request, move |result| reply.send(result).expect("reply"));
+    queue.edit(Edit::SetParts, request, move |result| {
+        let changed = result.map(|response| response.changed);
+        reply.send(changed).expect("reply");
+    });
     outcome
 }
 
 fn open_parts(queue: &SceneQueue, request: String) -> Receiver<Outcome> {
     let (reply, outcome) = channel();
-    queue.open_parts(request, PartNames::new(), move |result| {
-        reply.send(result).expect("reply")
+    let request = OpenRequest {
+        parts: request,
+        ..Default::default()
+    };
+    queue.open(request, move |result| {
+        let changed = result.map(|response| response.changed);
+        reply.send(changed).expect("reply");
     });
     outcome
 }
@@ -93,7 +101,7 @@ fn applies_requests_in_the_order_they_arrive() {
     for outcome in &outcomes {
         assert!(wait(outcome).is_ok());
     }
-    assert_eq!(queue.scene().parts()[0].recipe, cube(50.0));
+    assert_eq!(queue.scene().parts()[0].recipe.as_ref(), &cube(50.0));
 }
 
 #[test]

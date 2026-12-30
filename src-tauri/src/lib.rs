@@ -20,8 +20,9 @@ pub fn run() {
             benchmark::print_benchmark_result,
             benchmark::benchmark_mesh,
             scene::open_parts,
-            scene::set_parts,
-            scene::transform_part,
+            scene::edit_scene,
+            scene::undo,
+            scene::redo,
             scene::cancel_parts,
             scene::part_mesh,
             window::show_window

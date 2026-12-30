@@ -14,10 +14,13 @@ use crate::id::new_id;
 use crate::layout::{
     find_bases, find_circle, find_group, find_part_bases, place_parts, sort_bases_first,
 };
+use crate::material::Material;
 use crate::names::{PartNames, translate_names};
 use crate::place::{Base, Place, read_place};
 use crate::pose::{Frame, Point, Pose, round_to_nanometers, subtract};
-use crate::request::{Change, SceneError, Target, parse_request, read_changes, read_transform};
+use crate::request::{
+    Change, ErrorCode, SceneError, Target, parse_request, read_changes, read_transform,
+};
 use crate::transform::{keep_look, rescale_from_full_size, transform};
 
 /// A part of the model.
@@ -30,7 +33,7 @@ pub struct Part {
     /// Made from the name, and unique in the scene.
     pub alias: String,
     /// The shape as it was written. A copy has the recipe of its original.
-    pub recipe: Value,
+    pub recipe: Arc<Value>,
     /// The part this one copies, if any.
     pub same_as: Option<CopyOf>,
     /// How the recipe is reflected, with everything its originals add.
@@ -47,6 +50,9 @@ pub struct Part {
     pub place: Option<Place>,
     /// What was changed by hand. A new recipe keeps it.
     pub adjustment: Adjustment,
+    /// Its own, also in a copy.
+    pub material: Material,
+    pub is_visible: bool,
     /// Where the part ends up in the model. Calculated from the rest.
     pub frame: Frame,
     /// Kept until the part moves or changes its shape, because it is slow to build.
@@ -62,6 +68,20 @@ pub struct Adjustment {
     pub rotation: Point,
     /// 1 is the size of the recipe, without the scale of its base.
     pub scale: f64,
+}
+
+impl Adjustment {
+    /// Tells whether they look the same. Writing the number on screen again leaves a tiny difference.
+    fn is_like(&self, other: &Self) -> bool {
+        let rounded = |adjustment: &Self| {
+            (
+                adjustment.shift.map(round_to_nanometers),
+                adjustment.rotation.map(round_to_nanometers),
+                round_to_nanometers(adjustment.scale),
+            )
+        };
+        rounded(self) == rounded(other)
+    }
 }
 
 impl Default for Adjustment {
@@ -92,6 +112,43 @@ impl Part {
     pub(crate) fn surface(&self) -> &SurfaceTree {
         self.surface
             .get_or_init(|| SurfaceTree::new(&self.solid, |point| self.frame.apply(point)))
+    }
+
+    /// Tells whether nothing that the user or the agent can change is different.
+    fn is_like(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.name == other.name
+            && self.alias == other.alias
+            && self.recipe == other.recipe
+            && self.same_as == other.same_as
+            && self.mirror == other.mirror
+            && self.place == other.place
+            && self.material == other.material
+            && self.is_visible == other.is_visible
+            && self.adjustment.is_like(&other.adjustment)
+    }
+
+    /// Tells whether the warnings about the part may be different.
+    fn needs_check(&self, old: &Self) -> bool {
+        self.id != old.id
+            || self.alias != old.alias
+            || self.place != old.place
+            || self.has_moved(old)
+    }
+
+    fn has_moved(&self, old: &Self) -> bool {
+        self.frame != old.frame || !Arc::ptr_eq(&self.solid, &old.solid)
+    }
+
+    /// Tells whether the viewer has to change something.
+    fn looks_different(&self, old: &Self) -> bool {
+        self.name != old.name
+            || self.alias != old.alias
+            || self.material != old.material
+            || self.is_visible != old.is_visible
+            || self.mirror != old.mirror
+            || self.mesh_id != old.mesh_id
+            || self.frame.pose() != old.frame.pose()
     }
 
     fn form(&self) -> Form {
@@ -130,12 +187,16 @@ impl Part {
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     parts: Vec<Part>,
+    /// Every warning about the parts, kept because looking for them is slow.
+    warnings: Vec<Warning>,
 }
 
 /// The parts of a request, and then the ones that moved because they follow them.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ChangedParts {
     pub parts: Vec<PartSummary>,
+    /// The IDs of all the parts in the model. The ones that are not here were deleted.
+    pub order: Vec<String>,
     /// Parts that follow one that changed its size and kept their own, so they may not fit.
     pub followers: Vec<Follower>,
     /// The size of the whole model.
@@ -190,6 +251,9 @@ pub struct PartSummary {
     #[serde(flatten)]
     pub extent: Extent,
     pub pose: Pose,
+    pub material: Material,
+    #[serde(rename = "visible")]
+    pub is_visible: bool,
     /// The axes along which the mesh must be reflected.
     pub mirror: Mirror,
     /// Which mesh it has. Copies share it, so it can be asked for only once.
@@ -233,7 +297,7 @@ impl Scene {
     }
 
     /// Like `set_parts`, but another thread can cancel it.
-    pub fn set_parts_unless(
+    pub(crate) fn set_parts_unless(
         &mut self,
         json: &str,
         cancellation: &Cancellation,
@@ -264,7 +328,11 @@ impl Scene {
         set_places(&mut entries, &changes, &targets)?;
         set_originals(&mut entries, &changes, &targets)?;
         let mut forms = vec![None; entries.len()];
-        for (&target, form) in targets.iter().zip(build_forms(&changes, cancellation)?) {
+        for (&target, form) in
+            targets
+                .iter()
+                .zip(self.build_forms(&changes, &targets, cancellation)?)
+        {
             forms[target] = form.map(|form| self.keep_mirror(target, form));
         }
         self.copy_forms(&entries, &mut forms);
@@ -289,6 +357,66 @@ impl Scene {
 
         let followers = self.find_followers(&parts, &targets);
         self.replace_parts(parts, &targets, followers, cancellation)
+    }
+
+    /// Checks every recipe first, because building is much slower.
+    fn build_forms(
+        &self,
+        changes: &[Change],
+        targets: &[usize],
+        cancellation: &Cancellation,
+    ) -> Result<Vec<Option<Form>>, SceneError> {
+        let shapes = changes
+            .iter()
+            .zip(targets)
+            .map(|(change, &target)| {
+                let Some(recipe) = change
+                    .recipe
+                    .filter(|recipe| !self.has_recipe(target, recipe))
+                else {
+                    return Ok(None);
+                };
+                read_shape(recipe)
+                    .map(|shape| Some((recipe, shape)))
+                    .map_err(|error| {
+                        change.error_with(
+                            ErrorCode::InvalidShape,
+                            format!("{}{error}", shape_prefix(&error.path)),
+                        )
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let limits = BuildLimits {
+            cancellation: cancellation.clone(),
+            ..Default::default()
+        };
+        changes
+            .iter()
+            .zip(shapes)
+            .map(|(change, shape)| {
+                let Some((recipe, shape)) = shape else {
+                    return Ok(None);
+                };
+                if cancellation.is_cancelled() {
+                    return Err(SceneError::cancelled());
+                }
+                let solid = build_solid_within(&shape, &limits).map_err(|error| {
+                    change.error_with(
+                        ErrorCode::InvalidShape,
+                        format!("{}{error}", shape_prefix(&error.path)),
+                    )
+                })?;
+                Ok(Some(Form::new(recipe.clone(), solid)))
+            })
+            .collect()
+    }
+
+    /// Tells whether a part already has this recipe as its own, so there is nothing to build.
+    fn has_recipe(&self, index: usize, recipe: &Value) -> bool {
+        self.parts
+            .get(index)
+            .is_some_and(|part| part.same_as.is_none() && *part.recipe == *recipe)
     }
 
     /// Reflects the new recipe of a part that was a copy until its original was deleted.
@@ -363,7 +491,7 @@ impl Scene {
     }
 
     /// Like `transform_part`, but another thread can cancel it.
-    pub fn transform_part_unless(
+    pub(crate) fn transform_part_unless(
         &mut self,
         json: &str,
         cancellation: &Cancellation,
@@ -376,72 +504,115 @@ impl Scene {
     }
 
     /// Changes the list of parts, and reports the ones sent and the ones that moved.
-    fn replace_parts(
+    pub(crate) fn replace_parts(
         &mut self,
         mut parts: Vec<Part>,
         sent: &[usize],
         followers: Vec<Follower>,
         cancellation: &Cancellation,
     ) -> Result<ChangedParts, SceneError> {
-        for (part, old) in parts.iter_mut().zip(&self.parts) {
-            if part.frame != old.frame || !Arc::ptr_eq(&part.solid, &old.solid) {
+        for part in &mut parts {
+            let old = self.parts.iter().find(|old| old.id == part.id);
+            if old.is_some_and(|old| part.has_moved(old)) {
                 part.surface = Arc::default();
             }
         }
-        let warnings = check_parts(&parts, cancellation);
+        let needs_check = parts.len() != self.parts.len()
+            || parts
+                .iter()
+                .zip(&self.parts)
+                .any(|(part, old)| part.needs_check(old));
+        let warnings = if needs_check {
+            check_parts(&parts, cancellation)
+        } else {
+            self.warnings.clone()
+        };
         if cancellation.is_cancelled() {
             return Err(SceneError::cancelled());
         }
-        let bounds: Vec<Bounds> = parts.iter().map(Part::bounds).collect();
-        let has_new_mesh = |index: usize| {
-            let old = self.parts.get(index);
-            old.is_none_or(|old| old.mesh_id != parts[index].mesh_id)
-        };
+        let next = Self { parts, warnings };
+        let changed = next.report_changes(self, sent, followers);
+        *self = next;
+        Ok(changed)
+    }
+
+    /// Tells how this model is different from an older one. The parts in `sent` always go first.
+    pub(crate) fn report_changes(
+        &self,
+        old: &Self,
+        sent: &[usize],
+        followers: Vec<Follower>,
+    ) -> ChangedParts {
+        let old_parts: HashMap<&str, &Part> =
+            old.parts.iter().map(|part| (&*part.id, part)).collect();
+        let old_part = |index: usize| old_parts.get(&*self.parts[index].id);
+        let bounds: Vec<Bounds> = self.parts.iter().map(Part::bounds).collect();
         let also_changed = (0..self.parts.len())
             .filter(|index| !sent.contains(index))
             .filter(|&index| {
-                let [new, old] = [&parts[index], &self.parts[index]];
-                new.frame.pose() != old.frame.pose()
-                    || new.mirror != old.mirror
-                    || has_new_mesh(index)
+                old_part(index).is_none_or(|old| self.parts[index].looks_different(old))
             });
         let summaries: Vec<PartSummary> = sent
             .iter()
             .copied()
             .chain(also_changed)
-            .map(|index| PartSummary {
-                part_id: parts[index].id.clone(),
-                name: parts[index].name.clone(),
-                alias: parts[index].alias.clone(),
-                extent: bounds[index].into(),
-                pose: parts[index].frame.pose(),
-                mirror: parts[index].mirror,
-                mesh_id: parts[index].mesh_id,
-                mesh_changed: has_new_mesh(index),
+            .map(|index| {
+                let part = &self.parts[index];
+                PartSummary {
+                    part_id: part.id.clone(),
+                    name: part.name.clone(),
+                    alias: part.alias.clone(),
+                    extent: bounds[index].into(),
+                    pose: part.frame.pose(),
+                    material: part.material.clone(),
+                    is_visible: part.is_visible,
+                    mirror: part.mirror,
+                    mesh_id: part.mesh_id,
+                    mesh_changed: old_part(index).is_none_or(|old| old.mesh_id != part.mesh_id),
+                }
             })
             .collect();
         let ids: Vec<&str> = summaries.iter().map(|part| &*part.part_id).collect();
         let (requested, moved) = ids.split_at(sent.len());
-        let (warnings, warnings_left_out) = limit_warnings(warnings, [requested, moved]);
-        self.parts = parts;
-        Ok(ChangedParts {
+        let (warnings, warnings_left_out) =
+            limit_warnings(self.warnings.clone(), [requested, moved]);
+        ChangedParts {
             parts: summaries,
+            order: self.parts.iter().map(|part| part.id.clone()).collect(),
             followers,
             model: join_bounds(&bounds).into(),
             warnings,
             warnings_left_out,
-        })
+        }
+    }
+
+    /// Tells whether both have the same parts, with nothing that can be changed different.
+    pub fn is_like(&self, other: &Self) -> bool {
+        self.parts.len() == other.parts.len()
+            && self
+                .parts
+                .iter()
+                .zip(&other.parts)
+                .all(|(part, other)| part.is_like(other))
     }
 
     /// Deletes a part. The ones placed on it stay where they are, without a base.
     ///
     /// Its copies keep the recipe. The first one becomes the original of the others.
-    pub fn delete_part(&mut self, reference: &str) -> Result<(), SceneError> {
-        let index = self.find_index(reference)?;
-        let part = self.parts.remove(index);
-        self.inherit_copies(&part);
+    pub fn delete_part(&mut self, reference: &str) -> Result<ChangedParts, SceneError> {
+        self.delete_part_at(self.find_index(reference)?, &Cancellation::default())
+    }
+
+    pub(crate) fn delete_part_at(
+        &mut self,
+        index: usize,
+        cancellation: &Cancellation,
+    ) -> Result<ChangedParts, SceneError> {
+        let mut parts = self.parts.clone();
+        let part = parts.remove(index);
+        inherit_copies(&mut parts, &part);
         let deleted = Base::Part(part.id);
-        for part in &mut self.parts {
+        for part in &mut parts {
             if part
                 .place
                 .as_ref()
@@ -450,31 +621,12 @@ impl Scene {
                 part.detach();
             }
         }
-        Ok(())
+        self.replace_parts(parts, &[], Vec::new(), cancellation)
     }
 
-    fn inherit_copies(&mut self, deleted: &Part) {
-        let mut heir = deleted.same_as.clone();
-        for part in &mut self.parts {
-            let Some(copy) = part.same_as.as_mut().filter(|copy| copy.part == deleted.id) else {
-                continue;
-            };
-            if let Some(heir) = &heir {
-                copy.part.clone_from(&heir.part);
-                copy.mirror = copy.mirror.join(heir.mirror);
-                continue;
-            }
-            // Reflecting back gives the shape that was deleted, which is what the others copy.
-            heir = Some(CopyOf {
-                part: part.id.clone(),
-                mirror: copy.mirror,
-            });
-            part.same_as = None;
-        }
-    }
-
-    fn find_index(&self, reference: &str) -> Result<usize, SceneError> {
+    pub(crate) fn find_index(&self, reference: &str) -> Result<usize, SceneError> {
         find_entry(&self.entries(), reference).map_err(|problem| SceneError {
+            code: ErrorCode::UnknownPart,
             part: format!("{reference:?}"),
             problem,
         })
@@ -494,6 +646,27 @@ impl Scene {
     }
 }
 
+/// Gives the copies of a deleted part another original.
+fn inherit_copies(parts: &mut [Part], deleted: &Part) {
+    let mut heir = deleted.same_as.clone();
+    for part in parts {
+        let Some(copy) = part.same_as.as_mut().filter(|copy| copy.part == deleted.id) else {
+            continue;
+        };
+        if let Some(heir) = &heir {
+            copy.part.clone_from(&heir.part);
+            copy.mirror = copy.mirror.join(heir.mirror);
+            continue;
+        }
+        // Reflecting back gives the shape that was deleted, which is what the others copy.
+        heir = Some(CopyOf {
+            part: part.id.clone(),
+            mirror: copy.mirror,
+        });
+        part.same_as = None;
+    }
+}
+
 /// Finds which entry each change is for, adding one for every new part.
 fn add_targets(entries: &mut Vec<Entry>, changes: &[Change]) -> Result<Vec<usize>, SceneError> {
     let old_count = entries.len();
@@ -506,17 +679,24 @@ fn add_targets(entries: &mut Vec<Entry>, changes: &[Change]) -> Result<Vec<usize
                 entries.len() - 1
             }),
         };
-        targets.push(target.map_err(|problem| change.error(problem))?);
+        targets.push(target.map_err(|(code, problem)| change.error_with(code, problem))?);
     }
     Ok(targets)
 }
 
-fn find_changed(entries: &[Entry], targets: &[usize], reference: &str) -> Result<usize, String> {
-    let target = find_entry(entries, reference)
-        .map_err(|problem| format!("part_id: {problem}. To create a part, use \"name\" instead"))?;
+fn find_changed(
+    entries: &[Entry],
+    targets: &[usize],
+    reference: &str,
+) -> Result<usize, (ErrorCode, String)> {
+    let target = find_entry(entries, reference).map_err(|problem| {
+        let problem = format!("part_id: {problem}. To create a part, use \"name\" instead");
+        (ErrorCode::UnknownPart, problem)
+    })?;
     if let Some(first) = targets.iter().position(|other| *other == target) {
-        return Err(format!(
-            "part_id: parts[{first}] already changes this part. Send it once"
+        return Err((
+            ErrorCode::InvalidRequest,
+            format!("part_id: parts[{first}] already changes this part. Send it once"),
         ));
     }
     Ok(target)
@@ -527,25 +707,34 @@ fn new_entry(
     old_count: usize,
     targets: &[usize],
     name: &str,
-) -> Result<Entry, String> {
-    let alias = alias_of(name).map_err(|problem| format!("name: {problem}"))?;
+) -> Result<Entry, (ErrorCode, String)> {
+    let alias =
+        alias_of(name).map_err(|problem| (ErrorCode::InvalidName, format!("name: {problem}")))?;
     if let Some(owner) = entries.iter().position(|entry| entry.alias == alias) {
         if let Some(first) = targets
             .iter()
             .position(|target| *target == owner && owner >= old_count)
         {
-            return Err(format!(
-                "name: parts[{first}] already uses the alias {alias:?}. Use another name"
+            return Err((
+                ErrorCode::InvalidName,
+                format!("name: parts[{first}] already uses the alias {alias:?}. Use another name"),
             ));
         }
         let id = &entries[owner].id;
-        return Err(format!(
-            "name: the alias {alias:?} is already used by {id}. \
-             Use \"part_id\": {id:?} to change that part, or another name to create one"
+        return Err((
+            ErrorCode::InvalidName,
+            format!(
+                "name: the alias {alias:?} is already used by {id}. \
+                 Use \"part_id\": {id:?} to change that part, or another name to create one"
+            ),
         ));
     }
-    let id = new_id(|id| entries.iter().any(|entry| entry.id == id))
-        .map_err(|error| format!("could not make an ID: {error}"))?;
+    let id = new_id(|id| entries.iter().any(|entry| entry.id == id)).map_err(|error| {
+        (
+            ErrorCode::EngineStopped,
+            format!("could not make an ID: {error}"),
+        )
+    })?;
     Ok(Entry {
         id,
         name: name.trim().to_owned(),
@@ -673,44 +862,6 @@ fn reject_circles(
     Err(changes[first.unwrap_or(0)].error(describe(&names.join(" -> "))))
 }
 
-/// Checks every recipe first, because building is much slower.
-fn build_forms(
-    changes: &[Change],
-    cancellation: &Cancellation,
-) -> Result<Vec<Option<Form>>, SceneError> {
-    let shapes = changes
-        .iter()
-        .map(|change| {
-            let Some(recipe) = change.recipe else {
-                return Ok(None);
-            };
-            read_shape(recipe)
-                .map(|shape| Some((recipe, shape)))
-                .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let limits = BuildLimits {
-        cancellation: cancellation.clone(),
-        ..Default::default()
-    };
-    changes
-        .iter()
-        .zip(shapes)
-        .map(|(change, shape)| {
-            let Some((recipe, shape)) = shape else {
-                return Ok(None);
-            };
-            if cancellation.is_cancelled() {
-                return Err(SceneError::cancelled());
-            }
-            let solid = build_solid_within(&shape, &limits)
-                .map_err(|error| change.error(format!("{}{error}", shape_prefix(&error.path))))?;
-            Ok(Some(Form::new(recipe.clone(), solid)))
-        })
-        .collect()
-}
-
 /// The part it follows. The ground does not turn or scale, so it counts as none.
 fn base_of(part: &Part) -> Option<&str> {
     match &part.place.as_ref()?.base {
@@ -737,6 +888,8 @@ fn apply(parts: &mut Vec<Part>, index: usize, entry: Entry, form: Option<Form>) 
             recipe_bounds: form.bounds,
             place: entry.place,
             adjustment: Adjustment::default(),
+            material: Material::default(),
+            is_visible: true,
             frame: Frame::model(),
             surface: Arc::default(),
         }));

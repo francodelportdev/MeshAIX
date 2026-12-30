@@ -25,5 +25,12 @@
   "viewer.zoomIn": "Acercar",
   "viewer.zoomOut": "Alejar",
   "viewer.fit": "Centrar la vista",
-  "viewer.autoRotate": "Giro automático"
+  "viewer.autoRotate": "Giro automático",
+  "history.undo": "Deshacer",
+  "history.redo": "Rehacer",
+  "error.change": "No se pudo hacer el cambio.",
+  "error.name": "Ese nombre no sirve. Usa al menos una letra o un número, y no solo la palabra \"ground\".",
+  "error.unknownPart": "Esa pieza ya no está en el modelo.",
+  "error.cancelled": "El cambio se canceló.",
+  "error.engine": "Algo falló en la aplicación. Reiníciala si vuelve a pasar."
 }

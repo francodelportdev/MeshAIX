@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use meshaix_geometry::describe_json_error;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::numbers::{read_number, read_vector};
@@ -14,15 +15,29 @@ const FIELDS: [&str; 6] = ["part_id", "name", "shape", "same_as", "mirror", "pla
 
 const TRANSFORM_EXAMPLE: &str =
     r#"{ "part_id": "chest", "position": [1, 0, 0], "rotation": [0, 0, 45], "scale": 150 }"#;
-const TRANSFORM_FIELDS: [&str; 4] = ["part_id", "position", "rotation", "scale"];
+const TRANSFORM_FIELDS: [&str; 3] = ["position", "rotation", "scale"];
 const MAX_POSITION: f64 = 10_000.0;
 const MAX_ROTATION: f64 = 36_000.0;
 const MIN_PERCENT: f64 = 1.0;
 const MAX_PERCENT: f64 = 10_000.0;
 
+/// Which kind of mistake it was, so the interface can explain it in plain words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidRequest,
+    InvalidName,
+    /// The recipe is wrong, or takes too long to build.
+    InvalidShape,
+    UnknownPart,
+    Cancelled,
+    EngineStopped,
+}
+
 /// Why a request was not applied, written so an agent can fix it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SceneError {
+    pub code: ErrorCode,
     /// Which part failed, such as `parts[1] "Lid"`. Empty for the whole request.
     pub part: String,
     pub problem: String,
@@ -42,6 +57,7 @@ impl Error for SceneError {}
 impl SceneError {
     pub(crate) fn cancelled() -> Self {
         Self {
+            code: ErrorCode::Cancelled,
             part: String::new(),
             problem: "the request was cancelled".to_owned(),
         }
@@ -70,8 +86,13 @@ pub struct Change<'a> {
 
 impl Change<'_> {
     pub fn error(&self, problem: String) -> SceneError {
+        self.error_with(ErrorCode::InvalidRequest, problem)
+    }
+
+    pub fn error_with(&self, code: ErrorCode, problem: String) -> SceneError {
         let (Target::Existing(label) | Target::New(label)) = self.target;
         SceneError {
+            code,
             part: format!("parts[{}] {label:?}", self.index),
             problem,
         }
@@ -108,6 +129,7 @@ pub fn read_changes(request: &Value) -> Result<Vec<Change<'_>>, SceneError> {
 
 fn read_change(index: usize, item: &Value) -> Result<Change<'_>, SceneError> {
     let error = |problem: String| SceneError {
+        code: ErrorCode::InvalidRequest,
         part: format!("parts[{index}]"),
         problem: format!("{problem}. Example: {EXAMPLE}"),
     };
@@ -180,6 +202,7 @@ fn read_text<'a>(fields: &'a Map<String, Value>, name: &str) -> Result<Option<&'
 
 fn request_error(problem: &str) -> SceneError {
     SceneError {
+        code: ErrorCode::InvalidRequest,
         part: String::new(),
         problem: format!("{problem}. Example: {EXAMPLE}"),
     }
@@ -197,48 +220,92 @@ pub struct TransformRequest {
     pub scale: Option<f64>,
 }
 
-/// Reads a request to transform a part.
-pub fn read_transform(json: &str) -> Result<TransformRequest, SceneError> {
-    let error = |part: &str, problem: String| SceneError {
-        part: part.to_owned(),
-        problem: format!("{problem}. Example: {TRANSFORM_EXAMPLE}"),
+/// A request about one part, with its fields still to read.
+pub struct PartRequest {
+    /// The ID or alias.
+    pub part: String,
+    pub fields: Map<String, Value>,
+    example: &'static str,
+}
+
+impl PartRequest {
+    pub fn error(&self, code: ErrorCode, problem: &str) -> SceneError {
+        SceneError {
+            code,
+            part: format!("{:?}", self.part),
+            problem: format!("{problem}. Example: {}", self.example),
+        }
+    }
+
+    /// Reads a field that must be there.
+    pub fn required<'a, T>(
+        &'a self,
+        name: &str,
+        read: impl Fn(&'a Value) -> Option<T>,
+        expected: &str,
+    ) -> Result<T, SceneError> {
+        let value = self.fields.get(name).ok_or_else(|| {
+            self.error(ErrorCode::InvalidRequest, &format!("{name}: missing field"))
+        })?;
+        read(value).ok_or_else(|| {
+            let problem = format!("{name}: must be {expected}, got {value}");
+            self.error(ErrorCode::InvalidRequest, &problem)
+        })
+    }
+}
+
+/// Reads a request with `part_id` and maybe the fields in `known`.
+pub fn read_part_request(
+    json: &str,
+    known: &[&str],
+    example: &'static str,
+) -> Result<PartRequest, SceneError> {
+    let error = |problem: String| SceneError {
+        code: ErrorCode::InvalidRequest,
+        part: String::new(),
+        problem: format!("{problem}. Example: {example}"),
     };
     let request: Value =
-        serde_json::from_str(json).map_err(|cause| error("", describe_json_error(&cause)))?;
-    let Some(fields) = request.as_object() else {
-        return Err(error("", format!("must be an object, got {request}")));
+        serde_json::from_str(json).map_err(|cause| error(describe_json_error(&cause)))?;
+    let Value::Object(fields) = request else {
+        return Err(error(format!("must be an object, got {request}")));
     };
-    let part = read_text(fields, "part_id")
+    let part = read_text(&fields, "part_id")
         .and_then(|part| part.ok_or_else(|| "part_id: missing field".to_owned()))
-        .map_err(|problem| error("", problem))?;
-    let label = format!("{part:?}");
-    if let Some(unknown) = fields
-        .keys()
-        .find(|name| !TRANSFORM_FIELDS.contains(&name.as_str()))
-    {
-        let known = TRANSFORM_FIELDS.join(", ");
+        .map_err(error)?
+        .to_owned();
+    let request = PartRequest {
+        part,
+        fields,
+        example,
+    };
+    let mut names = request.fields.keys();
+    if let Some(unknown) = names.find(|name| *name != "part_id" && !known.contains(&&***name)) {
+        let known = [&["part_id"], known].concat().join(", ");
+        let problem = format!("{unknown}: unknown field, use only: {known}");
+        return Err(request.error(ErrorCode::InvalidRequest, &problem));
+    }
+    Ok(request)
+}
+
+/// Reads a request to transform a part.
+pub fn read_transform(json: &str) -> Result<TransformRequest, SceneError> {
+    let request = read_part_request(json, &TRANSFORM_FIELDS, TRANSFORM_EXAMPLE)?;
+    let error = |problem: String| request.error(ErrorCode::InvalidRequest, &problem);
+    let fields = &request.fields;
+    if fields.len() == 1 {
         return Err(error(
-            &label,
-            format!("{unknown}: unknown field, use only: {known}"),
+            "needs \"position\", \"rotation\" or \"scale\"".to_owned(),
         ));
     }
-    let transform = TransformRequest {
-        part: part.to_owned(),
-        position: read_vector(fields, "position", MAX_POSITION, "m")
-            .map_err(|problem| error(&label, problem))?,
-        rotation: read_vector(fields, "rotation", MAX_ROTATION, "degrees")
-            .map_err(|problem| error(&label, problem))?,
+    Ok(TransformRequest {
+        part: request.part.clone(),
+        position: read_vector(fields, "position", MAX_POSITION, "m").map_err(error)?,
+        rotation: read_vector(fields, "rotation", MAX_ROTATION, "degrees").map_err(error)?,
         scale: fields
             .get("scale")
             .map(|value| read_number(value, MIN_PERCENT, MAX_PERCENT, "%"))
             .transpose()
-            .map_err(|problem| error(&label, format!("scale: {problem}")))?,
-    };
-    if fields.len() == 1 {
-        return Err(error(
-            &label,
-            "needs \"position\", \"rotation\" or \"scale\"".to_owned(),
-        ));
-    }
-    Ok(transform)
+            .map_err(|problem| error(format!("scale: {problem}")))?,
+    })
 }
