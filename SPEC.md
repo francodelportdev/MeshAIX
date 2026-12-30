@@ -357,7 +357,8 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
       "part_ids": ["part_01JG7MB2"],
       "message": "'tapa' does not touch any other part. It follows 'cofre', 0.05 m down (-Z). To fix it, move 'tapa' 0.05 m down (-Z), for example with \"place\": { \"on\": \"cofre\" }"
     }
-  ]
+  ],
+  "warnings_left_out": 0
 }
 ```
 
@@ -367,6 +368,8 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 - `overlap`: una pieza queda casi toda dentro de otra. Avisa desde el 90 % de su volumen e informa el porcentaje y la salida más corta. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.
 - Cada aviso dice cuánto hay que mover la pieza y hacia dónde, y sugiere un `place` listo para enviar. Si el `place` ya es correcto pero la pieza se movió a mano, sugiere la `position` para `transform_part`.
 - Los avisos miran todo el modelo y no bloquean. Si la revisión pasa de 1 s, el cambio se aplica igual y un aviso `incomplete` dice que quedó sin terminar.
+- Van hasta 10 avisos por respuesta: primero los de las piezas del pedido, después los de las que se movieron con ellas y al final los demás. `warnings_left_out` dice cuántos quedaron afuera. Si hay un aviso `incomplete`, va antes que todos.
+- Varias piezas que se tocan entre sí y flotan juntas dan un solo aviso, con todos sus `part_ids`.
 - `transform_part` responde lo mismo.
 
 ### Ejemplo completo: cofre con tapa

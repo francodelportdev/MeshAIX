@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::alias::alias_of;
-use crate::checks::{Warning, check_parts, join_bounds};
+use crate::checks::{Warning, check_parts, join_bounds, limit_warnings};
 use crate::id::new_id;
 use crate::layout::{find_circle, place_parts, sort_bases_first};
 use crate::place::{Base, Place, read_place};
@@ -108,8 +108,10 @@ pub struct ChangedParts {
     pub parts: Vec<PartSummary>,
     /// The size of the whole model.
     pub model: Extent,
-    /// Possible mistakes in the whole model.
+    /// Possible mistakes in the whole model, up to 10. The parts that changed go first.
     pub warnings: Vec<Warning>,
+    /// How many more warnings there are.
+    pub warnings_left_out: usize,
 }
 
 /// How much space something takes in the model, in meters.
@@ -258,7 +260,7 @@ impl Scene {
             .filter(|index| !sent.iter().any(|(other, _)| other == index))
             .filter(|&index| parts[index].frame.pose() != self.parts[index].frame.pose())
             .map(|index| (index, false));
-        let summaries = sent
+        let summaries: Vec<PartSummary> = sent
             .iter()
             .copied()
             .chain(followers)
@@ -270,11 +272,15 @@ impl Scene {
                 mesh_changed,
             })
             .collect();
+        let ids: Vec<&str> = summaries.iter().map(|part| &*part.part_id).collect();
+        let (requested, moved) = ids.split_at(sent.len());
+        let (warnings, warnings_left_out) = limit_warnings(warnings, [requested, moved]);
         self.parts = parts;
         Ok(ChangedParts {
             parts: summaries,
             model: join_bounds(&bounds).into(),
             warnings,
+            warnings_left_out,
         })
     }
 

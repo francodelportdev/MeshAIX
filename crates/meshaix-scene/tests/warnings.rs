@@ -197,6 +197,63 @@ fn suggestions_work_with_turned_and_scaled_parts() {
     assert!((before.scale - after.scale).abs() < 1e-9);
 }
 
+/// A part with another one on it, so it counts as the model and the loose parts float.
+fn based_model() -> Vec<Value> {
+    let lid = json!({ "name": "Lid", "shape": { "op": "box", "size": [1, 1, 1] }, "place": { "on": "base" } });
+    vec![cube("Base", 5.0, [0.0; 3]), lid]
+}
+
+#[test]
+fn a_floating_group_warns_once_even_if_it_is_large() {
+    let mut parts = based_model();
+    parts.extend(
+        (0..12).map(|index| cube(&format!("Link {index}"), 1.0, [f64::from(index), 0.0, 10.0])),
+    );
+    let (_, changed) = open_parts(&json!(parts));
+    assert_eq!(only(&changed, WarningKind::Floating).part_ids.len(), 12);
+    assert_eq!(changed.warnings_left_out, 0);
+}
+
+#[test]
+fn gives_ten_warnings_with_the_changed_parts_first() {
+    let mut parts = based_model();
+    parts.extend((0..15).map(|index| {
+        cube(
+            &format!("Loose {index}"),
+            1.0,
+            [f64::from(index) * 2.0, 0.0, 10.0],
+        )
+    }));
+    parts.push(
+        json!({ "name": "Follower", "shape": { "op": "box", "size": [1, 1, 1] },
+        "place": { "on": "loose-14", "offset": [0, 0, 3] } }),
+    );
+    let (mut scene, changed) = open_parts(&json!(parts));
+    assert_eq!((changed.warnings.len(), changed.warnings_left_out), (10, 6));
+
+    let first_ids = |scene: &Scene, changed: &ChangedParts| {
+        assert_eq!((changed.warnings.len(), changed.warnings_left_out), (10, 6));
+        let alias = |index: usize| {
+            let id = &changed.warnings[index].part_ids[0];
+            scene.find(id).expect("part").alias.clone()
+        };
+        [alias(0), alias(1), alias(2)]
+    };
+    let request = json!({ "part_id": "loose-14", "rotation": [0, 0, 5] });
+    let changed = scene.transform_part(&request.to_string()).expect("turn");
+    assert_eq!(
+        first_ids(&scene, &changed),
+        ["loose-14", "follower", "loose-0"]
+    );
+
+    let request = json!({ "parts": [{ "part_id": "loose-12", "shape": { "op": "box", "size": [1, 1, 0.9], "position": [24, 0, 10] } }] });
+    let changed = scene.set_parts(&request.to_string()).expect("change");
+    assert_eq!(
+        first_ids(&scene, &changed),
+        ["loose-12", "loose-0", "loose-1"]
+    );
+}
+
 #[test]
 fn a_ball_in_the_air_inside_a_box_floats() {
     let (mut scene, changed) = open_parts(&json!([
