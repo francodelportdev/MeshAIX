@@ -3,17 +3,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { StrictMode, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
-import type { ChangedParts, PartSummary } from "../viewer/scene";
+import type { PartSummary } from "../viewer/scene";
 import type { Viewer } from "../viewer/Viewer";
 import { Editor } from "./Editor";
 
 interface Payload {
   request: string;
   names: Record<string, string>;
-  outcome: { answer: (outcome: { Ok: ChangedParts } | { Err: string }) => void };
+  outcome: {
+    answer: (outcome: { Ok: object } | { Err: { code: string; detail: string } }) => void;
+  };
 }
 
-const engine = vi.hoisted(() => ({ invoke: vi.fn(), isBroken: false, models: 0 }));
+const engine = vi.hoisted(() => ({ invoke: vi.fn(), isBroken: false, models: 0, isEdited: false }));
 
 vi.mock("../viewer/Viewer", () => ({
   Viewer: ({ parts, openedModels, onSelect }: ComponentProps<typeof Viewer>) => (
@@ -30,9 +32,13 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 /** Answers like the engine, with the translated names and an empty mesh. */
-function answer(_command: string, { request, names, outcome }: Payload): Promise<unknown> {
+function answer(command: string, { request, names, outcome }: Payload): Promise<unknown> {
   if (engine.isBroken) {
-    outcome.answer({ Err: "parts[0]: broken" });
+    outcome.answer({ Err: { code: "invalid_shape", detail: "parts[0]: broken" } });
+    return Promise.resolve();
+  }
+  if (command !== "open_parts") {
+    outcome.answer({ Ok: { parts: [], order: [], can_undo: false, can_redo: true } });
     return Promise.resolve();
   }
   const { parts } = JSON.parse(request) as { parts: { name: string }[] };
@@ -43,9 +49,13 @@ function answer(_command: string, { request, names, outcome }: Payload): Promise
         part_id: `part_${engine.models}_${index}`,
         name: names[name] ?? name,
         mesh_id: 1,
+        material: {},
       }) as PartSummary,
   );
-  outcome.answer({ Ok: { parts: summaries } as ChangedParts });
+  const order = summaries.map((part) => part.part_id);
+  outcome.answer({
+    Ok: { parts: summaries, order, can_undo: engine.isEdited, can_redo: false },
+  });
   return Promise.resolve();
 }
 
@@ -53,8 +63,8 @@ vi.mock("../window/useIsMaximized", () => ({ useIsMaximized: () => false }));
 vi.mock("../viewer/maix", () => ({ decodeMaix: () => ({}) }));
 vi.mock("../viewer/meshGeometry", () => ({ createMeshGeometry: () => ({ dispose: vi.fn() }) }));
 
-function openRequests(): unknown[] {
-  return engine.invoke.mock.calls.filter(([command]) => command === "open_parts");
+function requests(name: string): unknown[] {
+  return engine.invoke.mock.calls.filter(([command]) => command === name);
 }
 
 function openEditor(): void {
@@ -71,6 +81,7 @@ describe("editor", () => {
   beforeEach(() => {
     localStorage.clear();
     engine.isBroken = false;
+    engine.isEdited = false;
     engine.invoke.mockReset().mockImplementation((command: string, payload: Payload) => {
       if (command === "part_mesh") return Promise.resolve(new ArrayBuffer(1));
       return answer(command, payload);
@@ -89,7 +100,7 @@ describe("editor", () => {
     openEditor();
     await screen.findByRole("button", { name: "Cofre del tesoro" });
     expect(screen.getByText("Tapa")).toBeDefined();
-    expect(openRequests()).toHaveLength(1);
+    expect(requests("open_parts")).toHaveLength(1);
   });
 
   it("opens another example from the menu", async () => {
@@ -110,7 +121,7 @@ describe("editor", () => {
     await screen.findByRole("button", { name: "Sword" });
     expect(screen.getByText("Grip")).toBeDefined();
     expect(screen.queryByText("Empuñadura")).toBeNull();
-    expect(openRequests()).toHaveLength(3);
+    expect(requests("open_parts")).toHaveLength(3);
   });
 
   it("keeps the view and the selected part when the language changes", async () => {
@@ -143,6 +154,41 @@ describe("editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "English" }));
     await screen.findByRole("button", { name: "Sword" });
     expect(screen.getByText("Grip")).toBeDefined();
+  });
+
+  it("does not rename the parts of an example that was edited", async () => {
+    engine.isEdited = true;
+    openEditor();
+    fireEvent.click(await screen.findByRole("button", { name: "Cofre del tesoro" }));
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByRole("heading", { name: "Parts" })).toBeDefined();
+    expect(screen.getByText("Tapa")).toBeDefined();
+    expect(requests("open_parts")).toHaveLength(1);
+  });
+
+  it("undoes and redoes with the keyboard and the buttons", async () => {
+    engine.isEdited = true;
+    openEditor();
+    await screen.findByRole("button", { name: "Cofre del tesoro" });
+    const [undo, redo] = ["Deshacer", "Rehacer"].map((name) =>
+      screen.getByRole<HTMLButtonElement>("button", { name }),
+    );
+    expect([undo.disabled, redo.disabled]).toEqual([false, true]);
+    fireEvent.click(undo);
+    await waitFor(() => expect([undo.disabled, redo.disabled]).toEqual([true, false]));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "Z", ctrlKey: true, shiftKey: true });
+    expect(requests("undo")).toHaveLength(2);
+    expect(requests("redo")).toHaveLength(1);
+  });
+
+  it("leaves the shortcuts to a field while the user types", async () => {
+    openEditor();
+    await screen.findByRole("button", { name: "Cofre del tesoro" });
+    const field = document.body.appendChild(document.createElement("input"));
+    fireEvent.keyDown(field, { key: "z", ctrlKey: true });
+    field.remove();
+    expect(requests("undo")).toHaveLength(0);
   });
 
   it("closes the menu with Escape and gives the focus back", async () => {

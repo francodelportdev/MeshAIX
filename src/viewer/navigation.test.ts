@@ -12,6 +12,8 @@ const PART: ScenePart = {
   alias: "box",
   size: [1, 1, 1],
   pose: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+  material: { color: "#cccccc", metallic: 0, roughness: 0.5 },
+  isVisible: true,
   mirror: [],
   meshId: 1,
   geometry: new BoxGeometry(1, 1, 1),

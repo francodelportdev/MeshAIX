@@ -25,5 +25,12 @@
   "viewer.zoomIn": "Zoom in",
   "viewer.zoomOut": "Zoom out",
   "viewer.fit": "Fit view",
-  "viewer.autoRotate": "Auto-rotate"
+  "viewer.autoRotate": "Auto-rotate",
+  "history.undo": "Undo",
+  "history.redo": "Redo",
+  "error.change": "The change could not be made.",
+  "error.name": "That name does not work. Use at least one letter or number, and not only the word \"ground\".",
+  "error.unknownPart": "That part is no longer in the model.",
+  "error.cancelled": "The change was cancelled.",
+  "error.engine": "Something in the app failed. Restart it if it happens again."
 }

@@ -432,8 +432,14 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// The limits around some limits, of which there must be one or more.
+/// The limits around some limits. Without any, a model with no size at the origin.
 pub fn join_bounds(bounds: &[Bounds]) -> Bounds {
+    if bounds.is_empty() {
+        return Bounds {
+            min: [0.0; 3],
+            max: [0.0; 3],
+        };
+    }
     Bounds::around(bounds.iter().flat_map(|bounds| [bounds.min, bounds.max]))
 }
 

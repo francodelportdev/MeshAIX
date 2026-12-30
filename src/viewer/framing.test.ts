@@ -10,6 +10,8 @@ function boxPart(size: [number, number, number], position: [number, number, numb
     alias: "box",
     size,
     pose: { position, rotation: [0, 0, 0], scale: 1 },
+    material: { color: "#cccccc", metallic: 0, roughness: 0.5 },
+    isVisible: true,
     mirror: [],
     meshId: 1,
     geometry: new BoxGeometry(...size),

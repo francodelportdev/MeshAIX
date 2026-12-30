@@ -1,0 +1,45 @@
+{
+  "materials": {
+    "oak": { "color": "#9c6b3c", "metallic": 0, "roughness": 0.75 },
+    "dark-oak": { "color": "#5f3d24", "metallic": 0, "roughness": 0.8 },
+    "iron": { "color": "#5b5e62", "metallic": 0.9, "roughness": 0.55 },
+    "bronze": { "color": "#b9853f", "metallic": 0.9, "roughness": 0.35 },
+    "steel": { "color": "#c6cbd0", "metallic": 0.9, "roughness": 0.25 },
+    "ruby": { "color": "#9b1b30", "metallic": 0, "roughness": 0.1 }
+  },
+  "parts": {
+    "treasure-chest": {
+      "base": "dark-oak",
+      "body": "oak",
+      "corner-irons": "iron",
+      "lid": "oak",
+      "lid-straps": "iron",
+      "body-straps": "iron",
+      "lock-plate": "bronze",
+      "hasp": "bronze",
+      "left-handle": "iron",
+      "right-handle": "iron"
+    },
+    "tavern-table": {
+      "tabletop": "oak",
+      "battens": "dark-oak",
+      "apron": "dark-oak",
+      "leg-1": "dark-oak",
+      "leg-2": "dark-oak",
+      "leg-3": "dark-oak",
+      "leg-4": "dark-oak",
+      "left-stretcher": "dark-oak",
+      "right-stretcher": "dark-oak",
+      "crossbar": "oak"
+    },
+    "sword": {
+      "pommel": "bronze",
+      "gems": "ruby",
+      "grip": "dark-oak",
+      "guard": "bronze",
+      "blade": "steel"
+    },
+    "spoked-wheel": { "spoked-wheel": "oak" },
+    "vase": { "vase": "bronze" }
+  }
+}

@@ -1,9 +1,12 @@
+use std::collections::HashMap;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use meshaix_scene::{PartNames, Scene, SceneQueue};
+use meshaix_scene::{Material, OpenRequest, PartNames, Scene, SceneQueue};
+use serde_json::{Value, json};
 
 const SPANISH: &str = include_str!("../../../examples/names/es.json");
+const MATERIALS: &str = include_str!("../../../examples/materials.json");
 const MODELS: [&str; 3] = [
     include_str!("../../../examples/treasure-chest.json"),
     include_str!("../../../examples/tavern-table.json"),
@@ -12,7 +15,12 @@ const MODELS: [&str; 3] = [
 
 fn open(queue: &SceneQueue, model: &str, names: PartNames) -> Scene {
     let (reply, outcome) = channel();
-    queue.open_parts(model.to_owned(), names, move |result| {
+    let request = OpenRequest {
+        parts: model.to_owned(),
+        names,
+        ..Default::default()
+    };
+    queue.open(request, move |result| {
         reply.send(result).expect("reply");
     });
     let outcome = outcome.recv_timeout(Duration::from_secs(30));
@@ -48,4 +56,39 @@ fn keeps_the_names_without_a_translation() {
     let scene = open(&queue, MODELS[0], names);
     assert!(scene.find("tapa").is_some());
     assert!(scene.find("body").is_some());
+}
+
+#[test]
+fn every_part_of_the_examples_has_a_material_in_any_language() {
+    let file: Value = serde_json::from_str(MATERIALS).expect("materials");
+    let queue = SceneQueue::start().expect("queue");
+    let spanish: PartNames = serde_json::from_str(SPANISH).expect("names");
+    let examples = ["treasure-chest", "tavern-table", "sword"];
+    for (example, model) in examples.into_iter().zip(MODELS) {
+        let names: HashMap<String, String> =
+            serde_json::from_value(file["parts"][example].clone()).expect(example);
+        let materials: Vec<Value> = names
+            .iter()
+            .map(|(part, name)| {
+                let mut request = file["materials"][name].clone();
+                request["part_id"] = json!(part);
+                request
+            })
+            .collect();
+        for names in [PartNames::new(), spanish.clone()] {
+            let (reply, outcome) = channel();
+            let request = OpenRequest {
+                parts: model.to_owned(),
+                materials: materials.clone(),
+                names,
+            };
+            queue.open(request, move |result| reply.send(result).expect("reply"));
+            let outcome = outcome.recv_timeout(Duration::from_secs(30));
+            let response = outcome.expect("an answer").expect("a model");
+            assert!(!response.can_undo);
+            for part in response.changed.parts {
+                assert_ne!(part.material, Material::default(), "{}", part.alias);
+            }
+        }
+    }
 }

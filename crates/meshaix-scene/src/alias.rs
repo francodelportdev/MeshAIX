@@ -30,6 +30,21 @@ pub fn alias_of(name: &str) -> Result<String, String> {
     Ok(alias)
 }
 
+/// Adds a number to an alias if it is taken, such as `chest-2`.
+pub fn free_alias(alias: String, is_taken: impl Fn(&str) -> bool) -> String {
+    if !is_taken(&alias) {
+        return alias;
+    }
+    let mut number = 2;
+    loop {
+        let numbered = format!("{alias}-{number}");
+        if !is_taken(&numbered) {
+            return numbered;
+        }
+        number += 1;
+    }
+}
+
 fn is_accent(c: char) -> bool {
     ('\u{300}'..='\u{36f}').contains(&c)
 }

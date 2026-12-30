@@ -11,11 +11,7 @@ pub type PartNames = HashMap<String, String>;
 ///
 /// A name without a translation stays as it is.
 pub fn translate_names(request: &mut Value, names: &PartNames) {
-    // A name without an alias is rejected later, when the request is read.
-    let aliases: HashMap<String, String> = names
-        .iter()
-        .filter_map(|(old, new)| Some((alias_of(old).ok()?, alias_of(new).ok()?)))
-        .collect();
+    let aliases = translate_aliases(names);
     let Some(parts) = request.get_mut("parts").and_then(Value::as_array_mut) else {
         return;
     };
@@ -29,6 +25,22 @@ pub fn translate_names(request: &mut Value, names: &PartNames) {
             replace(place.get_mut(field), &aliases);
         }
     }
+}
+
+/// Changes the aliases in requests for the parts of an example, such as the ones of its materials.
+pub fn translate_references(requests: &mut [Value], names: &PartNames) {
+    let aliases = translate_aliases(names);
+    for request in requests {
+        replace(request.get_mut("part_id"), &aliases);
+    }
+}
+
+/// A name without an alias is left out. It is rejected later, when the request is read.
+fn translate_aliases(names: &PartNames) -> HashMap<String, String> {
+    names
+        .iter()
+        .filter_map(|(old, new)| Some((alias_of(old).ok()?, alias_of(new).ok()?)))
+        .collect()
 }
 
 fn replace(text: Option<&mut Value>, translations: &HashMap<String, String>) {

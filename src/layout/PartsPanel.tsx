@@ -1,5 +1,4 @@
 import { useI18n } from "../i18n/I18nContext";
-import { partColor } from "../viewer/partColor";
 import type { ScenePart } from "../viewer/scene";
 
 /** The left panel, with the parts of the model. */
@@ -14,12 +13,12 @@ export function PartsPanel({ parts }: { parts: ScenePart[] }) {
         {t("parts.title")}
       </h2>
       <ul>
-        {parts.map((part, index) => (
+        {parts.map((part) => (
           <li key={part.id} className="flex h-10 items-center gap-3 px-4">
             <span
               aria-hidden="true"
-              className="size-4 shrink-0 rounded"
-              style={{ background: partColor(index) }}
+              className="size-4 shrink-0 rounded border border-line"
+              style={{ background: part.material.color }}
             />
             <span className="truncate" title={part.name}>
               {part.name}

@@ -68,7 +68,7 @@ pub struct CopyOf {
 /// A recipe with everything built from it.
 #[derive(Clone, Debug)]
 pub struct Form {
-    pub recipe: Value,
+    pub recipe: Arc<Value>,
     /// How the shape is reflected after building the recipe.
     pub mirror: Mirror,
     /// Tells meshes apart. Copies share it, also when they are reflected.
@@ -84,7 +84,7 @@ impl Form {
     pub fn new(recipe: Value, solid: Solid) -> Self {
         static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
         Self {
-            recipe,
+            recipe: Arc::new(recipe),
             mirror: Mirror::default(),
             mesh_id: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
             mesh: Arc::new(shaded_mesh(&solid)),

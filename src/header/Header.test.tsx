@@ -14,11 +14,13 @@ function fakeSystemTheme(isDark: boolean): (isDark: boolean) => void {
   };
 }
 
+const HISTORY = { canUndo: false, canRedo: false, undo: vi.fn(), redo: vi.fn() };
+
 function open(): void {
   cleanup();
   render(
     <I18nProvider>
-      <Header projectName="Boat" isMaximized={false} onOpenExample={vi.fn()} />
+      <Header projectName="Boat" history={HISTORY} isMaximized={false} onOpenExample={vi.fn()} />
     </I18nProvider>,
   );
 }

@@ -2,9 +2,12 @@
 
 mod alias;
 mod checks;
+mod edit;
 mod form;
+mod history;
 mod id;
 mod layout;
+mod material;
 mod names;
 mod numbers;
 mod place;
@@ -16,10 +19,12 @@ mod suggestion;
 mod transform;
 
 pub use checks::{Warning, WarningKind};
+pub use edit::Edit;
 pub use form::{CopyOf, Mirror};
+pub use material::Material;
 pub use names::PartNames;
 pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
-pub use queue::SceneQueue;
-pub use request::SceneError;
+pub use queue::{OpenRequest, Response, SceneQueue};
+pub use request::{ErrorCode, SceneError};
 pub use scene::{Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartSummary, Scene};

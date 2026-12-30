@@ -10,11 +10,15 @@ import { useIsMaximized } from "../window/useIsMaximized";
 import { ErrorNotice } from "./ErrorNotice";
 import { InspectorPanel } from "./InspectorPanel";
 import { PartsPanel } from "./PartsPanel";
+import { useShortcuts } from "./useShortcuts";
 
 /** The main screen: the model in the center and its panels around it. */
 export function Editor() {
   const { language, t } = useI18n();
-  const { parts, openedModels, selectedId, selectPart, error, openParts } = useScene();
+  const scene = useScene();
+  const { parts, openedModels, selectedId, selectPart, error, history, isEdited, openModel } =
+    scene;
+  useShortcuts(history);
   const [projectName, setProjectName] = useState("");
   const isMaximized = useIsMaximized();
 
@@ -27,19 +31,23 @@ export function Editor() {
       latestExample.current = example;
       openLanguage.current = language;
       const name = t(example.label);
-      if (await openParts(JSON.stringify(example.content), PART_NAMES[language], isTranslation)) {
+      const { content, materials } = example;
+      if (await openModel({ content, materials, names: PART_NAMES[language] }, isTranslation)) {
         shownExample.current = example;
         setProjectName(name);
       }
     },
-    [language, openParts, t],
+    [language, openModel, t],
   );
 
   useEffect(() => {
     // React runs effects twice in development, and the engine must get only one request.
     if (openLanguage.current === language) return;
-    void openExample(latestExample.current, latestExample.current === shownExample.current);
-  }, [language, openExample]);
+    const isOpen = latestExample.current === shownExample.current;
+    // Names that the user may have changed stay as they are.
+    if (isOpen && isEdited) return;
+    void openExample(latestExample.current, isOpen);
+  }, [language, openExample, isEdited]);
 
   // Without the bar of the system, nothing else separates the window from the ones behind.
   const hasBorder = !isMaximized && !hasNativeButtons();
@@ -47,6 +55,7 @@ export function Editor() {
     <div className={`flex h-screen flex-col ${hasBorder ? "border border-line" : ""}`}>
       <Header
         projectName={projectName}
+        history={history}
         isMaximized={isMaximized}
         onOpenExample={(example) => void openExample(example)}
       />
@@ -59,7 +68,7 @@ export function Editor() {
             selectedId={selectedId}
             onSelect={selectPart}
           />
-          {error && <ErrorNotice detail={error} />}
+          {error && <ErrorNotice error={error} />}
         </main>
         <InspectorPanel part={parts.find((part) => part.id === selectedId)} />
       </div>

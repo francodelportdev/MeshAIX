@@ -7,7 +7,7 @@
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
 | `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
-| `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
+| `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages, and `materials.json` their materials. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
 | `src/examples` | The models of the Examples menu |
 | `src/header` | Top bar of the app, with the project menu |
 | `src/i18n` | Texts in each language, one JSON file per language |
@@ -57,18 +57,20 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `layout.rs` rejects circles, and places every part after its base. The `Frame` of a part is the frame of its base joined with its own, so a group moves, turns and scales together without touching any mesh.
 - `transform.rs` applies `transform_part`. It only changes the `Adjustment` of a part, which is kept apart from the recipe and the place. The adjustment is measured in the recipe coordinates of the base, and the scale is taken around the point that touches the base. That is why a group stays together when a recipe changes later. When a part changes its base, its own turn and scale are recalculated so it looks the same.
 - `checks.rs` looks for parts that float or are hidden inside others, after every change and in the whole model. It uses the real surfaces, because a turned or hollow part does not fill its box. `SurfaceTree` measures distances and is kept until a part moves. `ManifoldBackend` measures shared volumes, only for parts whose boxes overlap enough. The checks never block a change, and stop after 1 s. A response has up to 10 warnings, with the parts that changed first.
+- `edit.rs` has the list of changes, `Edit`, and the ones that do not touch shapes: material, name, visibility, deleting, placing on the floor and resetting.
 - `suggestion.rs` writes how to fix a warning, with a `place` that leaves the part exactly where it touches.
 - `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
 
 `SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.
 
-- `set_parts` and `transform_part` add a request to the queue.
+- `edit_scene` adds a change to the queue. Every change goes through it, whoever asks for it: the user now, and the agent in stage 2.
+- `undo` and `redo` go through the same queue. `History` keeps up to 100 copies of the model from before each step. Copies share their meshes, so a step only costs memory when it makes a new one. A request that fails, is cancelled or leaves the model as it was adds no step.
 - `cancel_parts` stops the running request and empties the queue. What was already applied stays.
-- `open_parts` cancels everything and starts a new model. It can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
+- `open_parts` cancels everything and starts a new model. It empties the history. It takes the materials as `set_material` requests, and can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
 
-These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale, and repeats its texture backwards so it does not read mirrored.
+These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the parts that changed or moved: their pose in the model, material, name and visibility. `order` lists every part, so the viewer knows which ones were deleted and where a restored one goes. `Scene::report_changes` compares two models, so undoing answers the same as any change. An error has a code, which the interface explains in plain words, and its detail in English. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale, and repeats its texture backwards so it does not read mirrored.
 
-The viewer gives each part a color from a fixed list until materials arrive in stage 1b. `testGrid.ts` draws a numbered grid over them to check the UVs, only when the app starts with `VITE_TEST_GRID=1`.
+`testGrid.ts` draws a numbered grid over the parts to check the UVs, only when the app starts with `VITE_TEST_GRID=1`.
 
 ### Viewer
 

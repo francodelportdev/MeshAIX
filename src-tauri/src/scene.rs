@@ -1,9 +1,18 @@
 use meshaix_geometry::encode_maix;
-use meshaix_scene::{ChangedParts, PartNames, SceneQueue};
+use meshaix_scene::{Edit, ErrorCode, OpenRequest, PartNames, Response, SceneError, SceneQueue};
+use serde::Serialize;
+use serde_json::Value;
 use tauri::State;
-use tauri::ipc::{Channel, Response};
+use tauri::ipc::{self, Channel};
 
-type Outcome = Result<ChangedParts, String>;
+type Outcome = Result<Response, Failure>;
+
+/// Why a request failed. The interface explains the code, and shows the detail folded.
+#[derive(Clone, Serialize)]
+pub struct Failure {
+    code: ErrorCode,
+    detail: String,
+}
 
 // These commands are not async, because async ones may start out of order.
 // They only queue the request, and the answer goes through the channel.
@@ -13,31 +22,46 @@ type Outcome = Result<ChangedParts, String>;
 pub fn open_parts(
     queue: State<'_, SceneQueue>,
     request: String,
+    materials: Vec<Value>,
     names: PartNames,
     outcome: Channel<Outcome>,
 ) {
-    queue.open_parts(request, names, move |result| {
-        send(&outcome, result.map_err(|error| error.to_string()));
-    });
+    let request = OpenRequest {
+        parts: request,
+        materials,
+        names,
+    };
+    queue.open(request, move |result| send(&outcome, result));
 }
 
-/// Creates or changes parts of the open model.
+/// Changes the open model. It is one step to undo.
 #[tauri::command]
-pub fn set_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
-    queue.set_parts(request, move |result| {
-        send(&outcome, result.map_err(|error| error.to_string()));
-    });
+pub fn edit_scene(
+    queue: State<'_, SceneQueue>,
+    edit: Edit,
+    request: String,
+    outcome: Channel<Outcome>,
+) {
+    queue.edit(edit, request, move |result| send(&outcome, result));
 }
 
-/// Moves, turns or scales a part and the ones that follow it.
+/// Goes back one step.
 #[tauri::command]
-pub fn transform_part(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
-    queue.transform_part(request, move |result| {
-        send(&outcome, result.map_err(|error| error.to_string()));
-    });
+pub fn undo(queue: State<'_, SceneQueue>, outcome: Channel<Outcome>) {
+    queue.undo(move |result| send(&outcome, result));
 }
 
-fn send(channel: &Channel<Outcome>, outcome: Outcome) {
+/// Repeats the last step that was undone.
+#[tauri::command]
+pub fn redo(queue: State<'_, SceneQueue>, outcome: Channel<Outcome>) {
+    queue.redo(move |result| send(&outcome, result));
+}
+
+fn send(channel: &Channel<Outcome>, result: Result<Response, SceneError>) {
+    let outcome = result.map_err(|error| Failure {
+        code: error.code,
+        detail: error.to_string(),
+    });
     if let Err(error) = channel.send(outcome) {
         eprintln!("could not answer a request: {error}");
     }
@@ -51,11 +75,14 @@ pub fn cancel_parts(queue: State<'_, SceneQueue>) {
 
 /// Sends a mesh in the MAIX binary format, or nothing if a later request already replaced it.
 #[tauri::command]
-pub async fn part_mesh(queue: State<'_, SceneQueue>, mesh_id: u64) -> Result<Response, String> {
+pub async fn part_mesh(
+    queue: State<'_, SceneQueue>,
+    mesh_id: u64,
+) -> Result<ipc::Response, String> {
     let scene = queue.scene();
     let Some(mesh) = scene.find_mesh(mesh_id) else {
-        return Ok(Response::new(Vec::new()));
+        return Ok(ipc::Response::new(Vec::new()));
     };
     let bytes = encode_maix(mesh).map_err(|error| error.to_string())?;
-    Ok(Response::new(bytes))
+    Ok(ipc::Response::new(bytes))
 }

@@ -390,7 +390,8 @@ Incluye las piezas enviadas, sus copias y las que se movieron por depender de el
 }
 ```
 
-- Para el visor, cada pieza lleva además su nombre, su posición, giro y escala en el modelo, cómo se refleja, y qué malla usa y si cambió. Una malla se envía una sola vez, aunque la usen varias piezas, y solo si no está ya en el visor.
+- Para el visor, cada pieza lleva además su nombre, su material, si está visible, su posición, giro y escala en el modelo, cómo se refleja, y qué malla usa y si cambió. Una malla se envía una sola vez, aunque la usen varias piezas, y solo si no está ya en el visor.
+- También para el visor, `order` lista los IDs de todas las piezas del modelo. Una que no está ahí se borró.
 - `followers`: cuando una pieza cambia de tamaño, lista las que la siguen, directamente o a través de otras, y conservaron el suyo. Trae sus medidas y a quién siguen, para que el agente revise si las ajusta. No incluye las que ya venían en el pedido ni las copias que cambiaron con su original. Con `transform_part` queda vacía, porque el grupo se escala entero.
 - Medidas y límites en metros, con todas las transformaciones aplicadas. `parts` trae los de cada pieza que cambió o se movió, y `model` los del modelo entero.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota. Se consideran en contacto hasta 1 mm de separación, o el 1 % de la medida más grande del modelo si es menos. El aviso mide hasta la pieza a la que sigue o, si no sigue a ninguna, hasta la más cercana.
@@ -399,7 +400,7 @@ Incluye las piezas enviadas, sus copias y las que se movieron por depender de el
 - Los avisos miran todo el modelo y no bloquean. Si la revisión pasa de 1 s, el cambio se aplica igual y un aviso `incomplete` dice que quedó sin terminar.
 - Van hasta 10 avisos por respuesta: primero los de las piezas del pedido, después los de las que se movieron con ellas y al final los demás. `warnings_left_out` dice cuántos quedaron afuera. Si hay un aviso `incomplete`, va antes que todos.
 - Varias piezas que se tocan entre sí y flotan juntas dan un solo aviso, con todos sus `part_ids`.
-- `transform_part` responde lo mismo.
+- Los demás comandos responden lo mismo, también deshacer y rehacer.
 
 ### Ejemplo completo: cofre con tapa
 
@@ -505,7 +506,9 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
 - Mientras el agente trabaja, el visor se puede mover pero el inspector queda en solo lectura, para no mezclar cambios.
-- Un pedido que no cambió nada no agrega un paso.
+- Un pedido que falla, se cancela o no cambia nada no agrega un paso, ni borra lo que se podía rehacer.
+- Deshacer una eliminación devuelve la pieza con su ID, su material y su lugar en el grupo, y las que la seguían la vuelven a seguir.
+- Deshacer y rehacer no mueven la cámara. La selección se conserva si la pieza todavía existe.
 - El historial guarda hasta 100 pasos y se vacía al abrir otro proyecto.
 - Atajos: `Ctrl+Z` deshace, `Ctrl+Shift+Z` rehace, `Ctrl+S` guarda, `Ctrl+O` abre y `Supr` elimina la pieza seleccionada. En macOS, con `Cmd`. No actúan mientras se escribe en un campo.
 
@@ -607,7 +610,7 @@ Tiempo real significa:
 - Inglés y español neutro, sin voseo. La primera vez usa el idioma del sistema; si no es ninguno de los dos, inglés. Se cambia desde el menú, sin reiniciar, y se recuerda.
 - Todo lo que ve el usuario está en los dos: menús, ayuda, avisos, errores y diálogos. Los textos van en archivos aparte, y una prueba falla si falta alguno.
 - Los errores se muestran en lenguaje simple, con el detalle técnico plegado.
-- Los ejemplos se abren con los nombres de sus piezas en el idioma elegido: Cofre o Chest. Al cambiar de idioma, un ejemplo abierto que no fue modificado también cambia su nombre y los de sus piezas. Si el usuario ya lo editó o lo guardó, no se renombra nada.
+- Los ejemplos se abren con los nombres de sus piezas en el idioma elegido: Cofre o Chest. Al cambiar de idioma, un ejemplo abierto que no fue modificado también cambia su nombre y los de sus piezas. Si el usuario ya lo editó o lo guardó, no se renombra nada; tampoco si deshizo todo pero todavía puede rehacer.
 - En español, los números llevan coma decimal. Los campos aceptan coma y punto.
 
 ## 9. Texturas y UV

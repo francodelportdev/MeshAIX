@@ -1,7 +1,7 @@
 use meshaix_geometry::Bounds;
 
 use crate::Part;
-use crate::layout::{base_frame, find_group, place_parts};
+use crate::layout::{base_frame, find_group, find_part_bases, place_parts};
 use crate::place::Base;
 use crate::pose::{Frame, Point, add, subtract};
 use crate::request::TransformRequest;
@@ -39,6 +39,16 @@ pub fn rescale_from_full_size(parts: &mut [Part], index: usize) {
     parts[index].adjustment.scale = 1.0;
     place_parts(parts);
     rescale(parts, index, scale);
+}
+
+/// Moves the whole group of a part until its lowest point touches the floor.
+pub fn move_to_floor(parts: &mut [Part], index: usize) {
+    let bases = find_part_bases(parts);
+    let root = std::iter::successors(Some(index), |&part| bases[part])
+        .last()
+        .unwrap_or(index);
+    let height = group_bounds(parts, root).min[2];
+    move_by(parts, root, [0.0, 0.0, -height]);
 }
 
 /// Scales a part around the point that must not move.

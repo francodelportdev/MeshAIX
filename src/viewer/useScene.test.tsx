@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PartSummary } from "./scene";
+import { useScene } from "./useScene";
+
+interface Sent {
+  command: string;
+  answer: (outcome: object) => void;
+}
+
+const sent = vi.hoisted((): Sent[] => []);
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (command: string, { outcome }: { outcome?: { answer: Sent["answer"] } }) => {
+    if (outcome) sent.push({ command, answer: outcome.answer });
+    return Promise.resolve(new ArrayBuffer(1));
+  },
+  Channel: class {
+    constructor(readonly answer: unknown) {}
+  },
+}));
+vi.mock("./maix", () => ({ decodeMaix: () => ({}) }));
+vi.mock("./meshGeometry", () => ({ createMeshGeometry: () => ({ dispose: vi.fn() }) }));
+
+const [BODY, LID] = ["body", "lid"].map(
+  (name, index) => ({ part_id: name, name, alias: name, mesh_id: index }) as PartSummary,
+);
+const MODEL = { content: {}, materials: [], names: {} };
+
+/** Answers the oldest request, as the engine does. */
+async function reply(parts: PartSummary[], order: string[], can_undo: boolean): Promise<void> {
+  await act(async () => {
+    sent.shift()?.answer({ Ok: { parts, order, can_undo, can_redo: !can_undo } });
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+}
+
+async function openScene() {
+  const { result } = renderHook(() => useScene());
+  act(() => void result.current.openModel(MODEL, false));
+  await reply([BODY, LID], ["body", "lid"], false);
+  return result;
+}
+
+describe("edited scene", () => {
+  beforeEach(() => {
+    sent.length = 0;
+  });
+
+  it("keeps the selection while the part exists, and the camera always", async () => {
+    const scene = await openScene();
+    act(() => scene.current.selectPart("lid"));
+    act(() => void scene.current.edit("delete_part", { part_id: "body" }));
+    await reply([], ["lid"], true);
+    expect(scene.current.selectedId).toBe("lid");
+    act(() => scene.current.history.undo());
+    await reply([BODY], ["body", "lid"], false);
+    expect(scene.current.parts.map((part) => part.id)).toEqual(["body", "lid"]);
+    expect(scene.current.selectedId).toBe("lid");
+
+    act(() => void scene.current.edit("delete_part", { part_id: "lid" }));
+    await reply([], ["body"], true);
+    expect(scene.current.selectedId).toBeNull();
+    expect(scene.current.openedModels).toBe(1);
+  });
+
+  it("counts as edited from the moment a change is sent", async () => {
+    const scene = await openScene();
+    act(() => scene.current.history.undo());
+    expect(scene.current.history.canUndo).toBe(false);
+    act(() => void scene.current.edit("reset_part", { part_id: "lid" }));
+    expect(scene.current.isEdited).toBe(true);
+  });
+
+  it("says nothing about a request that the user cancelled", async () => {
+    const scene = await openScene();
+    act(() => void scene.current.edit("reset_part", { part_id: "lid" }));
+    await act(async () => {
+      sent.shift()?.answer({ Err: { code: "cancelled", detail: "" } });
+      await Promise.resolve();
+    });
+    expect(scene.current.error).toBeNull();
+    act(() => void scene.current.edit("rename_part", { part_id: "lid", name: "?" }));
+    await act(async () => {
+      sent.shift()?.answer({ Err: { code: "invalid_name", detail: "name" } });
+      await Promise.resolve();
+    });
+    expect(scene.current.error).toEqual({ code: "invalid_name", detail: "name" });
+  });
+});
