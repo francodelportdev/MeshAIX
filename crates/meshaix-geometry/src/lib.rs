@@ -30,4 +30,4 @@ pub use recipe::{RecipeError, describe_json_error, parse_shape, read_shape};
 pub use shading::shaded_mesh;
 pub use shape::{Axis, ExtrudeProfile, Geometry, Shape};
 pub use solid::{Bounds, Solid, cuboid};
-pub use transform::Transform;
+pub use transform::{Matrix, Transform, rotate, rotation_degrees, rotation_matrix, transpose};

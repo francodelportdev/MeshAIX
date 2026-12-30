@@ -309,6 +309,7 @@ Cada pieza puede llevar `place`, que la ubica respecto de otra. Así el agente n
 - **Si cambia la receta de la base:** la app vuelve a ubicar las piezas que dependen de ella, en el mismo paso de deshacer. Solo cambia su posición, no su forma.
 - **Grupo:** las piezas con `place` siguen a su base. Al mover, girar o escalar la base con `transform_part` o el inspector, la transformación se aplica a todo el grupo, incluidas las piezas que dependen de otras del grupo. El piso no forma grupo.
 - Transformar una pieza que depende de otra no mueve a su base. Ese ajuste se suma a `place` y se conserva al volver a ubicar.
+- Si `set_parts` trae un `place` distinto, la pieza se ubica de nuevo sin contar cuánto se había movido a mano, y conserva su giro y su escala. Si trae el mismo `place`, no cambia nada.
 - En el inspector y en `transform_part`, la posición es la final en el modelo; el giro y la escala son los propios de la pieza, sin contar los de su base.
 - `"place": null` quita la relación y deja la pieza donde estaba, con el mismo giro y tamaño. Lo mismo pasa si se borra la base.
 - Una referencia inexistente o circular devuelve un error y no se aplica nada. Si no existe, el error lista los alias disponibles; si es circular, muestra el recorrido.
@@ -351,7 +352,7 @@ Incluye las piezas enviadas y las que se movieron por depender de ellas:
 }
 ```
 
-- Para el visor, cada pieza lleva además su posición y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que la posición.
+- Para el visor, cada pieza lleva además su posición, giro y escala en el modelo, y si cambió su malla. La malla se envía solo si cambió: una pieza que sigue a su base manda nada más que esos datos.
 - Medidas y límites en metros, con todas las transformaciones aplicadas.
 - `floating`: una pieza o un grupo de piezas no tiene contacto con el resto del modelo. El piso no cuenta: una espada sola no flota.
 - `overlap`: una pieza queda casi toda dentro de otra. Informa qué porcentaje. Superponerse un poco es normal, como una hoja dentro del mango, y no avisa.

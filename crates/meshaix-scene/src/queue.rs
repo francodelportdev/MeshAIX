@@ -5,9 +5,9 @@ use std::thread;
 
 use meshaix_geometry::Cancellation;
 
-use crate::{Scene, SceneError, SetPartsResponse};
+use crate::{ChangedParts, Scene, SceneError};
 
-type Outcome = Result<SetPartsResponse, SceneError>;
+type Outcome = Result<ChangedParts, SceneError>;
 
 /// Applies requests to the open model one by one, in the order they arrive.
 pub struct SceneQueue {
@@ -24,15 +24,16 @@ struct Entry {
 
 struct Job {
     request: String,
-    base: Base,
+    action: Action,
     cancellation: Cancellation,
     reply: Box<dyn FnOnce(Outcome) + Send>,
 }
 
-/// What a request changes.
-enum Base {
-    OpenModel,
-    EmptyModel,
+/// What a request does.
+enum Action {
+    OpenParts,
+    SetParts,
+    TransformPart,
 }
 
 impl SceneQueue {
@@ -60,14 +61,19 @@ impl SceneQueue {
 
     /// Queues a request to create or change parts, and returns without waiting.
     pub fn set_parts(&self, request: String, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).add(request, Base::OpenModel, reply);
+        lock(&self.entry).add(request, Action::SetParts, reply);
+    }
+
+    /// Queues a request to move, turn or scale a part and the ones that follow it.
+    pub fn transform_part(&self, request: String, reply: impl FnOnce(Outcome) + Send + 'static) {
+        lock(&self.entry).add(request, Action::TransformPart, reply);
     }
 
     /// Cancels everything and queues a request that replaces the whole model.
     pub fn open_parts(&self, request: String, reply: impl FnOnce(Outcome) + Send + 'static) {
         let mut entry = lock(&self.entry);
         entry.cancel();
-        entry.add(request, Base::EmptyModel, reply);
+        entry.add(request, Action::OpenParts, reply);
     }
 
     /// Stops the current request and empties the queue. Requests already applied stay.
@@ -77,10 +83,10 @@ impl SceneQueue {
 }
 
 impl Entry {
-    fn add(&self, request: String, base: Base, reply: impl FnOnce(Outcome) + Send + 'static) {
+    fn add(&self, request: String, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
         let job = Job {
             request,
-            base,
+            action,
             cancellation: self.cancellation.clone(),
             reply: Box::new(reply),
         };
@@ -107,11 +113,16 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
 
 fn run_job(job: &Job, scene: &Mutex<Scene>) -> Outcome {
     // Works on a copy, so the model can be read during a slow request.
-    let mut next = match job.base {
-        Base::OpenModel => lock(scene).clone(),
-        Base::EmptyModel => Scene::default(),
+    let mut next = match job.action {
+        Action::OpenParts => Scene::default(),
+        Action::SetParts | Action::TransformPart => lock(scene).clone(),
     };
-    let outcome = next.set_parts_unless(&job.request, &job.cancellation);
+    let outcome = match job.action {
+        Action::TransformPart => next.transform_part(&job.request),
+        Action::OpenParts | Action::SetParts => {
+            next.set_parts_unless(&job.request, &job.cancellation)
+        }
+    };
     if job.cancellation.is_cancelled() {
         return Err(SceneError::cancelled());
     }

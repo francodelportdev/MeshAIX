@@ -1,9 +1,9 @@
 use meshaix_geometry::encode_maix;
-use meshaix_scene::{SceneQueue, SetPartsResponse};
+use meshaix_scene::{ChangedParts, SceneQueue};
 use tauri::State;
 use tauri::ipc::{Channel, Response};
 
-type Outcome = Result<SetPartsResponse, String>;
+type Outcome = Result<ChangedParts, String>;
 
 // These commands are not async, because async ones may start out of order.
 // They only queue the request, and the answer goes through the channel.
@@ -20,6 +20,14 @@ pub fn open_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channe
 #[tauri::command]
 pub fn set_parts(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
     queue.set_parts(request, move |result| {
+        send(&outcome, result.map_err(|error| error.to_string()));
+    });
+}
+
+/// Moves, turns or scales a part and the ones that follow it.
+#[tauri::command]
+pub fn transform_part(queue: State<'_, SceneQueue>, request: String, outcome: Channel<Outcome>) {
+    queue.transform_part(request, move |result| {
         send(&outcome, result.map_err(|error| error.to_string()));
     });
 }

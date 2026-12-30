@@ -37,16 +37,17 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 
 - `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
 - `place.rs` reads `place` and finds a position from the limits of the part and its base. `on` is stored as the same alignment written with `to`.
-- `layout.rs` rejects circles, and places every part after its base. Moving a part never touches its mesh.
+- `layout.rs` rejects circles, and places every part after its base. The `Frame` of a part is the frame of its base joined with its own, so a group moves, turns and scales together without touching any mesh.
+- `transform.rs` applies `transform_part`. It only changes the `Adjustment` of a part, which is kept apart from the recipe and the place. The adjustment is measured in the recipe coordinates of the base, and the scale is taken around the point that touches the base. That is why a group stays together when a recipe changes later.
 - `id.rs` makes random IDs. They have an underscore and aliases never do, so they cannot be confused.
 
 `SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.
 
-- `set_parts` adds a request to the queue.
+- `set_parts` and `transform_part` add a request to the queue.
 - `cancel_parts` stops the running request and empties the queue. What was already applied stays.
 - `open_parts` cancels everything and starts a new model.
 
-These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the position of the parts that changed or moved. `useScene` then asks for the new meshes only, one `part_mesh` per part.
+These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the pose of the parts that changed or moved: position, turn and scale in the model. `useScene` then asks for the new meshes only, one `part_mesh` per part.
 
 The viewer gives each part a color from a fixed list until materials arrive in stage 1b.
 

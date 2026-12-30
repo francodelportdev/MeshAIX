@@ -14,6 +14,7 @@ pub fn run() {
             benchmark::benchmark_mesh,
             scene::open_parts,
             scene::set_parts,
+            scene::transform_part,
             scene::cancel_parts,
             scene::part_mesh
         ])

@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
-use meshaix_geometry::Bounds;
+use meshaix_geometry::{Bounds, rotate, rotation_matrix};
 
 use crate::Part;
 use crate::place::{Base, Place};
+use crate::pose::{Frame, add};
 
 const FLOOR_BOUNDS: Bounds = Bounds {
     min: [0.0; 3],
@@ -34,10 +35,7 @@ pub fn find_circle<'a>(
 
 /// Places every part again, each one after its base. There must be no circles.
 pub fn place_parts(parts: &mut [Part]) {
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
-    let places: Vec<Option<&Place>> = parts.iter().map(|part| part.place.as_ref()).collect();
-    let bases = find_bases(&ids, &places);
-
+    let bases = find_part_bases(parts);
     let mut is_placed = vec![false; parts.len()];
     for start in 0..parts.len() {
         let mut waiting = Vec::new();
@@ -48,14 +46,57 @@ pub fn place_parts(parts: &mut [Part]) {
             current = bases[part];
         }
         for part in waiting.into_iter().rev() {
-            let base = bases[part].map_or(FLOOR_BOUNDS, |base| parts[base].bounds());
-            let position = parts[part]
-                .place
-                .as_ref()
-                .map(|place| place.position(&parts[part].recipe_bounds, &base));
-            parts[part].position = position.unwrap_or(parts[part].position);
+            parts[part].frame = match bases[part].map(|base| &parts[base]) {
+                None => frame_in_base(&parts[part], &FLOOR_BOUNDS),
+                Some(base) => base
+                    .frame
+                    .join(&frame_in_base(&parts[part], &base.recipe_bounds)),
+            };
         }
     }
+}
+
+/// Finds where a part goes in the recipe coordinates of its base.
+///
+/// Scaling keeps the point that touches the base, so a new recipe still touches it.
+fn frame_in_base(part: &Part, base: &Bounds) -> Frame {
+    let adjustment = &part.adjustment;
+    let rotation = rotation_matrix(adjustment.rotation);
+    let (start, contact) = part.place.as_ref().map_or_else(Default::default, |place| {
+        (
+            place.position(&part.recipe_bounds, base),
+            place.contact(&part.recipe_bounds),
+        )
+    });
+    let kept = rotate(&rotation, contact).map(|value| value * (1.0 - adjustment.scale));
+    Frame {
+        position: add(add(start, adjustment.shift), kept),
+        rotation,
+        scale: adjustment.scale,
+    }
+}
+
+/// The frame a part is placed in, which is the model if it does not follow another part.
+pub fn base_frame(parts: &[Part], index: usize) -> Frame {
+    find_part_bases(parts)[index].map_or_else(Frame::model, |base| parts[base].frame.clone())
+}
+
+/// Lists a part and all the ones that follow it, directly or through others.
+pub fn find_group(parts: &[Part], index: usize) -> Vec<usize> {
+    let bases = find_part_bases(parts);
+    let mut group = vec![index];
+    let mut next = 0;
+    while let Some(&base) = group.get(next) {
+        group.extend((0..parts.len()).filter(|&part| bases[part] == Some(base)));
+        next += 1;
+    }
+    group
+}
+
+fn find_part_bases(parts: &[Part]) -> Vec<Option<usize>> {
+    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+    let places: Vec<Option<&Place>> = parts.iter().map(|part| part.place.as_ref()).collect();
+    find_bases(&ids, &places)
 }
 
 fn find_bases(ids: &[&str], places: &[Option<&Place>]) -> Vec<Option<usize>> {
