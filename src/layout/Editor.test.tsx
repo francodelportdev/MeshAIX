@@ -88,14 +88,26 @@ describe("editor", () => {
     expect(screen.queryByRole("group", { name: "Ejemplos" })).toBeNull();
   });
 
-  it("changes the language without renaming the open project", async () => {
+  it("translates the open example when the language changes", async () => {
     openEditor();
     fireEvent.click(await screen.findByRole("button", { name: "Cofre del tesoro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Espada" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Espada" }));
     fireEvent.click(screen.getByRole("button", { name: "English" }));
-    expect(screen.getByRole("heading", { name: "Parts" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Cofre del tesoro" })).toBeDefined();
-    expect(screen.getByText("Tapa")).toBeDefined();
-    expect(openRequests()).toHaveLength(1);
+    await screen.findByRole("button", { name: "Sword" });
+    expect(screen.getByText("Grip")).toBeDefined();
+    expect(screen.queryByText("Empuñadura")).toBeNull();
+    expect(openRequests()).toHaveLength(3);
+  });
+
+  it("translates the example picked last, although it was still opening", async () => {
+    openEditor();
+    fireEvent.click(await screen.findByRole("button", { name: "Cofre del tesoro" }));
+    fireEvent.click(screen.getByRole("button", { name: "Espada" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cofre del tesoro" }));
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    await screen.findByRole("button", { name: "Sword" });
+    expect(screen.getByText("Grip")).toBeDefined();
   });
 
   it("closes the menu with Escape and gives the focus back", async () => {
