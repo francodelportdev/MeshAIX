@@ -104,6 +104,6 @@ pub fn round_to_nanometers(value: f64) -> f64 {
 }
 
 /// Rounds to a fraction of a unit. Adding zero turns -0 into 0.
-fn round_to(value: f64, steps: f64) -> f64 {
+pub fn round_to(value: f64, steps: f64) -> f64 {
     (value * steps).round() / steps + 0.0
 }

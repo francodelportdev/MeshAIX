@@ -12,8 +12,28 @@ export interface Pose {
   scale: number;
 }
 
-/** A part named in the response of `set_parts`. */
-export interface PartSummary {
+/** How much space something takes in the model, in meters. */
+export interface Extent {
+  size: Vector;
+  bounds: { min: Vector; max: Vector };
+}
+
+/** A possible mistake in the model, which does not block a change. */
+export interface Warning {
+  type: "floating" | "overlap" | "incomplete";
+  part_ids: string[];
+  message: string;
+}
+
+/** The response of `set_parts` and `transform_part`. */
+export interface ChangedParts {
+  parts: PartSummary[];
+  model: Extent;
+  warnings: Warning[];
+}
+
+/** A part named in a response. */
+export interface PartSummary extends Extent {
   part_id: string;
   alias: string;
   pose: Pose;
@@ -24,6 +44,7 @@ export interface PartSummary {
 export interface ScenePart {
   id: string;
   alias: string;
+  size: Vector;
   pose: Pose;
   geometry: BufferGeometry;
 }
@@ -39,9 +60,10 @@ export function loadUpdates(
   fetchMesh: (partId: string) => Promise<ArrayBuffer>,
 ): Promise<PartUpdate[]> {
   return Promise.all(
-    parts.map(async ({ part_id, alias, pose, mesh_changed }) => ({
+    parts.map(async ({ part_id, alias, size, pose, mesh_changed }) => ({
       id: part_id,
       alias,
+      size,
       pose,
       geometry: mesh_changed ? createMeshGeometry(decodeMaix(await fetchMesh(part_id))) : null,
     })),

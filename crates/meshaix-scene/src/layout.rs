@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use meshaix_geometry::{Bounds, rotate, rotation_matrix};
+use meshaix_geometry::{Bounds, Matrix, rotate, rotation_matrix};
 
 use crate::Part;
 use crate::place::{Base, Place};
-use crate::pose::{Frame, add};
+use crate::pose::{Frame, Point, add};
 
 const FLOOR_BOUNDS: Bounds = Bounds {
     min: [0.0; 3],
@@ -62,18 +62,32 @@ pub fn place_parts(parts: &mut [Part]) {
 fn frame_in_base(part: &Part, base: &Bounds) -> Frame {
     let adjustment = &part.adjustment;
     let rotation = rotation_matrix(adjustment.rotation);
-    let (start, contact) = part.place.as_ref().map_or_else(Default::default, |place| {
-        (
-            place.position(&part.recipe_bounds, base),
-            place.contact(&part.recipe_bounds),
+    let start = part.place.as_ref().map_or_else(Default::default, |place| {
+        place_origin(
+            place,
+            &part.recipe_bounds,
+            base,
+            &rotation,
+            adjustment.scale,
         )
     });
-    let kept = rotate(&rotation, contact).map(|value| value * (1.0 - adjustment.scale));
     Frame {
-        position: add(add(start, adjustment.shift), kept),
+        position: add(start, adjustment.shift),
         rotation,
         scale: adjustment.scale,
     }
+}
+
+/// Finds where a place leaves the origin of a part that was turned and scaled.
+pub fn place_origin(
+    place: &Place,
+    part: &Bounds,
+    base: &Bounds,
+    rotation: &Matrix,
+    scale: f64,
+) -> Point {
+    let kept = rotate(rotation, place.contact(part)).map(|value| value * (1.0 - scale));
+    add(place.position(part, base), kept)
 }
 
 /// The frame a part is placed in, which is the model if it does not follow another part.
@@ -99,7 +113,8 @@ pub fn find_group(parts: &[Part], index: usize) -> Vec<usize> {
     group
 }
 
-fn find_part_bases(parts: &[Part]) -> Vec<Option<usize>> {
+/// Finds which part each one follows, if any.
+pub fn find_part_bases(parts: &[Part]) -> Vec<Option<usize>> {
     let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
     let places: Vec<Option<&Place>> = parts.iter().map(|part| part.place.as_ref()).collect();
     find_bases(&ids, &places)

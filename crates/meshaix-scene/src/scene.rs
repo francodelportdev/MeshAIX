@@ -1,16 +1,18 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use meshaix_geometry::{
-    Bounds, BuildLimits, Cancellation, Mesh, build_solid_within, read_shape, shaded_mesh,
+    Bounds, BuildLimits, Cancellation, Mesh, Solid, SurfaceTree, build_solid_within, read_shape,
+    shaded_mesh,
 };
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::alias::alias_of;
+use crate::checks::{Warning, check_parts, join_bounds};
 use crate::id::new_id;
 use crate::layout::{find_circle, place_parts, sort_bases_first};
 use crate::place::{Base, Place, read_place};
-use crate::pose::{Frame, Point, Pose};
+use crate::pose::{Frame, Point, Pose, round_to_nanometers, subtract};
 use crate::request::{Change, SceneError, Target, parse_request, read_changes, read_transform};
 use crate::transform::{keep_look, rescale_from_full_size, transform};
 
@@ -27,8 +29,8 @@ pub struct Part {
     pub recipe: Value,
     /// Shared between copies of the scene, because most changes keep most meshes.
     pub mesh: Arc<Mesh>,
-    /// The corners of the shape, exact, in recipe coordinates.
-    pub points: Arc<Vec<Point>>,
+    /// The exact shape, in recipe coordinates.
+    pub solid: Arc<Solid>,
     /// The limits of the shape in recipe coordinates.
     pub recipe_bounds: Bounds,
     /// How it follows another part.
@@ -37,6 +39,8 @@ pub struct Part {
     pub adjustment: Adjustment,
     /// Where the part ends up in the model. Calculated from the rest.
     pub frame: Frame,
+    /// Kept until the part moves or changes its shape, because it is slow to build.
+    surface: Arc<OnceLock<SurfaceTree>>,
 }
 
 /// How a part was moved, turned and scaled apart from its recipe and its place.
@@ -68,7 +72,16 @@ impl Part {
 
     /// The corners of the shape in the model.
     pub fn model_points(&self) -> impl Iterator<Item = Point> {
-        self.points.iter().map(|point| self.frame.apply(*point))
+        self.solid
+            .positions
+            .iter()
+            .map(|point| self.frame.apply(*point))
+    }
+
+    /// The surface of the part in the model, to measure distances.
+    pub(crate) fn surface(&self) -> &SurfaceTree {
+        self.surface
+            .get_or_init(|| SurfaceTree::new(&self.solid, |point| self.frame.apply(point)))
     }
 
     /// Stops following the base, without moving.
@@ -93,6 +106,34 @@ pub struct Scene {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ChangedParts {
     pub parts: Vec<PartSummary>,
+    /// The size of the whole model.
+    pub model: Extent,
+    /// Possible mistakes in the whole model.
+    pub warnings: Vec<Warning>,
+}
+
+/// How much space something takes in the model, in meters.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Extent {
+    pub size: Point,
+    pub bounds: Limits,
+}
+
+/// The lowest and the highest value on every axis.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Limits {
+    pub min: Point,
+    pub max: Point,
+}
+
+impl From<Bounds> for Extent {
+    fn from(Bounds { min, max }: Bounds) -> Self {
+        let [min, max] = [min, max].map(|point| point.map(round_to_nanometers));
+        Self {
+            size: subtract(max, min).map(round_to_nanometers),
+            bounds: Limits { min, max },
+        }
+    }
 }
 
 /// What changed in a part.
@@ -100,6 +141,8 @@ pub struct ChangedParts {
 pub struct PartSummary {
     pub part_id: String,
     pub alias: String,
+    #[serde(flatten)]
+    pub extent: Extent,
     pub pose: Pose,
     /// Tells whether the mesh is new. If not, only the pose may have changed.
     pub mesh_changed: bool,
@@ -117,7 +160,7 @@ struct Entry {
 struct BuiltShape {
     recipe: Value,
     mesh: Arc<Mesh>,
-    points: Arc<Vec<Point>>,
+    solid: Arc<Solid>,
     bounds: Bounds,
 }
 
@@ -173,20 +216,44 @@ impl Scene {
         }
 
         let sent: Vec<(usize, bool)> = targets.into_iter().zip(is_rebuilt).collect();
-        Ok(self.replace_parts(parts, &sent))
+        self.replace_parts(parts, &sent, cancellation)
     }
 
     /// Moves, turns or scales a part from a JSON request. The ones that follow it go with it.
     pub fn transform_part(&mut self, json: &str) -> Result<ChangedParts, SceneError> {
+        self.transform_part_unless(json, &Cancellation::default())
+    }
+
+    /// Like `transform_part`, but another thread can cancel it.
+    pub fn transform_part_unless(
+        &mut self,
+        json: &str,
+        cancellation: &Cancellation,
+    ) -> Result<ChangedParts, SceneError> {
         let request = read_transform(json)?;
         let index = self.find_index(&request.part)?;
         let mut parts = self.parts.clone();
         transform(&mut parts, index, &request);
-        Ok(self.replace_parts(parts, &[(index, false)]))
+        self.replace_parts(parts, &[(index, false)], cancellation)
     }
 
     /// Changes the list of parts, and reports the ones sent and the ones that moved.
-    fn replace_parts(&mut self, parts: Vec<Part>, sent: &[(usize, bool)]) -> ChangedParts {
+    fn replace_parts(
+        &mut self,
+        mut parts: Vec<Part>,
+        sent: &[(usize, bool)],
+        cancellation: &Cancellation,
+    ) -> Result<ChangedParts, SceneError> {
+        for (part, old) in parts.iter_mut().zip(&self.parts) {
+            if part.frame != old.frame || !Arc::ptr_eq(&part.solid, &old.solid) {
+                part.surface = Arc::default();
+            }
+        }
+        let warnings = check_parts(&parts, cancellation);
+        if cancellation.is_cancelled() {
+            return Err(SceneError::cancelled());
+        }
+        let bounds: Vec<Bounds> = parts.iter().map(Part::bounds).collect();
         let followers = (0..self.parts.len())
             .filter(|index| !sent.iter().any(|(other, _)| other == index))
             .filter(|&index| parts[index].frame.pose() != self.parts[index].frame.pose())
@@ -198,12 +265,17 @@ impl Scene {
             .map(|(index, mesh_changed)| PartSummary {
                 part_id: parts[index].id.clone(),
                 alias: parts[index].alias.clone(),
+                extent: bounds[index].into(),
                 pose: parts[index].frame.pose(),
                 mesh_changed,
             })
             .collect();
         self.parts = parts;
-        ChangedParts { parts: summaries }
+        Ok(ChangedParts {
+            parts: summaries,
+            model: join_bounds(&bounds).into(),
+            warnings,
+        })
     }
 
     /// Deletes a part. The ones placed on it stay where they are, without a base.
@@ -406,7 +478,7 @@ fn build_shapes(
                 recipe: recipe.clone(),
                 mesh: Arc::new(shaded_mesh(&solid)),
                 bounds: solid.bounds(),
-                points: Arc::new(solid.positions),
+                solid: Arc::new(solid),
             }))
         })
         .collect()
@@ -431,18 +503,19 @@ fn apply(parts: &mut Vec<Part>, target: usize, entry: Entry, shape: Option<Built
             alias: entry.alias,
             recipe: shape.recipe,
             mesh: shape.mesh,
-            points: shape.points,
+            solid: shape.solid,
             recipe_bounds: shape.bounds,
             place: entry.place,
             adjustment: Adjustment::default(),
             frame: Frame::model(),
+            surface: Arc::default(),
         }));
         return false;
     };
     if let Some(shape) = shape {
         part.recipe = shape.recipe;
         part.mesh = shape.mesh;
-        part.points = shape.points;
+        part.solid = shape.solid;
         part.recipe_bounds = shape.bounds;
     }
     if part.place == entry.place {

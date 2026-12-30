@@ -41,6 +41,19 @@ pub enum Align {
     After,
 }
 
+impl Align {
+    /// How it is written in a request.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Min => "min",
+            Self::Center => "center",
+            Self::Max => "max",
+            Self::Before => "before",
+            Self::After => "after",
+        }
+    }
+}
+
 impl Place {
     /// Finds the position of a part from the limits of its recipe and the ones of its base.
     pub fn position(&self, part: &Bounds, base: &Bounds) -> [f64; 3] {

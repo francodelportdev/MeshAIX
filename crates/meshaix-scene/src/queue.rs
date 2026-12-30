@@ -118,7 +118,7 @@ fn run_job(job: &Job, scene: &Mutex<Scene>) -> Outcome {
         Action::SetParts | Action::TransformPart => lock(scene).clone(),
     };
     let outcome = match job.action {
-        Action::TransformPart => next.transform_part(&job.request),
+        Action::TransformPart => next.transform_part_unless(&job.request, &job.cancellation),
         Action::OpenParts | Action::SetParts => {
             next.set_parts_unless(&job.request, &job.cancellation)
         }

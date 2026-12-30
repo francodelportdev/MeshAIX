@@ -1,6 +1,7 @@
 //! Parts of a model, their names and their IDs, independent of the app shell and the interface.
 
 mod alias;
+mod checks;
 mod id;
 mod layout;
 mod numbers;
@@ -9,10 +10,12 @@ mod pose;
 mod queue;
 mod request;
 mod scene;
+mod suggestion;
 mod transform;
 
+pub use checks::{Warning, WarningKind};
 pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
 pub use queue::SceneQueue;
 pub use request::SceneError;
-pub use scene::{Adjustment, ChangedParts, Part, PartSummary, Scene};
+pub use scene::{Adjustment, ChangedParts, Extent, Limits, Part, PartSummary, Scene};

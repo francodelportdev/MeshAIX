@@ -1,0 +1,9 @@
+{
+  "parts": [
+    {
+      "part_id": "latch",
+      "shape": { "op": "box", "size": [0.08, 0.02, 0.06] },
+      "place": { "to": "lid" }
+    }
+  ]
+}
