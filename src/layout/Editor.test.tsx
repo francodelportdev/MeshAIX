@@ -131,10 +131,10 @@ describe("editor", () => {
     const project = await screen.findByRole("button", { name: "Cofre del tesoro" });
     expect(screen.getByText("Haz clic en una pieza del modelo para seleccionarla.")).toBeDefined();
     fireEvent.click(screen.getByTestId("viewer"));
-    expect(screen.getByRole("heading", { name: "Tapa" })).toBeDefined();
+    expect(screen.getByDisplayValue("Tapa")).toBeDefined();
     fireEvent.click(project);
     fireEvent.click(screen.getByRole("button", { name: "English" }));
-    expect(await screen.findByRole("heading", { name: "Lid" })).toBeDefined();
+    expect(await screen.findByDisplayValue("Lid")).toBeDefined();
     expect(screen.getByTestId("viewer").textContent).toBe("1");
   });
 
@@ -175,7 +175,7 @@ describe("editor", () => {
     expect(lid.ariaCurrent).toBe("true");
     fireEvent.click(screen.getByTitle("Cuerpo"));
     expect(lid.ariaCurrent).toBe("false");
-    expect(screen.getByRole("heading", { name: "Cuerpo" })).toBeDefined();
+    expect(screen.getByDisplayValue("Cuerpo")).toBeDefined();
   });
 
   it("hides a part with a change of the model", async () => {
@@ -204,6 +204,25 @@ describe("editor", () => {
     fireEvent.keyDown(document.body, { key: "Z", ctrlKey: true, shiftKey: true });
     expect(requests("undo")).toHaveLength(2);
     expect(requests("redo")).toHaveLength(1);
+  });
+
+  it("deletes the selected part with the Delete key, once for each press", async () => {
+    openEditor();
+    await screen.findByTitle("Tapa");
+    fireEvent.keyDown(document.body, { key: "Delete" });
+    expect(requests("edit_scene")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("viewer"));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Nombre" }), { key: "Delete" });
+    fireEvent.keyDown(document.body, { key: "Delete", repeat: true });
+    expect(requests("edit_scene")).toHaveLength(0);
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Rugosidad" }), { key: "Delete" });
+    expect(engine.invoke).toHaveBeenLastCalledWith(
+      "edit_scene",
+      expect.objectContaining({
+        edit: "delete_part",
+        request: JSON.stringify({ part_id: `part_${engine.models}_3` }),
+      }),
+    );
   });
 
   it("leaves the shortcuts to a field while the user types", async () => {

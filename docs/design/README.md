@@ -130,6 +130,8 @@ Always describes the selected part. With nothing selected, show one line explain
 
 - The name is the only text the user edits. The alias is generated from it and changes with it; the ID never changes.
 - Hiding a part is saved in the project and is one undo step.
+- Enter or leaving the field confirms the name, as one undo step. Escape gives back the old one.
+- A name without letters or numbers is explained under the field, and what was typed stays. A repeated name is allowed, with a note under the field.
 
 **Sections,** each one collapsible. Remember which are open.
 
@@ -140,7 +142,7 @@ Always describes the selected part. With nothing selected, show one line explain
 | Advanced textures | Closed | Relief (normal), roughness and metal maps |
 | Geometry | Closed | Length × width × height, triangles |
 
-**Bottom:** Delete part, in `--danger`. No confirmation, because undo restores it.
+**Bottom:** Delete part, in `--danger`. No confirmation, because undo restores it. The next part in the list is selected, or the last one if there is no next.
 
 ### Finish presets
 
@@ -169,14 +171,15 @@ A preset is marked only when both values match. Moving a slider clears the mark.
 - Scaling keeps one point still: the center of the base for a whole group, or the contact point for a part placed on another. A table leg grows downward and does not go through the top.
 - "Place on floor" moves the whole group up or down until its lowest point touches the floor, as one undo step. It is disabled when the group already touches it.
 - Color multiplies the texture. White leaves it unchanged.
-- Changes show while dragging. One drag is one undo step.
+- Changes show while dragging. One drag is one undo step, and so is holding an arrow key on a control.
+- The color has a field for its code, and a button that opens a picker with its strength, brightness and hue.
 - While the agent works, the inspector is read-only (`SPEC.md` section 6).
 
 ### Help text
 
 The `?` button shows one short note per open section. The choice is remembered.
 
-- Material: "What the part looks like it is made of. Pick a texture; the finish sets how it reflects light."
+- Material: "What the part looks like it is made of. Pick a texture; the finish sets how it reflects light." Until textures arrive in stage 3, it does not mention them.
 - Size and position: "X is length, Y is width and Z is up. Measurements are in meters and turns in degrees."
 - Advanced textures: "Optional. They add detail without adding triangles: relief fakes dents, and the other two mark which areas shine or are metal."
 - Geometry: "Fewer triangles make the game run lighter."

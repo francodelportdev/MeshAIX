@@ -98,6 +98,16 @@ export function PartsPanel({
 }: PartActions & { parts: ScenePart[]; selectedId: string | null }) {
   const { t } = useI18n();
   const reachableId = selectedId ?? parts[0]?.id;
+  const listRef = useRef<HTMLUListElement>(null);
+  const focusedColumn = useRef<number | null>(null);
+
+  useEffect(() => {
+    // Deleting the focused row leaves the focus nowhere, and the arrows would stop working.
+    if (focusedColumn.current === null || document.activeElement !== document.body) return;
+    const row = parts.findIndex((part) => part.id === reachableId);
+    const target = listRef.current?.children[row]?.children[focusedColumn.current];
+    (target as HTMLElement | undefined)?.focus();
+  }, [parts, reachableId]);
 
   const handleKey = (event: KeyboardEvent<HTMLUListElement>) => {
     const rows = [...event.currentTarget.children];
@@ -119,7 +129,17 @@ export function PartsPanel({
       <h2 id="parts-title" className="px-4 pb-2 font-semibold">
         {t("parts.title")}
       </h2>
-      <ul className="min-h-0 flex-1 scroll-py-2 overflow-y-auto pb-4" onKeyDown={handleKey}>
+      <ul
+        ref={listRef}
+        className="min-h-0 flex-1 scroll-py-2 overflow-y-auto pb-4"
+        onKeyDown={handleKey}
+        onFocus={({ target }) => {
+          focusedColumn.current = [...(target.parentElement?.children ?? [])].indexOf(target);
+        }}
+        onBlur={() => {
+          focusedColumn.current = null;
+        }}
+      >
         {parts.map((part) => (
           <PartRow
             key={part.id}
