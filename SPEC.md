@@ -108,9 +108,10 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 | `delete_part` | `part_id` | Borra una pieza |
 | `assign_texture` | `part_id`, `texture_id`, `channel?`, `repeat?`, `rotation?` | Aplica una textura con todos sus mapas. Con `channel`, solo ese. `repeat` va de 0,25 a 12; 1 es el tamaño real |
 | `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
-| `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje |
+| `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje. Un eje `null` conserva su valor exacto |
 | `render_preview` | `view?` | Devuelve una imagen con 4 vistas: frente, derecha, atrás e izquierda, con la cámara un poco elevada. Con `view`, solo esa. Solo si el modelo acepta imágenes |
 
+- En `transform_part`, `{ "part_id": "cofre", "position": [null, 2, null] }` lleva el cofre a Y = 2 m sin tocar X ni Z. En `rotation` funciona igual.
 - **Comandos solo de la app:** renombrar, ocultar o mostrar, apoyar en el piso, restablecer, deshacer y rehacer. Pasan por la misma cola que las herramientas, pero en v0.1 no se ofrecen al agente.
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
 - Una pieza nueva es gris claro satinada, hasta que `set_material` diga otra cosa.
@@ -391,6 +392,7 @@ Incluye las piezas enviadas, sus copias y las que se movieron por depender de el
 ```
 
 - Para el visor, cada pieza lleva además su nombre, su material, si está visible, su posición, giro y escala en el modelo, cómo se refleja, y qué malla usa y si cambió. Una malla se envía una sola vez, aunque la usen varias piezas, y solo si no está ya en el visor.
+- Para el inspector, cada pieza lleva su giro y su escala propios, a qué pieza sigue y si se movió, giró o escaló a mano.
 - También para el visor, `order` lista los IDs de todas las piezas del modelo. Una que no está ahí se borró.
 - `followers`: cuando una pieza cambia de tamaño, lista las que la siguen, directamente o a través de otras, y conservaron el suyo. Trae sus medidas y a quién siguen, para que el agente revise si las ajusta. No incluye las que ya venían en el pedido ni las copias que cambiaron con su original. Con `transform_part` queda vacía, porque el grupo se escala entero.
 - Medidas y límites en metros, con todas las transformaciones aplicadas. `parts` trae los de cada pieza que cambió o se movió, y `model` los del modelo entero.

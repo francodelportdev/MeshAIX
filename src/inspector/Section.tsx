@@ -9,6 +9,7 @@ export function Section({
   name,
   title,
   help,
+  startsClosed = false,
   children,
 }: {
   /** Tells it apart from the others in the preferences. */
@@ -16,11 +17,15 @@ export function Section({
   title: string;
   /** What it is for, or null while the help is off. */
   help: string | null;
+  /** For what few people need. */
+  startsClosed?: boolean;
   children: ReactNode;
 }) {
   const contentId = useId();
   const preference = `inspector.${name}`;
-  const [isOpen, setIsOpen] = useState(() => readPreference(preference, STATES) !== "closed");
+  const [isOpen, setIsOpen] = useState(
+    () => (readPreference(preference, STATES) ?? (startsClosed ? "closed" : "open")) === "open",
+  );
   const Icon = isOpen ? ChevronDown : ChevronRight;
   return (
     <section className="border-b border-line px-4 py-2">

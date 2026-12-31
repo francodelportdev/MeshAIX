@@ -5,6 +5,7 @@ import { useI18n } from "../i18n/I18nContext";
 import type { Language } from "../i18n/languages";
 import { InspectorPanel } from "../inspector/InspectorPanel";
 import { useMaterialPreview } from "../inspector/useMaterialPreview";
+import { useTransformPreview } from "../inspector/useTransformPreview";
 import type { Navigation } from "../viewer/navigation";
 import { useScene } from "../viewer/useScene";
 import { Viewer } from "../viewer/Viewer";
@@ -20,7 +21,8 @@ export function Editor() {
   const scene = useScene();
   const { parts, openedModels, selectedId, selectPart, error, history, isEdited, openModel, edit } =
     scene;
-  const material = useMaterialPreview(parts, edit);
+  const transform = useTransformPreview(parts, scene);
+  const material = useMaterialPreview(transform.parts, edit);
   const deletePart = useCallback(
     (partId: string) => void edit("delete_part", { part_id: partId }),
     [edit],
@@ -83,7 +85,7 @@ export function Editor() {
         <main className="relative col-start-2 row-span-2 row-start-1 min-w-0 bg-viewport lg:row-span-1">
           <Viewer
             navigationRef={navigationRef}
-            parts={parts}
+            parts={transform.parts}
             triedMaterial={material.tried}
             openedModels={openedModels}
             selectedId={selectedId}
@@ -99,6 +101,10 @@ export function Editor() {
           onDelete={deletePart}
           onPreviewMaterial={material.preview}
           onCommitMaterial={material.commit}
+          transform={transform}
+          onPlaceOnFloor={(partId) => void edit("place_on_floor", { part_id: partId })}
+          onReset={(partId) => void edit("reset_part", { part_id: partId })}
+          onSelect={selectPart}
           onChangeMaterial={(partId, change) =>
             edit("set_material", { part_id: partId, ...change })
           }

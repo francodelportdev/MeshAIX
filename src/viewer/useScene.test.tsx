@@ -24,7 +24,14 @@ vi.mock("./maix", () => ({ decodeMaix: () => ({}) }));
 vi.mock("./meshGeometry", () => ({ createMeshGeometry: () => ({ dispose: vi.fn() }) }));
 
 const [BODY, LID] = ["body", "lid"].map(
-  (name, index) => ({ part_id: name, name, alias: name, mesh_id: index }) as PartSummary,
+  (name, index) =>
+    ({
+      part_id: name,
+      name,
+      alias: name,
+      mesh_id: index,
+      bounds: { min: [0, 0, 0] },
+    }) as PartSummary,
 );
 const MODEL = { content: {}, materials: [], names: {} };
 

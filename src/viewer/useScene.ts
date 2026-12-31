@@ -5,6 +5,7 @@ import {
   loadUpdates,
   mergeParts,
   type ChangedParts,
+  type PartPose,
   type PartUpdate,
   type ScenePart,
 } from "./scene";
@@ -81,6 +82,8 @@ export interface SceneView {
   openModel: (model: Model, keepsView: boolean) => Promise<boolean>;
   /** Queues a change of the model. Tells whether it is on screen. */
   edit: (edit: Edit, request: object) => Promise<boolean>;
+  /** Asks where `transform_part` would leave the parts, without changing them. Null if it fails. */
+  previewTransform: (request: object) => Promise<PartPose[] | null>;
   /** Stops the current request and empties the queue. */
   cancel: () => void;
 }
@@ -197,6 +200,15 @@ export function useScene(): SceneView {
       send("edit_scene", { edit: kind, request: JSON.stringify(request) }),
     [send],
   );
+  const previewTransform = useCallback(async (request: object) => {
+    try {
+      return await invoke<PartPose[]>("preview_transform", { request: JSON.stringify(request) });
+    } catch (cause) {
+      const isFailure = typeof cause === "object" && cause !== null && "code" in cause;
+      setError(isFailure ? (cause as SceneError) : engineFailure(cause));
+      return null;
+    }
+  }, []);
   const undo = useCallback(() => void send("undo", {}), [send]);
   const redo = useCallback(() => void send("redo", {}), [send]);
   const history = useMemo(() => ({ ...steps, undo, redo }), [steps, undo, redo]);
@@ -216,6 +228,7 @@ export function useScene(): SceneView {
     isEdited: steps.canUndo || steps.canRedo || pendingEdits > 0,
     openModel,
     edit,
+    previewTransform,
     cancel,
   };
 }

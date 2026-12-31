@@ -11,7 +11,8 @@ pub fn transform(parts: &mut [Part], index: usize, request: &TransformRequest) {
     if let Some(rotation) = request.rotation {
         // The turn is around the origin of the recipe, so that point must not move.
         let origin = parts[index].frame.position;
-        parts[index].adjustment.rotation = rotation;
+        let current = parts[index].adjustment.rotation;
+        parts[index].adjustment.rotation = fill_axes(rotation, current);
         place_parts(parts);
         let moved = parts[index].frame.position;
         move_by(parts, index, subtract(origin, moved));
@@ -21,8 +22,17 @@ pub fn transform(parts: &mut [Part], index: usize, request: &TransformRequest) {
     }
     if let Some(position) = request.position {
         let current = parts[index].frame.position;
-        move_by(parts, index, subtract(position, current));
+        move_by(
+            parts,
+            index,
+            subtract(fill_axes(position, current), current),
+        );
     }
+}
+
+/// Takes the axes that are missing from the current ones.
+fn fill_axes(axes: [Option<f64>; 3], current: Point) -> Point {
+    std::array::from_fn(|axis| axes[axis].unwrap_or(current[axis]))
 }
 
 /// Turns and scales a part so it looks as it did in `old`, although it has another base.

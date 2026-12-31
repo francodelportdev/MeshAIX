@@ -25,6 +25,7 @@ pub fn run() {
             scene::redo,
             scene::cancel_parts,
             scene::part_mesh,
+            scene::preview_transform,
             window::show_window
         ])
         .run(tauri::generate_context!())

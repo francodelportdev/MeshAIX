@@ -27,4 +27,6 @@ pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
 pub use queue::{OpenRequest, Response, SceneQueue};
 pub use request::{ErrorCode, SceneError};
-pub use scene::{Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartSummary, Scene};
+pub use scene::{
+    Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartPose, PartSummary, Scene,
+};

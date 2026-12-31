@@ -170,6 +170,11 @@ A preset is marked only when both values match. Moving a slider clears the mark.
 - Position is where the part ends up in the model. Rotation and scale are its own, without those of the part it is placed on.
 - Scaling keeps one point still: the center of the base for a whole group, or the contact point for a part placed on another. A table leg grows downward and does not go through the top.
 - "Place on floor" moves the whole group up or down until its lowest point touches the floor, as one undo step. It is disabled when the group already touches it.
+- Numbers are shown rounded: 3 decimals for meters and 1 for degrees and percent, with the decimal sign of the language. The exact value stays until the user changes that field, and changing one axis does not touch the others.
+- Number fields take a comma or a point. Enter or leaving the field confirms, Escape cancels, and the up and down arrows add or take 0.01 m, 1° or 1%. A wrong text stays, with the problem below.
+- A part placed on another says so, such as "Follows: Body". Clicking the name selects that part.
+- Length, width and height are those of the part with its scale. Turning it does not change them.
+- The reset button is disabled when nothing was moved, turned or scaled by hand.
 - Color multiplies the texture. White leaves it unchanged.
 - Changes show while dragging. One drag is one undo step, and so is holding an arrow key on a control.
 - The color has a field for its code, and a button that opens a picker with its strength, brightness and hue.

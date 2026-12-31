@@ -13,7 +13,8 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec2 spot;
 
   void main() {
-    spot = uv;
+    // The image is seen from below, so its front and back are swapped.
+    spot = vec2(uv.x, 1.0 - uv.y);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
