@@ -1,6 +1,6 @@
 import { BoxGeometry, PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { fitDistance, floorGrid, modelCorners } from "./framing";
+import { fitDistance, floorGrid, modelCorners, sphereAround } from "./framing";
 import type { ScenePart } from "./scene";
 
 function boxPart(size: [number, number, number], position: [number, number, number]): ScenePart {
@@ -25,6 +25,13 @@ const MODELS = {
 };
 
 describe("framing", () => {
+  it("fits every corner in the sphere the shadows cover", () => {
+    const corners = modelCorners(Object.values(MODELS));
+    const { center, radius } = sphereAround(corners);
+    const farthest = Math.max(...corners.map((corner) => corner.distanceTo(center)));
+    expect(radius).toBeCloseTo(farthest);
+  });
+
   it("turns the model so Z looks up", () => {
     const heights = modelCorners([MODELS.sword]).map(({ y }) => y);
     expect(Math.min(...heights)).toBeCloseTo(0);

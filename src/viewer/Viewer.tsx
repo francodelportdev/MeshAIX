@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { MathUtils, type Texture } from "three";
-import { FloorGrid } from "./FloorGrid";
+import { AdaptiveResolution } from "./AdaptiveResolution";
+import { ModelStage } from "./ModelStage";
 import { Z_UP_TO_Y_UP } from "./framing";
 import { ModelSummary } from "./ModelSummary";
 import type { Navigation } from "./navigation";
 import { meshScale, textureRepeat, type Axis, type Pose, type ScenePart } from "./scene";
 import { SelectionOutline } from "./SelectionOutline";
 import { createTestGrid } from "./testGrid";
+import { faithfulToneMapping } from "./toneMapping";
 import { ViewButtons } from "./ViewButtons";
 import { ViewNavigation } from "./ViewNavigation";
 
 // The default of 75 degrees stretches what is near the borders.
 const FIELD_OF_VIEW = 40;
+
+const RENDERING = { toneMapping: faithfulToneMapping() };
 
 type MaterialValues = { color: string; metalness: number; roughness: number };
 
@@ -55,6 +59,8 @@ function PartMesh({
       position={pose.position}
       rotation={pose.rotation.map(MathUtils.degToRad) as Pose["rotation"]}
       scale={meshScale(pose.scale, mirror)}
+      castShadow
+      receiveShadow
     >
       {texture ? (
         <TexturedMaterial texture={texture} scale={pose.scale} mirror={mirror} material={values} />
@@ -86,10 +92,13 @@ export function Viewer({
   return (
     // Without the wrapper, the canvas would keep the panels from getting narrower.
     <div className="absolute inset-0">
-      <Canvas frameloop="demand" camera={{ fov: FIELD_OF_VIEW }}>
-        <ambientLight intensity={0.6} />
-        <directionalLight position={[3, 5, 4]} intensity={2} />
-        <FloorGrid parts={visibleParts} />
+      <Canvas
+        frameloop="demand"
+        shadows="percentage"
+        gl={RENDERING}
+        camera={{ fov: FIELD_OF_VIEW }}
+      >
+        <ModelStage parts={visibleParts} />
         <group rotation={Z_UP_TO_Y_UP}>
           {visibleParts.map((part) => (
             <PartMesh
@@ -107,6 +116,7 @@ export function Viewer({
           isRotating={isRotating}
           onPick={onSelect}
         />
+        <AdaptiveResolution key={openedModels} model={visibleParts} />
       </Canvas>
       <ModelSummary parts={parts} />
       <ViewButtons
