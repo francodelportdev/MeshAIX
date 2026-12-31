@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { isMac } from "../window/platform";
 
-function isTyping(target: EventTarget | null): boolean {
+/** Tells whether the keys are for a field, and not for shortcuts. */
+export function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || target.matches("input:not([type=range]), textarea, select"))

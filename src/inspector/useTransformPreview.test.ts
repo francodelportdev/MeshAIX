@@ -5,7 +5,9 @@ import type { PartPose, Pose, ScenePart } from "../viewer/scene";
 import { useTransformPreview } from "./useTransformPreview";
 
 const pose = (scale: number): Pose => ({ position: [0, 0, 0], rotation: [0, 0, 0], scale });
-const PARTS = ["base", "lid", "other"].map((id) => ({ id, pose: pose(1) }) as ScenePart);
+const PARTS = ["base", "lid", "other"].map(
+  (id) => ({ id, pose: pose(1), ownRotation: [10, 0, 0], ownScale: 1 }) as unknown as ScenePart,
+);
 
 /** An engine that answers when the test says. */
 function open() {
@@ -35,6 +37,15 @@ it("moves the whole group, and asks only for the last change while the engine is
     [{ part_id: "base", scale: 110 }],
     [{ part_id: "base", scale: 130 }],
   ]);
+});
+
+it("shows the turn and scale that are being tried in the part, and not in its group", () => {
+  const { result } = open();
+  act(() => result.current.preview("base", { rotation: [null, 45, null] }));
+  expect(result.current.parts.map((part) => part.ownRotation[1])).toEqual([45, 0, 0]);
+  expect(result.current.parts[0].ownRotation[0]).toBe(10);
+  act(() => result.current.preview("base", { scale: 150 }));
+  expect(result.current.parts.map((part) => part.ownScale)).toEqual([1.5, 1, 1]);
 });
 
 it("ignores an answer that arrives after cancelling", async () => {

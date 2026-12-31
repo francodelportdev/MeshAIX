@@ -4,13 +4,16 @@ import { useI18n } from "../i18n/I18nContext";
 import type { MessageKey } from "../i18n/languages";
 import type { Navigation } from "./navigation";
 
-function ViewButton({
+/** A button over the 3D view. */
+export function ViewButton({
   label,
+  shortcut,
   Icon,
   isPressed,
   onClick,
 }: {
   label: MessageKey;
+  shortcut?: string;
   Icon: LucideIcon;
   /** Only for the buttons that stay on. */
   isPressed?: boolean;
@@ -21,7 +24,8 @@ function ViewButton({
     <button
       aria-label={t(label)}
       aria-pressed={isPressed}
-      title={t(label)}
+      aria-keyshortcuts={shortcut}
+      title={shortcut ? `${t(label)} (${shortcut})` : t(label)}
       className="grid size-11 place-items-center rounded-lg border border-line bg-panel text-muted hover:text-text aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-text"
       onClick={onClick}
     >

@@ -68,6 +68,20 @@ On battery the laptop is slower. Without load, orbiting gave 55 FPS and the reso
 
 The app was also checked frame by frame through 14 changes, in a build that pretended to be slow: no empty frame, and the edges of the model moved less than 0.2% of the width. The frame of a change took between 17 and 78 ms, including the time to read it for the check.
 
+## Dragging the handles
+
+Measured on 2026-12-31 in the real app, with the engine calculating each position. The view had 1460x1484 pixels, and its resolution was never lowered. Median of three 20-second runs.
+
+| Model | Drag | FPS | p95 frame | Frames over 33 ms | Positions per second | Answer of the engine |
+|---|---|---|---|---|---|---|
+| Chest, 52 triangles | Move the whole group | 59.9 | 18 ms | 0.1% | 59.9 | 4 ms |
+| 50 parts, 108,204 triangles | Move the whole group | 59.4 | 21 ms | 0.1% | 59.4 | 13 ms |
+| 50 parts, 108,204 triangles | Turn the whole group | 59.1 | 22 ms | 0.1% | 59.1 | 13 ms |
+| 50 parts, 108,204 triangles | Scale the whole group | 59.8 | 21 ms | 0.1% | 59.6 | 13 ms |
+| 50 parts, 108,204 triangles | Move one part | 59.7 | 21 ms | 0.2% | 59.6 | 12 ms |
+
+The view was smaller than in the tables above, so do not compare them.
+
 ## Conditions
 
 Fedora 45, Intel HD Graphics 520, WebKitGTK, release build, laptop plugged in, `throughput-performance` power profile, canvas of 2560x1600 pixels, Firefox closed. Measured in a GNOME session without a physical screen, unlike the [stage 0 results](../stage-0-results.md), so compare only with the values on this page. To repeat it, follow the steps there.

@@ -4,7 +4,8 @@ import { meshScale, type ScenePart } from "./scene";
 /** Turns the model, which has Z up, to the axes of Three.js, which have Y up. */
 export const Z_UP_TO_Y_UP: [x: number, y: number, z: number] = [-Math.PI / 2, 0, 0];
 
-const TO_VIEW = new Matrix4().makeRotationFromEuler(new Euler(...Z_UP_TO_Y_UP));
+/** The same turn as a matrix. */
+export const TO_VIEW = new Matrix4().makeRotationFromEuler(new Euler(...Z_UP_TO_Y_UP));
 
 /** What the camera sees: half of its angles, as tangents. */
 export interface Lens {

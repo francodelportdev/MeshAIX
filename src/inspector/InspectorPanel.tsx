@@ -107,7 +107,6 @@ function PartInspector({
       <PlacementSection
         part={part}
         parts={parts}
-        triedScale={transform.tried?.partId === id ? transform.tried.change.scale : undefined}
         isHelpOn={isHelpOn}
         onPreview={(change) => transform.preview(id, change)}
         onCancel={transform.cancel}

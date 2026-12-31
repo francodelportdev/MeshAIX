@@ -19,7 +19,7 @@ interface Payload {
 const engine = vi.hoisted(() => ({ invoke: vi.fn(), isBroken: false, models: 0, isEdited: false }));
 
 vi.mock("../viewer/Viewer", () => ({
-  Viewer: ({ parts, openedModels, onSelect }: ComponentProps<typeof Viewer>) => (
+  Viewer: ({ transform: { parts }, openedModels, onSelect }: ComponentProps<typeof Viewer>) => (
     <button data-testid="viewer" onClick={() => onSelect(parts[3].id)}>
       {openedModels}
     </button>
