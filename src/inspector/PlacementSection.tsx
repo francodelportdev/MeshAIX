@@ -6,7 +6,7 @@ import { formatNumber } from "./number";
 import { NumberField, type NumberKind } from "./NumberField";
 import { Section } from "./Section";
 import { Range } from "./Slider";
-import type { TransformChange } from "./useTransformPreview";
+import { changeAxis, type TransformChange } from "./useTransformPreview";
 
 const AXES = [
   { name: "X", color: "text-axis-x" },
@@ -48,10 +48,6 @@ export interface PlacementActions {
   onPlaceOnFloor: () => void;
   onReset: () => void;
   onSelect: (partId: string) => void;
-}
-
-function changeAxis(axis: number, value: number): [number | null, number | null, number | null] {
-  return [axis === 0 ? value : null, axis === 1 ? value : null, axis === 2 ? value : null];
 }
 
 /** Three fields, one for each axis. */
@@ -110,7 +106,6 @@ function AxisFields({
 export function PlacementSection({
   part,
   parts,
-  triedScale,
   isHelpOn,
   onPlaceOnFloor,
   onReset,
@@ -120,14 +115,12 @@ export function PlacementSection({
 }: PlacementActions & {
   part: ScenePart;
   parts: ScenePart[];
-  /** The scale that is being tried, in percent. */
-  triedScale: number | undefined;
   isHelpOn: boolean;
 }) {
   const { language, t } = useI18n();
   const { onPreview, onCancel, onCommit } = changes;
   const base = parts.find((other) => other.id === part.follows);
-  const scale = triedScale ?? part.ownScale * 100;
+  const scale = part.ownScale * 100;
   const scaleText = formatNumber(scale, SCALE.decimals, language);
   return (
     <Section

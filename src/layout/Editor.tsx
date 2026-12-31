@@ -85,7 +85,7 @@ export function Editor() {
         <main className="relative col-start-2 row-span-2 row-start-1 min-w-0 bg-viewport lg:row-span-1">
           <Viewer
             navigationRef={navigationRef}
-            parts={transform.parts}
+            transform={transform}
             triedMaterial={material.tried}
             openedModels={openedModels}
             selectedId={selectedId}

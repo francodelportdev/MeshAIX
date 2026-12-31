@@ -4,6 +4,11 @@ import type { SceneView } from "../viewer/useScene";
 
 type Axes = [x: number | null, y: number | null, z: number | null];
 
+/** Builds the axes of a change that touches only one, from 0 to 2. */
+export function changeAxis(axis: number, value: number): Axes {
+  return [axis === 0 ? value : null, axis === 1 ? value : null, axis === 2 ? value : null];
+}
+
 /** A change as `transform_part` takes it. An axis that is null keeps its exact value. */
 export interface TransformChange {
   /** Meters in the model. */
@@ -32,6 +37,16 @@ export interface TransformPreview {
   release: () => void;
   /** Makes a change, as one step to undo. Tells whether it could. */
   commit: (partId: string, change: TransformChange) => Promise<boolean>;
+}
+
+/** Writes the turn and scale that are being tried in the part, so everything shows the same. */
+function withOwnValues(part: ScenePart, { rotation, scale }: TransformChange): ScenePart {
+  const [x, y, z] = part.ownRotation;
+  return {
+    ...part,
+    ownRotation: [rotation?.[0] ?? x, rotation?.[1] ?? y, rotation?.[2] ?? z],
+    ownScale: scale === undefined ? part.ownScale : scale / 100,
+  };
 }
 
 /** Shows where a change leaves a part and its group. The engine calculates it, so it is exact. */
@@ -93,10 +108,17 @@ export function useTransformPreview(
     void commit(dragged.partId, dragged.change);
   }, [commit]);
 
-  const shown = useMemo(
+  const moved = useMemo(
     () =>
       poses ? parts.map((part) => ({ ...part, pose: poses.get(part.id) ?? part.pose })) : parts,
     [parts, poses],
+  );
+  const shown = useMemo(
+    () =>
+      tried
+        ? moved.map((part) => (part.id === tried.partId ? withOwnValues(part, tried.change) : part))
+        : moved,
+    [moved, tried],
   );
   return { tried, parts: shown, preview, cancel, release, commit };
 }

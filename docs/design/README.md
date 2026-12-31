@@ -115,7 +115,13 @@ Parts on top, Library below.
 - Top left: part and triangle count. Top right: zoom in, zoom out, fit view, auto-rotate.
 - Auto-rotate starts off. Its button turns it on and stops it, and shows its state.
 - The selected part shows handles to move, rotate and scale it, with X, Y and Z in `--axis-x`, `--axis-y` and `--axis-z`. Scale has a single handle, because it is uniform.
-- Handles run the same commands as the inspector: changes show while dragging, and one drag is one undo step. Holding Ctrl snaps to a grid.
+- Handles run the same commands as the inspector: changes show while dragging, and one drag is one undo step. Escape cancels it halfway.
+  - One mode at a time: move, rotate or scale, with three buttons under the part count and the keys W, E and R. The buttons show only while a visible part is selected.
+  - Handles keep their size on screen and show through the model, with a border in `--panel`. They can be grabbed up to 10px away, and the center stays free to click the part.
+  - Move and scale handles go in the center of the part. Rings go where the part turns, and each one changes a single number of the inspector.
+  - An arrow that points at the camera hides, because it could not be dragged with precision.
+  - While dragging, the value reads next to the pointer: `+0.25 m`, `+15°`, or the final scale, `150 %`. The other axes fade, and the auto-rotation waits.
+  - Holding Ctrl, or Cmd on macOS, moves in steps of 5 cm and turns in steps of 15°, both from where the part was. The scale goes to multiples of 10%.
 - Environment light, reflections and soft shadows. The light is neutral, like a photo studio, and the same in both themes: the theme changes the background, not the color of the model.
 - Flat metals show a gradient that changes while the view turns.
 - The floor grid fades with the distance and at low angles, without an edge at the horizon.

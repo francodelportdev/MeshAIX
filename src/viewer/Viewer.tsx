@@ -1,10 +1,14 @@
 import type { TriedMaterial } from "../inspector/useMaterialPreview";
+import type { TransformPreview } from "../inspector/useTransformPreview";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { type BufferGeometry, MathUtils, type Texture } from "three";
 import { AdaptiveResolution } from "./AdaptiveResolution";
+import { DragReadout, type Readout } from "./DragReadout";
+import { HandleModeButtons } from "./HandleModeButtons";
 import { ModelStage } from "./ModelStage";
 import { Z_UP_TO_Y_UP } from "./framing";
+import { PartHandles } from "./PartHandles";
 import { PartMaterial } from "./PartMaterial";
 import { ModelSummary } from "./ModelSummary";
 import type { Navigation } from "./navigation";
@@ -19,6 +23,7 @@ import {
 import { SelectionOutline } from "./SelectionOutline";
 import { createTestGrid } from "./testGrid";
 import { faithfulToneMapping } from "./toneMapping";
+import { useHandleMode } from "./useHandleMode";
 import { ViewButtons } from "./ViewButtons";
 import { ViewNavigation } from "./ViewNavigation";
 
@@ -91,7 +96,7 @@ function PartMesh({
 /** Shows the model and lets the user look around it and pick a part. */
 export function Viewer({
   navigationRef,
-  parts,
+  transform,
   triedMaterial,
   openedModels,
   selectedId,
@@ -99,7 +104,8 @@ export function Viewer({
 }: {
   /** Receives the moves of the camera, for what is outside the view. */
   navigationRef: RefObject<Navigation | null>;
-  parts: ScenePart[];
+  /** The parts, and how a drag of the handles changes them. */
+  transform: TransformPreview;
   /** Apart from the parts, so trying one does not draw the shadows again. */
   triedMaterial: TriedMaterial | null;
   /** Changes when another model opens, to frame it. */
@@ -109,7 +115,18 @@ export function Viewer({
 }) {
   const [testGrid] = useState(() => (import.meta.env.VITE_TEST_GRID ? createTestGrid() : null));
   const [isRotating, setIsRotating] = useState(false);
+  const [handleMode, setHandleMode] = useHandleMode();
+  const [isDragging, setIsDragging] = useState(false);
+  const [readout, setReadout] = useState<Readout | null>(null);
+  const { parts, preview, cancel, release } = transform;
   const visibleParts = useMemo(() => parts.filter((part) => part.isVisible), [parts]);
+  const selected = visibleParts.find((part) => part.id === selectedId);
+  const endDrag = (isCancelled: boolean) => {
+    setIsDragging(false);
+    setReadout(null);
+    if (isCancelled) cancel();
+    else release();
+  };
   return (
     // Without the wrapper, the canvas would keep the panels from getting narrower.
     <div className="absolute inset-0">
@@ -135,12 +152,29 @@ export function Viewer({
           navigationRef={navigationRef}
           parts={visibleParts}
           openedModels={openedModels}
-          isRotating={isRotating}
+          isRotating={isRotating && !isDragging}
           onPick={onSelect}
         />
+        {selected && (
+          <group rotation={Z_UP_TO_Y_UP}>
+            <PartHandles
+              mode={handleMode}
+              part={selected}
+              parts={parts}
+              onStart={() => setIsDragging(true)}
+              onDrag={(partId, axis, { change, amount }, pointer) => {
+                preview(partId, change);
+                setReadout({ mode: handleMode, axis, amount, pointer });
+              }}
+              onEnd={endDrag}
+            />
+          </group>
+        )}
         <AdaptiveResolution key={openedModels} model={visibleParts} />
       </Canvas>
       <ModelSummary parts={parts} />
+      {selected && <HandleModeButtons mode={handleMode} onChange={setHandleMode} />}
+      {readout && <DragReadout {...readout} />}
       <ViewButtons
         navigationRef={navigationRef}
         isRotating={isRotating}
