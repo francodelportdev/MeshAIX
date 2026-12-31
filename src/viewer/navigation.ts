@@ -27,6 +27,8 @@ export interface Navigation {
   zoomOut: () => void;
   /** Frames the whole model without turning the view. */
   fitView: () => void;
+  /** Frames one part without turning the view. */
+  framePart: (part: ScenePart) => void;
   /** Frames the model as when it was just opened. */
   openView: (parts: ScenePart[]) => void;
   /** Keeps the limits of the camera right after an edit, without moving it. */
@@ -116,8 +118,8 @@ export function createNavigation(options: NavigationOptions): Navigation {
     applyMove();
   };
 
-  const frame = (direction: Vector3) => {
-    const corners = modelCorners(parts);
+  const frame = (direction: Vector3, shown = parts) => {
+    const corners = modelCorners(shown);
     if (corners.length === 0 || canvas.clientHeight === 0) return;
     const { clientWidth: width, clientHeight: height } = canvas;
     const tangent = Math.tan((camera.fov * Math.PI) / 360);
@@ -131,11 +133,12 @@ export function createNavigation(options: NavigationOptions): Navigation {
     camera.lookAt(center);
     const distance = fitDistance(corners, center, camera.quaternion, lens);
     camera.position.copy(center).addScaledVector(direction, distance);
-    isFramed = true;
+    isFramed = shown === parts;
     applyMove();
   };
 
-  const fitView = () => frame(camera.position.clone().sub(controls.target).normalize());
+  const currentDirection = () => camera.position.clone().sub(controls.target).normalize();
+  const fitView = () => frame(currentDirection());
 
   const setParts = (current: ScenePart[]) => {
     parts = current;
@@ -172,6 +175,7 @@ export function createNavigation(options: NavigationOptions): Navigation {
     zoomIn: () => zoomAt(new Vector2(), BUTTON_ZOOM),
     zoomOut: () => zoomAt(new Vector2(), 1 / BUTTON_ZOOM),
     fitView,
+    framePart: (part) => frame(currentDirection(), [part]),
     openView: (current) => {
       setParts(current);
       frame(OPENING_DIRECTION);

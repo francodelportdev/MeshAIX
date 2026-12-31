@@ -89,6 +89,19 @@ describe("navigation", () => {
     expect(camera.position.distanceTo(framed)).toBeCloseTo(0);
   });
 
+  it("frames one part without turning the view", () => {
+    const direction = camera.getWorldDirection(new Vector3());
+    const small = { ...PART, pose: { ...PART.pose, position: [3, 0, 0] as const, scale: 0.1 } };
+    navigation.framePart(small as unknown as ScenePart);
+    expect(camera.getWorldDirection(new Vector3()).distanceTo(direction)).toBeCloseTo(0);
+    const center = new Vector3(3, 0, 0);
+    expect(camera.position.distanceTo(center)).toBeLessThan(1);
+    expect(center.sub(camera.position).normalize().distanceTo(direction)).toBeCloseTo(0);
+    const framed = camera.position.clone();
+    navigation.handleResize();
+    expect(camera.position).toEqual(framed);
+  });
+
   it("does not move the camera when a part changes", () => {
     const framed = camera.position.clone();
     navigation.setParts([{ ...PART, pose: { ...PART.pose, scale: 3 } }]);

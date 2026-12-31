@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { type BufferGeometry, MathUtils, type Texture } from "three";
 import { AdaptiveResolution } from "./AdaptiveResolution";
@@ -80,11 +80,14 @@ function PartMesh({
 
 /** Shows the model and lets the user look around it and pick a part. */
 export function Viewer({
+  navigationRef,
   parts,
   openedModels,
   selectedId,
   onSelect,
 }: {
+  /** Receives the moves of the camera, for what is outside the view. */
+  navigationRef: RefObject<Navigation | null>;
   parts: ScenePart[];
   /** Changes when another model opens, to frame it. */
   openedModels: number;
@@ -94,7 +97,6 @@ export function Viewer({
   const [testGrid] = useState(() => (import.meta.env.VITE_TEST_GRID ? createTestGrid() : null));
   const [isRotating, setIsRotating] = useState(false);
   const visibleParts = useMemo(() => parts.filter((part) => part.isVisible), [parts]);
-  const navigationRef = useRef<Navigation>(null);
   return (
     // Without the wrapper, the canvas would keep the panels from getting narrower.
     <div className="absolute inset-0">
@@ -104,7 +106,7 @@ export function Viewer({
         gl={RENDERING}
         camera={{ fov: FIELD_OF_VIEW }}
       >
-        <ModelStage parts={visibleParts} />
+        <ModelStage parts={parts} />
         <group rotation={Z_UP_TO_Y_UP}>
           {visibleParts.map((part) => (
             <PartMesh

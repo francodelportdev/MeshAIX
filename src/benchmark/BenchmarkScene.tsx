@@ -61,6 +61,7 @@ export function BenchmarkScene({ level }: { level: BenchmarkLevel }) {
         geometry,
         pose: partPose(index, dragged),
         mirror: [],
+        isVisible: true,
       })) as unknown as ScenePart[],
     [geometry, dragged],
   );

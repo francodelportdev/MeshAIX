@@ -49,6 +49,7 @@ function answer(command: string, { request, names, outcome }: Payload): Promise<
         part_id: `part_${engine.models}_${index}`,
         name: names[name] ?? name,
         mesh_id: 1,
+        visible: true,
         material: {},
       }) as PartSummary,
   );
@@ -79,6 +80,7 @@ function openEditor(): void {
 
 describe("editor", () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
     localStorage.clear();
     engine.isBroken = false;
     engine.isEdited = false;
@@ -164,6 +166,28 @@ describe("editor", () => {
     expect(screen.getByRole("heading", { name: "Parts" })).toBeDefined();
     expect(screen.getByText("Tapa")).toBeDefined();
     expect(requests("open_parts")).toHaveLength(1);
+  });
+
+  it("marks in the list the part picked in the viewer, and the other way around", async () => {
+    openEditor();
+    const lid = await screen.findByTitle("Tapa");
+    fireEvent.click(screen.getByTestId("viewer"));
+    expect(lid.ariaCurrent).toBe("true");
+    fireEvent.click(screen.getByTitle("Cuerpo"));
+    expect(lid.ariaCurrent).toBe("false");
+    expect(screen.getByRole("heading", { name: "Cuerpo" })).toBeDefined();
+  });
+
+  it("hides a part with a change of the model", async () => {
+    openEditor();
+    fireEvent.click(await screen.findByRole("button", { name: "Ocultar: Tapa" }));
+    expect(engine.invoke).toHaveBeenLastCalledWith(
+      "edit_scene",
+      expect.objectContaining({
+        edit: "set_visibility",
+        request: JSON.stringify({ part_id: `part_${engine.models}_3`, visible: false }),
+      }),
+    );
   });
 
   it("undoes and redoes with the keyboard and the buttons", async () => {

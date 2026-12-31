@@ -97,6 +97,11 @@ Logo, app name, project name with its menu, undo, redo, then on the right: conne
 Parts on top, Library below.
 
 - **Parts:** one 40px row per part, with a swatch and its name. The selected row uses `--accent-soft` and weight 600. Hidden parts say so in the row.
+  - Each row ends with an eye button that hides or shows its part. A hidden part has a crossed eye, the word "Hidden" and its name in `--muted`.
+  - Selecting a row selects the part in the viewport, and the other way around. The list scrolls to the selected row when it is out of view.
+  - A double click frames the part without turning the view.
+  - Tab stops once in the list, at the selected row and its eye. The up and down arrows, Home and End move the selection, and Enter frames the part.
+  - Long names are cut with an ellipsis, and the tooltip has the whole name.
 - **Library:** two tabs, Textures and Meshes. The Meshes tab appears in stage 4. "Import" sits next to the title and is the same button for both.
 - **Textures tab:** two-column grid with thumbnail and alias. Clicking one adds its alias to the chat input. Dragging one onto a part in the viewport applies it. One alias groups all the maps of a texture, and they are applied together; "Advanced textures" changes a single map.
 
