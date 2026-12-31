@@ -104,6 +104,13 @@ function sendRequest(command: Command, payload: Payload): Promise<Outcome> {
   });
 }
 
+/** The part to select after an edit: the next one if the selected one was deleted, or the last. */
+function selectionAfter(id: string | null, before: ScenePart[], order: string[]): string | null {
+  if (id === null || order.includes(id)) return id;
+  const rest = before.slice(before.findIndex((part) => part.id === id) + 1);
+  return rest.find((part) => order.includes(part.id))?.id ?? order.at(-1) ?? null;
+}
+
 /** Keeps the parts on screen the same as the ones in the engine. */
 export function useScene(): SceneView {
   const [parts, setPartList] = useState<ScenePart[]>([]);
@@ -151,7 +158,7 @@ export function useScene(): SceneView {
       setSteps({ canUndo: can_undo, canRedo: can_redo });
       if (!keepsView) setOpenedModels((count) => count + 1);
       selectPart((id) => {
-        if (!isOpening) return id && order.includes(id) ? id : null;
+        if (!isOpening) return selectionAfter(id, before, order);
         const after = keepsView ? shown.current : [];
         return after[before.findIndex((part) => part.id === id)]?.id ?? null;
       });

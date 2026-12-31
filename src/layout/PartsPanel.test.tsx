@@ -23,11 +23,20 @@ const scrollIntoView = vi.fn();
 
 function Panel() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [parts, setParts] = useState(PARTS);
   return (
     <I18nProvider>
       <button onClick={() => setSelectedId("part_80")}>viewer</button>
+      <button
+        onClick={() => {
+          setParts(parts.filter((part) => part.id !== selectedId));
+          setSelectedId("part_4");
+        }}
+      >
+        delete
+      </button>
       <PartsPanel
-        parts={PARTS}
+        parts={parts}
         selectedId={selectedId}
         onSelect={setSelectedId}
         onFrame={onFrame}
@@ -109,6 +118,15 @@ it("goes down the column of eyes with the arrows", () => {
   screen.getByRole("button", { name: "Hide: Part 0" }).focus();
   press("ArrowDown");
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show: Part 1" }));
+});
+
+it("keeps the focus in the list when the focused part is deleted", () => {
+  row(3).focus();
+  fireEvent.click(row(3));
+  fireEvent.click(screen.getByRole("button", { name: "delete" }));
+  expect(document.activeElement).toBe(row(4));
+  press("ArrowDown");
+  expect(selectedRow()).toBe("Part 5");
 });
 
 it("frames a part with a double click or Enter", () => {

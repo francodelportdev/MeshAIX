@@ -1,3 +1,4 @@
+import type { TriedMaterial } from "../inspector/useMaterialPreview";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { type BufferGeometry, MathUtils, type Texture } from "three";
@@ -7,7 +8,14 @@ import { Z_UP_TO_Y_UP } from "./framing";
 import { PartMaterial } from "./PartMaterial";
 import { ModelSummary } from "./ModelSummary";
 import type { Navigation } from "./navigation";
-import { meshScale, textureRepeat, type Axis, type Pose, type ScenePart } from "./scene";
+import {
+  meshScale,
+  textureRepeat,
+  type Axis,
+  type Material,
+  type Pose,
+  type ScenePart,
+} from "./scene";
 import { SelectionOutline } from "./SelectionOutline";
 import { createTestGrid } from "./testGrid";
 import { faithfulToneMapping } from "./toneMapping";
@@ -49,14 +57,16 @@ function TexturedMaterial({
 
 function PartMesh({
   part: { id, geometry, pose, mirror, material },
+  tried,
   texture,
   isSelected,
 }: {
   part: ScenePart;
+  tried?: Partial<Material>;
   texture: Texture | null;
   isSelected: boolean;
 }) {
-  const { color, metallic, roughness } = material;
+  const { color, metallic, roughness } = { ...material, ...tried };
   const values = { geometry, color, metalness: metallic, roughness };
   return (
     <mesh
@@ -82,6 +92,7 @@ function PartMesh({
 export function Viewer({
   navigationRef,
   parts,
+  triedMaterial,
   openedModels,
   selectedId,
   onSelect,
@@ -89,6 +100,8 @@ export function Viewer({
   /** Receives the moves of the camera, for what is outside the view. */
   navigationRef: RefObject<Navigation | null>;
   parts: ScenePart[];
+  /** Apart from the parts, so trying one does not draw the shadows again. */
+  triedMaterial: TriedMaterial | null;
   /** Changes when another model opens, to frame it. */
   openedModels: number;
   selectedId: string | null;
@@ -112,6 +125,7 @@ export function Viewer({
             <PartMesh
               key={part.id}
               part={part}
+              tried={triedMaterial?.partId === part.id ? triedMaterial.change : undefined}
               texture={testGrid}
               isSelected={part.id === selectedId}
             />

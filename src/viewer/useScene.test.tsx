@@ -61,8 +61,19 @@ describe("edited scene", () => {
 
     act(() => void scene.current.edit("delete_part", { part_id: "lid" }));
     await reply([], ["body"], true);
-    expect(scene.current.selectedId).toBeNull();
+    expect(scene.current.selectedId).toBe("body");
     expect(scene.current.openedModels).toBe(1);
+  });
+
+  it("selects the next part after deleting the selected one, and none when it was the only one", async () => {
+    const scene = await openScene();
+    act(() => scene.current.selectPart("body"));
+    act(() => void scene.current.edit("delete_part", { part_id: "body" }));
+    await reply([], ["lid"], true);
+    expect(scene.current.selectedId).toBe("lid");
+    act(() => void scene.current.edit("delete_part", { part_id: "lid" }));
+    await reply([], [], true);
+    expect(scene.current.selectedId).toBeNull();
   });
 
   it("counts as edited from the moment a change is sent", async () => {

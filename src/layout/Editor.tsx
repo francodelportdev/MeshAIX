@@ -3,13 +3,14 @@ import { EXAMPLES, PART_NAMES, type Example } from "../examples/examples";
 import { Header } from "../header/Header";
 import { useI18n } from "../i18n/I18nContext";
 import type { Language } from "../i18n/languages";
+import { InspectorPanel } from "../inspector/InspectorPanel";
+import { useMaterialPreview } from "../inspector/useMaterialPreview";
 import type { Navigation } from "../viewer/navigation";
 import { useScene } from "../viewer/useScene";
 import { Viewer } from "../viewer/Viewer";
 import { hasNativeButtons } from "../window/platform";
 import { useIsMaximized } from "../window/useIsMaximized";
 import { ErrorNotice } from "./ErrorNotice";
-import { InspectorPanel } from "./InspectorPanel";
 import { PartsPanel } from "./PartsPanel";
 import { useShortcuts } from "./useShortcuts";
 
@@ -19,7 +20,17 @@ export function Editor() {
   const scene = useScene();
   const { parts, openedModels, selectedId, selectPart, error, history, isEdited, openModel, edit } =
     scene;
-  useShortcuts(history);
+  const material = useMaterialPreview(parts, edit);
+  const deletePart = useCallback(
+    (partId: string) => void edit("delete_part", { part_id: partId }),
+    [edit],
+  );
+  const deleteSelected = useCallback(() => {
+    if (selectedId) deletePart(selectedId);
+  }, [deletePart, selectedId]);
+  useShortcuts({ undo: history.undo, redo: history.redo, deleteSelected });
+  const setVisibility = (partId: string, isVisible: boolean) =>
+    void edit("set_visibility", { part_id: partId, visible: isVisible });
   const navigationRef = useRef<Navigation>(null);
   const [projectName, setProjectName] = useState("");
   const isMaximized = useIsMaximized();
@@ -63,25 +74,35 @@ export function Editor() {
       />
       <div className="grid min-h-0 flex-1 grid-cols-[316px_1fr] grid-rows-2 lg:grid-cols-[232px_1fr_316px] lg:grid-rows-1">
         <PartsPanel
-          parts={parts}
+          parts={material.parts}
           selectedId={selectedId}
           onSelect={selectPart}
           onFrame={(part) => navigationRef.current?.framePart(part)}
-          onSetVisibility={(partId, isVisible) =>
-            void edit("set_visibility", { part_id: partId, visible: isVisible })
-          }
+          onSetVisibility={setVisibility}
         />
         <main className="relative col-start-2 row-span-2 row-start-1 min-w-0 bg-viewport lg:row-span-1">
           <Viewer
             navigationRef={navigationRef}
             parts={parts}
+            triedMaterial={material.tried}
             openedModels={openedModels}
             selectedId={selectedId}
             onSelect={selectPart}
           />
           {error && <ErrorNotice error={error} />}
         </main>
-        <InspectorPanel part={parts.find((part) => part.id === selectedId)} />
+        <InspectorPanel
+          part={material.parts.find((part) => part.id === selectedId)}
+          parts={parts}
+          onRename={(partId, name) => edit("rename_part", { part_id: partId, name })}
+          onSetVisibility={setVisibility}
+          onDelete={deletePart}
+          onPreviewMaterial={material.preview}
+          onCommitMaterial={material.commit}
+          onChangeMaterial={(partId, change) =>
+            edit("set_material", { part_id: partId, ...change })
+          }
+        />
       </div>
     </div>
   );
