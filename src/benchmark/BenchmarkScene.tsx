@@ -4,6 +4,7 @@ import { MathUtils, TorusGeometry } from "three";
 import { Z_UP_TO_Y_UP } from "../viewer/framing";
 import { AdaptiveResolution } from "../viewer/AdaptiveResolution";
 import { ModelStage } from "../viewer/ModelStage";
+import { PartMaterial } from "../viewer/PartMaterial";
 import type { Pose, ScenePart } from "../viewer/scene";
 import { PART_COUNT, type BenchmarkLevel } from "./levels";
 
@@ -76,7 +77,8 @@ export function BenchmarkScene({ level }: { level: BenchmarkLevel }) {
             castShadow
             receiveShadow
           >
-            <meshStandardMaterial
+            <PartMaterial
+              geometry={geometry}
               color={`hsl(${(index * 360) / PART_COUNT}, 60%, 55%)`}
               metalness={0.3}
               roughness={0.5}
