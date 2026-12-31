@@ -111,7 +111,7 @@ Parts on top, Library below.
 - Auto-rotate starts off. Its button turns it on and stops it, and shows its state.
 - The selected part shows handles to move, rotate and scale it, with X, Y and Z in `--axis-x`, `--axis-y` and `--axis-z`. Scale has a single handle, because it is uniform.
 - Handles run the same commands as the inspector: changes show while dragging, and one drag is one undo step. Holding Ctrl snaps to a grid.
-- Environment light, reflections and soft shadows.
+- Environment light, reflections and soft shadows. The light is neutral, like a photo studio, and the same in both themes: the theme changes the background, not the color of the model.
 - Moving, rotating or scaling a part also moves the parts placed on it, as one group.
 - Render on demand, not in a constant loop, except while auto-rotate is on.
 

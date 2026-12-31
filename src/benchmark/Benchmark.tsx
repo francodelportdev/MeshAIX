@@ -3,6 +3,7 @@ import { Canvas, type RootState } from "@react-three/fiber";
 import { BenchmarkScene } from "./BenchmarkScene";
 import { LEVELS } from "./levels";
 import { printResult } from "./printResult";
+import { faithfulToneMapping } from "../viewer/toneMapping";
 import { runBenchmark, type LevelResult } from "./runBenchmark";
 
 const MAX_PIXEL_RATIO = Number(import.meta.env.VITE_MAX_PIXEL_RATIO ?? Infinity);
@@ -36,6 +37,8 @@ export function Benchmark() {
       <div className={CANVAS_SIZE}>
         <Canvas
           dpr={Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO)}
+          shadows="percentage"
+          gl={{ toneMapping: faithfulToneMapping() }}
           camera={{ fov: 50 }}
           onCreated={setRenderState}
         >
@@ -45,8 +48,9 @@ export function Benchmark() {
       <section className="absolute left-4 top-4 rounded bg-black/70 p-3 font-mono text-sm text-white">
         <p>{isDone ? "Done" : `Measuring ${level.triangles.toLocaleString("en")} triangles`}</p>
         {results.map((result) => (
-          <p key={result.triangles}>
-            {result.triangles.toLocaleString("en")}: {result.averageFps.toFixed(1)} FPS, p95{" "}
+          <p key={`${result.triangles}-${result.isDragging}`}>
+            {result.triangles.toLocaleString("en")}
+            {result.isDragging && " dragging"}: {result.averageFps.toFixed(1)} FPS, p95{" "}
             {result.p95FrameMs.toFixed(1)} ms, slow {result.slowFramePercent.toFixed(1)}%, synced{" "}
             {result.syncedFrameMs.toFixed(1)} ms
           </p>

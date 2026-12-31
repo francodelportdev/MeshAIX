@@ -1,13 +1,10 @@
-import { useMemo } from "react";
+import type { Vector3 } from "three";
 import { useToken } from "../theme/useToken";
-import { floorGrid, modelCorners } from "./framing";
-import type { ScenePart } from "./scene";
+import { floorGrid } from "./framing";
 
 /** Draws the floor, with squares that suit the size of the model. */
-export function FloorGrid({ parts }: { parts: ScenePart[] }) {
+export function FloorGrid({ corners }: { corners: Vector3[] }) {
   const color = useToken("--grid");
-  const corners = useMemo(() => modelCorners(parts), [parts]);
-  if (corners.length === 0) return null;
   const { step, cells, center } = floorGrid(corners);
   return (
     <gridHelper
@@ -15,6 +12,7 @@ export function FloorGrid({ parts }: { parts: ScenePart[] }) {
       position={center}
       raycast={() => null}
       material-toneMapped={false}
+      material-depthWrite={false}
     />
   );
 }

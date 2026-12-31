@@ -1,4 +1,4 @@
-import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
+import { Box3, Euler, MathUtils, Matrix4, Quaternion, Sphere, Vector3 } from "three";
 import { meshScale, type ScenePart } from "./scene";
 
 /** Turns the model, which has Z up, to the axes of Three.js, which have Y up. */
@@ -12,18 +12,24 @@ export interface Lens {
   vertical: number;
 }
 
-function partCorners({ geometry, pose, mirror }: ScenePart): Vector3[] {
-  if (!geometry.boundingBox) geometry.computeBoundingBox();
-  const box = geometry.boundingBox;
-  if (!box || box.isEmpty()) return [];
+/** Where the mesh of a part goes, in the axes of the view. */
+export function partMatrix({ pose, mirror }: ScenePart): Matrix4 {
   const [x, y, z] = pose.rotation.map(MathUtils.degToRad);
-  const toView = new Matrix4()
+  return new Matrix4()
     .compose(
       new Vector3(...pose.position),
       new Quaternion().setFromEuler(new Euler(x, y, z)),
       new Vector3(...meshScale(pose.scale, mirror)),
     )
     .premultiply(TO_VIEW);
+}
+
+function partCorners(part: ScenePart): Vector3[] {
+  const { geometry } = part;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  if (!box || box.isEmpty()) return [];
+  const toView = partMatrix(part);
   return [box.min.x, box.max.x].flatMap((cornerX) =>
     [box.min.y, box.max.y].flatMap((cornerY) =>
       [box.min.z, box.max.z].map((cornerZ) =>
@@ -36,6 +42,12 @@ function partCorners({ geometry, pose, mirror }: ScenePart): Vector3[] {
 /** The corners of the boxes around each part, in the axes of the view. */
 export function modelCorners(parts: ScenePart[]): Vector3[] {
   return parts.flatMap(partCorners);
+}
+
+/** The sphere around some corners, with its center in the middle of their box. */
+export function sphereAround(corners: Vector3[]): Sphere {
+  const center = new Box3().setFromPoints(corners).getCenter(new Vector3());
+  return new Sphere(center, Math.max(...corners.map((corner) => corner.distanceTo(center))));
 }
 
 /** How far from the center the camera has to be to see every corner. */

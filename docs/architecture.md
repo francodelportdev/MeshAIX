@@ -79,6 +79,7 @@ These commands only add to the queue, because Tauri may start async commands out
 - **Framing:** `framing.ts` finds the distance from the corners of the box of each part. `openedModels` of `useScene` changes when another model opens, and only then the viewer frames it. A new window size frames it again only if the user has not moved the view.
 - **Selection:** `useScene` keeps the ID of the selected part. When the open example is translated, its parts get new IDs, so the selection moves to the part in the same position and the camera stays.
 - **Outline:** `edges.ts` finds the edges of a mesh once, when it is selected. The shader of `SelectionOutline` always draws the sharp ones, and the others only where the surface turns away from the camera.
+- **Light:** `ModelStage` puts the lights, the floor grid and the shadows around the model, with sizes that suit it. `studio.ts` draws the room that lights it and is reflected in it, and `contactShadow.ts` the shadow on the floor. The shadows are drawn again only when the parts change. See [decision 0003](decisions/0003-studio-light.md).
 - **Colors:** `useToken` gives the color of a token to the 3D view, and follows the theme.
 
 ## Interface

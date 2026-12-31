@@ -1,5 +1,4 @@
 import {
-  Box3,
   MOUSE,
   Raycaster,
   Vector2,
@@ -9,7 +8,7 @@ import {
   type Scene,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { fitDistance, modelCorners } from "./framing";
+import { fitDistance, modelCorners, sphereAround } from "./framing";
 import type { ScenePart } from "./scene";
 
 const OPENING_DIRECTION = new Vector3(0.6, 0.5, 1).normalize();
@@ -47,10 +46,6 @@ interface NavigationOptions {
   redraw: () => void;
   /** Gets the part under a click, or null for the background. */
   onPick: (partId: string | null) => void;
-}
-
-function middleOf(corners: Vector3[]): Vector3 {
-  return new Box3().setFromPoints(corners).getCenter(new Vector3());
 }
 
 /** Moves a camera and its target towards a point, which stays in its place on screen. */
@@ -130,7 +125,7 @@ export function createNavigation(options: NavigationOptions): Navigation {
       horizontal: (tangent * Math.max(1, width - 2 * FRAME_MARGIN.x)) / height,
       vertical: (tangent * Math.max(1, height - 2 * FRAME_MARGIN.y)) / height,
     };
-    const center = middleOf(corners);
+    const { center } = sphereAround(corners);
     controls.target.copy(center);
     camera.position.copy(center).add(direction);
     camera.lookAt(center);
@@ -146,8 +141,7 @@ export function createNavigation(options: NavigationOptions): Navigation {
     parts = current;
     const corners = modelCorners(parts);
     if (corners.length === 0) return;
-    const center = middleOf(corners);
-    radius = Math.max(...corners.map((corner) => corner.distanceTo(center)));
+    radius = sphereAround(corners).radius;
   };
 
   const handleWheel = (event: WheelEvent) => {

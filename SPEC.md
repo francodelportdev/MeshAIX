@@ -589,6 +589,7 @@ Además:
 - **Vista:** arrastrar la gira y arrastrar con el botón derecho la desplaza. La ruedita acerca hacia donde está el cursor. Hay botones para acercar, alejar y centrar. El giro automático empieza apagado, con un botón para prenderlo y frenarlo.
 - **Controles en la pieza:** la pieza elegida muestra controles para moverla, girarla y escalarla con el mouse, con X, Y y Z en los colores del diseño. La escala es uniforme. Actúan sobre todo el grupo, se ve en vivo y cada arrastre es un solo paso de deshacer. Con Ctrl, se ajustan a una grilla. Usan los mismos comandos que el inspector.
 - **Encuadre:** al abrir un modelo o tocar "Centrar la vista", la cámara lo encuadra entero, sea una espada o una casa, con margen y sin que lo tapen los paneles. Editar una pieza no mueve la cámara.
+- **Luz:** neutra, como de estudio de fotos. Los colores del modelo se ven fieles y no cambian con el tema, que solo cambia el fondo. Los metales reflejan paneles de luz. Hay sombra suave donde el modelo toca el piso y sombras de unas partes sobre otras.
 - **Temas:** claro y oscuro. La primera vez usa el del sistema; después recuerda el que elija el usuario.
 - **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.
 - **Eliminar pieza:** sin pedir confirmación, porque se puede deshacer.
