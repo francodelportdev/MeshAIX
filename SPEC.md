@@ -604,6 +604,8 @@ Tiempo real significa:
 
 **Meta de rendimiento:** al menos 50 FPS con 100.000 triángulos a 1280x800.
 
+**Resolución adaptable:** si al mover la vista o una pieza los cuadros se vuelven lentos, el visor baja la resolución de a poco, y al parar vuelve a la completa. En una máquina que cumple la meta no se activa.
+
 **Referencia:** menos de 200 ms desde que se pide a Rust una malla de 100.000 triángulos hasta su primer cuadro. Se mide, pero no bloquea.
 
 ### Idiomas

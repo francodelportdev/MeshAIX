@@ -104,8 +104,9 @@ async function measureLevel(
       await recordFrames(WARMUP_MS, signal);
       runs.push(summarizeFrames(await recordFrames(MEASURE_MS, signal)));
     }
-    const syncedFrameMs = measureSyncedFrameMs(state);
+    // Before the next measure, which could change the resolution again.
     const { width, height } = state.gl.domElement;
+    const syncedFrameMs = measureSyncedFrameMs(state);
     return {
       triangles: level.triangles,
       isDragging: level.isDragging,

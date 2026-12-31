@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { MathUtils, type Texture } from "three";
+import { AdaptiveResolution } from "./AdaptiveResolution";
 import { ModelStage } from "./ModelStage";
 import { Z_UP_TO_Y_UP } from "./framing";
 import { ModelSummary } from "./ModelSummary";
@@ -115,6 +116,7 @@ export function Viewer({
           isRotating={isRotating}
           onPick={onSelect}
         />
+        <AdaptiveResolution key={openedModels} model={visibleParts} />
       </Canvas>
       <ModelSummary parts={parts} />
       <ViewButtons

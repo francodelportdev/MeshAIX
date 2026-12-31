@@ -2,6 +2,7 @@ import { flushSync, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useState } from "react";
 import { MathUtils, TorusGeometry } from "three";
 import { Z_UP_TO_Y_UP } from "../viewer/framing";
+import { AdaptiveResolution } from "../viewer/AdaptiveResolution";
 import { ModelStage } from "../viewer/ModelStage";
 import type { Pose, ScenePart } from "../viewer/scene";
 import { PART_COUNT, type BenchmarkLevel } from "./levels";
@@ -84,6 +85,9 @@ export function BenchmarkScene({ level }: { level: BenchmarkLevel }) {
         ))}
       </group>
       <OrbitingCamera />
+      {!import.meta.env.VITE_FULL_RESOLUTION && (
+        <AdaptiveResolution key={JSON.stringify(level)} model={parts} />
+      )}
     </>
   );
 }

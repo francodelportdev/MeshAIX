@@ -34,7 +34,30 @@ Before this change, under the same conditions, orbiting 100,000 triangles gave 6
 
 In another round of three orbit runs, one dropped to 49 FPS; the other two gave 57 and 60. With a video playing in Firefox, orbiting fell to between 34 and 40 FPS, and the version without these lights to between 47 and 54.
 
-If a slower machine needs it, the first thing to lower is the resolution while something moves: at a pixel ratio of 1.5 instead of 2, orbiting and dragging both stay at 60 FPS.
+## Adaptive resolution
+
+When moving the view or a part is slow, the viewer lowers its resolution little by little, and brings it back when the movement stops. `adaptiveScale.ts` decides and `AdaptiveResolution.tsx` applies it.
+
+- **Start:** three windows of 20 frames in a row above 22 ms, about 45 FPS. The two slowest frames of each window do not count. A machine around the goal of 50 FPS is left alone.
+- **Down:** 10% per window until reaching 20 ms per frame, never below half of the full resolution nor 0.75 pixels per point.
+- **Back:** 250 ms after the last movement, one step per frame.
+- **When it does not help,** as on a screen of 30 Hz, it goes back to the full resolution. If that makes the frames slower, it lowers it again.
+- While something moves, the viewer draws every frame. Otherwise, a slow hand on the mouse would look like a slow machine.
+
+100,000 triangles, median of three 30-second runs, laptop plugged in and other programs closed. The load is a second copy of the benchmark drawing 100,000 triangles at the same time.
+
+| Load on the GPU | Movement | Full resolution | Adaptive | Canvas at the end |
+|---|---|---|---|---|
+| None | Orbit | 60.0 FPS | 59.8 FPS | 2560x1600, never lowered |
+| None | Drag a part | 55.0 FPS | 55.3 FPS | 2560x1600, never lowered |
+| Second 3D app | Orbit | 29.6 FPS | 55.5 FPS | 1280x800 |
+| Second 3D app | Drag a part | 26.7 FPS | 43.7 FPS | 1280x800 |
+
+With that load, dragging does not reach the goal even at the lowest resolution: the shadows are drawn again in every frame, and their cost does not depend on the resolution of the view.
+
+On battery the laptop is slower. Without load, orbiting gave 55 FPS and the resolution was not lowered; dragging gave 50 FPS at full resolution, and 58 after lowering it to 1866x1166.
+
+The app was also checked frame by frame through 14 changes, in a build that pretended to be slow: no empty frame, and the edges of the model moved less than 0.2% of the width. The frame of a change took between 17 and 78 ms, including the time to read it for the check.
 
 ## Conditions
 

@@ -67,3 +67,5 @@ Documentation is updated in the same pull request that changes the behavior.
 
 - Automated tests for: the agent loop with a mock provider, engine operations, the binary format, reference detection, undo, saving and opening, and GLB export.
 - Check Claude Code options and the Manifold API against the installed version, and each provider API against its documentation. Not from memory.
+- Never use the camera or the microphone, and never record the screen or the desktop.
+- Visual checks capture only the MeshAIX window. If that is not possible, ask the owner for the capture.
