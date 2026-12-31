@@ -1,6 +1,7 @@
 import { useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef } from "react";
 import { Vector3, type DirectionalLight, type Sphere } from "three";
+import { createNearStudio, NEAR_STUDIO } from "./nearStudio";
 import { createStudio } from "./studio";
 
 const KEY_DIRECTION = new Vector3(-0.55, 1, 0.75).normalize();
@@ -21,10 +22,14 @@ export function StudioLight({ bounds, model }: { bounds: Sphere; model: unknown 
   useLayoutEffect(() => {
     const { gl, scene } = getState();
     const studio = createStudio(gl);
+    const nearStudio = createNearStudio(gl);
     scene.environment = studio;
+    NEAR_STUDIO.value = nearStudio;
     return () => {
       scene.environment = null;
+      NEAR_STUDIO.value = null;
       studio.dispose();
+      nearStudio.dispose();
     };
   }, [getState]);
 

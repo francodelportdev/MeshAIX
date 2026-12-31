@@ -7,6 +7,7 @@ Date: 2026-12-30
 The viewer lights the model with a gray room drawn in code, with five white panels, plus one directional light that casts shadows. The theme only changes the background.
 
 - **Reflections:** the panels give metals something with a shape to reflect. Polished, satin and matte finishes are told apart by how sharp the panels look.
+- **Flat metals:** a flat side sees a single spot of a far room, so it would look like matte paint. Flat sides of metal parts reflect a second studio instead, with soft lamps and gradients, as if it were close to the part and of its size. It is the same idea as moving a lamp next to a blade. `nearStudio.ts` finds the flat sides from how the normals change, so wood and curves keep the first studio.
 - **Colors:** every light is gray, and `toneMapping.ts` leaves colors as they are, softening only what is too bright for the screen.
 - **Shadows on the model:** one map of 2048 pixels, fitted to the model.
 - **Shadow on the floor:** an image of how close the model is to each point, seen from below and blurred.
@@ -33,6 +34,14 @@ Goal: at least 50 FPS with 100,000 triangles at 1280x800. It is met without lowe
 Before this change, under the same conditions, orbiting 100,000 triangles gave 60.0 FPS and a synced frame of 6.5 to 6.8 ms. Reflections, shadows on the model and shadow on the floor cost about 2 ms each while orbiting. Each cost is the time saved by turning off that effect alone, so they do not add up exactly.
 
 In another round of three orbit runs, one dropped to 49 FPS; the other two gave 57 and 60. With a video playing in Firefox, orbiting fell to between 34 and 40 FPS, and the version without these lights to between 47 and 54.
+
+With the near reflections of flat metals, measured on 2026-12-31 with the full resolution and the previous version in the same session:
+
+| 100,000 triangles | Orbit | Drag a part |
+|---|---|---|
+| Without near reflections | 59.8 FPS | 55.4 FPS |
+| With them | 59.2 FPS | 54.2 FPS |
+| Worst case: every part is flat metal | 57.3 FPS | 51.1 FPS |
 
 ## Adaptive resolution
 

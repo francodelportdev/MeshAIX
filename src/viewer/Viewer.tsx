@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { MathUtils, type Texture } from "three";
+import { type BufferGeometry, MathUtils, type Texture } from "three";
 import { AdaptiveResolution } from "./AdaptiveResolution";
 import { ModelStage } from "./ModelStage";
 import { Z_UP_TO_Y_UP } from "./framing";
+import { PartMaterial } from "./PartMaterial";
 import { ModelSummary } from "./ModelSummary";
 import type { Navigation } from "./navigation";
 import { meshScale, textureRepeat, type Axis, type Pose, type ScenePart } from "./scene";
@@ -18,7 +19,12 @@ const FIELD_OF_VIEW = 40;
 
 const RENDERING = { toneMapping: faithfulToneMapping() };
 
-type MaterialValues = { color: string; metalness: number; roughness: number };
+type MaterialValues = {
+  geometry: BufferGeometry;
+  color: string;
+  metalness: number;
+  roughness: number;
+};
 
 /** Repeats the texture more on a larger part, so it keeps its real size. */
 function TexturedMaterial({
@@ -38,7 +44,7 @@ function TexturedMaterial({
     return copy;
   }, [texture, scale, mirror]);
   useEffect(() => () => map.dispose(), [map]);
-  return <meshStandardMaterial {...material} map={map} />;
+  return <PartMaterial {...material} map={map} />;
 }
 
 function PartMesh({
@@ -51,7 +57,7 @@ function PartMesh({
   isSelected: boolean;
 }) {
   const { color, metallic, roughness } = material;
-  const values = { color, metalness: metallic, roughness };
+  const values = { geometry, color, metalness: metallic, roughness };
   return (
     <mesh
       name={id}
@@ -65,7 +71,7 @@ function PartMesh({
       {texture ? (
         <TexturedMaterial texture={texture} scale={pose.scale} mirror={mirror} material={values} />
       ) : (
-        <meshStandardMaterial {...values} />
+        <PartMaterial {...values} />
       )}
       {isSelected && <SelectionOutline geometry={geometry} />}
     </mesh>
