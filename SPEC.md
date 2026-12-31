@@ -675,6 +675,7 @@ Estado: criterios cumplidos. Ver `docs/stage-1-results.md`, con las medidas y lo
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
 Del diseño: temas, distribución de la pantalla, encabezado como barra de la ventana, con deshacer y rehacer, lista de piezas, visor con sus botones y los controles para mover, girar y escalar, e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
 Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs`, el canvas de tamaño fijo y la cuadrícula numerada de prueba. La cuadrícula del piso queda.
+Para `chore/finish-stage-1b`: al mirar desde abajo del piso, la cuadrícula no debe cruzar por delante del modelo; y con el giro automático, la resolución tiene que recuperarse sola cuando termina la carga.
 Sin agente, el menú Ejemplos abre los modelos de `examples/`, con sus materiales. Que cada pieza conserve su `part_id` al cambiar la receta se comprueba con pruebas automáticas.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
