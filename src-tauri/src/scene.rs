@@ -1,5 +1,7 @@
 use meshaix_geometry::encode_maix;
-use meshaix_scene::{Edit, ErrorCode, OpenRequest, PartNames, Response, SceneError, SceneQueue};
+use meshaix_scene::{
+    Edit, ErrorCode, OpenRequest, PartNames, PartPose, Response, SceneError, SceneQueue,
+};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
@@ -12,6 +14,15 @@ type Outcome = Result<Response, Failure>;
 pub struct Failure {
     code: ErrorCode,
     detail: String,
+}
+
+impl From<SceneError> for Failure {
+    fn from(error: SceneError) -> Self {
+        Self {
+            code: error.code,
+            detail: error.to_string(),
+        }
+    }
 }
 
 // These commands are not async, because async ones may start out of order.
@@ -58,11 +69,7 @@ pub fn redo(queue: State<'_, SceneQueue>, outcome: Channel<Outcome>) {
 }
 
 fn send(channel: &Channel<Outcome>, result: Result<Response, SceneError>) {
-    let outcome = result.map_err(|error| Failure {
-        code: error.code,
-        detail: error.to_string(),
-    });
-    if let Err(error) = channel.send(outcome) {
+    if let Err(error) = channel.send(result.map_err(Failure::from)) {
         eprintln!("could not answer a request: {error}");
     }
 }
@@ -71,6 +78,15 @@ fn send(channel: &Channel<Outcome>, result: Result<Response, SceneError>) {
 #[tauri::command]
 pub fn cancel_parts(queue: State<'_, SceneQueue>) {
     queue.cancel();
+}
+
+/// Tells where a move, turn or scale would leave the parts, while the user drags a control.
+#[tauri::command]
+pub async fn preview_transform(
+    queue: State<'_, SceneQueue>,
+    request: String,
+) -> Result<Vec<PartPose>, Failure> {
+    Ok(queue.scene().preview_transform(&request)?)
 }
 
 /// Sends a mesh in the MAIX binary format, or nothing if a later request already replaced it.

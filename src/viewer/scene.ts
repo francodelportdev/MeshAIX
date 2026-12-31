@@ -2,7 +2,7 @@ import type { BufferGeometry } from "three";
 import { decodeMaix } from "./maix";
 import { createMeshGeometry } from "./meshGeometry";
 
-type Vector = [x: number, y: number, z: number];
+export type Vector = [x: number, y: number, z: number];
 export type Axis = "x" | "y" | "z";
 
 /** Where a part is in the model, with everything its bases do to it. */
@@ -65,6 +65,14 @@ export interface PartSummary extends Extent {
   name: string;
   alias: string;
   pose: Pose;
+  /** Degrees around each axis, without the turn of the part it follows. */
+  own_rotation: Vector;
+  /** 1 is the size of the recipe, without the scale of the part it follows. */
+  own_scale: number;
+  /** The ID of the part it is placed on. */
+  follows: string | null;
+  /** Tells whether it was moved, turned or scaled by hand. */
+  is_adjusted: boolean;
   material: Material;
   visible: boolean;
   /** The axes along which the mesh is reflected. */
@@ -80,13 +88,25 @@ export interface ScenePart {
   name: string;
   alias: string;
   size: Vector;
+  /** Its lowest point in the model, in meters. */
+  bottom: number;
   pose: Pose;
+  ownRotation: Vector;
+  ownScale: number;
+  follows: string | null;
+  isAdjusted: boolean;
   material: Material;
   isVisible: boolean;
   mirror: Axis[];
   meshId: number;
   /** Shared by the parts with the same mesh. */
   geometry: BufferGeometry;
+}
+
+/** Where a part would be after a change that was not made. */
+export interface PartPose {
+  part_id: string;
+  pose: Pose;
 }
 
 /** A part that changed. */
@@ -122,7 +142,12 @@ export async function loadUpdates(
     name: part.name,
     alias: part.alias,
     size: part.size,
+    bottom: part.bounds.min[2],
     pose: part.pose,
+    ownRotation: part.own_rotation,
+    ownScale: part.own_scale,
+    follows: part.follows,
+    isAdjusted: part.is_adjusted,
     material: part.material,
     isVisible: visible,
     mirror: part.mirror,
@@ -140,9 +165,8 @@ export function mergeParts(
 ): ScenePart[] {
   const known = new Map(current.map((part) => [part.id, part]));
   for (const update of updates) {
-    const { id, name, alias, size, pose, material, isVisible, mirror, meshId, geometry } = update;
-    if (!geometry) continue;
-    known.set(id, { id, name, alias, size, pose, material, isVisible, mirror, meshId, geometry });
+    const { geometry } = update;
+    if (geometry) known.set(update.id, { ...update, geometry });
   }
   return order.flatMap((id) => known.get(id) ?? []);
 }
@@ -157,4 +181,9 @@ export function meshScale(scale: number, mirror: Axis[]): Vector {
 export function textureRepeat(scale: number, mirror: Axis[]): [u: number, v: number] {
   const isTurnedAround = mirror.includes("x") !== mirror.includes("y");
   return [isTurnedAround ? -scale : scale, mirror.includes("z") ? -scale : scale];
+}
+
+/** How many triangles the mesh of a part has. */
+export function triangleCount({ geometry }: ScenePart): number {
+  return (geometry.index?.count ?? 0) / 3;
 }

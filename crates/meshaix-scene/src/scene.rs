@@ -149,6 +149,8 @@ impl Part {
             || self.mirror != old.mirror
             || self.mesh_id != old.mesh_id
             || self.frame.pose() != old.frame.pose()
+            || base_of(self) != base_of(old)
+            || !self.adjustment.is_like(&old.adjustment)
     }
 
     fn form(&self) -> Form {
@@ -251,6 +253,14 @@ pub struct PartSummary {
     #[serde(flatten)]
     pub extent: Extent,
     pub pose: Pose,
+    /// Degrees around each axis, without the turn of its base.
+    pub own_rotation: Point,
+    /// 1 is the size of the recipe, without the scale of its base.
+    pub own_scale: f64,
+    /// The ID of the part it is placed on, if any.
+    pub follows: Option<String>,
+    /// Tells whether it was moved, turned or scaled by hand, so it can be reset.
+    pub is_adjusted: bool,
     pub material: Material,
     #[serde(rename = "visible")]
     pub is_visible: bool,
@@ -260,6 +270,13 @@ pub struct PartSummary {
     pub mesh_id: u64,
     /// Tells whether the part has another mesh than before.
     pub mesh_changed: bool,
+}
+
+/// Where a part would be after a change that was not applied.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PartPose {
+    pub part_id: String,
+    pub pose: Pose,
 }
 
 /// What must be known about a part before building any shape.
@@ -503,6 +520,25 @@ impl Scene {
         self.replace_parts(parts, &[index], Vec::new(), cancellation)
     }
 
+    /// Finds the parts that `transform_part` would move and where to, without changing anything.
+    ///
+    /// It does not look for warnings, so it is fast enough to follow the mouse.
+    pub fn preview_transform(&self, json: &str) -> Result<Vec<PartPose>, SceneError> {
+        let request = read_transform(json)?;
+        let index = self.find_index(&request.part)?;
+        let mut parts = self.parts.clone();
+        transform(&mut parts, index, &request);
+        Ok(parts
+            .iter()
+            .zip(&self.parts)
+            .filter(|(part, old)| part.frame != old.frame)
+            .map(|(part, _)| PartPose {
+                part_id: part.id.clone(),
+                pose: part.frame.pose(),
+            })
+            .collect())
+    }
+
     /// Changes the list of parts, and reports the ones sent and the ones that moved.
     pub(crate) fn replace_parts(
         &mut self,
@@ -564,6 +600,10 @@ impl Scene {
                     alias: part.alias.clone(),
                     extent: bounds[index].into(),
                     pose: part.frame.pose(),
+                    own_rotation: part.adjustment.rotation,
+                    own_scale: part.adjustment.scale,
+                    follows: base_of(part).map(str::to_owned),
+                    is_adjusted: !part.adjustment.is_like(&Adjustment::default()),
                     material: part.material.clone(),
                     is_visible: part.is_visible,
                     mirror: part.mirror,

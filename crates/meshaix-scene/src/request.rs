@@ -5,7 +5,7 @@ use meshaix_geometry::describe_json_error;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::numbers::{read_number, read_vector};
+use crate::numbers::{read_axes, read_number};
 
 const EXAMPLE: &str =
     r#"{ "parts": [{ "name": "Chest", "shape": { "op": "box", "size": [0.8, 0.5, 0.4] } }] }"#;
@@ -208,14 +208,14 @@ fn request_error(problem: &str) -> SceneError {
     }
 }
 
-/// How to move, turn or scale a part. What is missing stays as it was.
+/// How to move, turn or scale a part. What is missing stays as it was, also a single axis.
 pub struct TransformRequest {
     /// The ID or alias.
     pub part: String,
     /// The final position in the model, in meters.
-    pub position: Option<[f64; 3]>,
+    pub position: Option<[Option<f64>; 3]>,
     /// The own turn of the part, in degrees.
-    pub rotation: Option<[f64; 3]>,
+    pub rotation: Option<[Option<f64>; 3]>,
     /// The own size of the part, in percent.
     pub scale: Option<f64>,
 }
@@ -300,8 +300,8 @@ pub fn read_transform(json: &str) -> Result<TransformRequest, SceneError> {
     }
     Ok(TransformRequest {
         part: request.part.clone(),
-        position: read_vector(fields, "position", MAX_POSITION, "m").map_err(error)?,
-        rotation: read_vector(fields, "rotation", MAX_ROTATION, "degrees").map_err(error)?,
+        position: read_axes(fields, "position", MAX_POSITION, "m").map_err(error)?,
+        rotation: read_axes(fields, "rotation", MAX_ROTATION, "degrees").map_err(error)?,
         scale: fields
             .get("scale")
             .map(|value| read_number(value, MIN_PERCENT, MAX_PERCENT, "%"))

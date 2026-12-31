@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode, type ComponentProps } from "react";
+import { BufferGeometry } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
 import type { PartSummary } from "../viewer/scene";
@@ -49,6 +50,11 @@ function answer(command: string, { request, names, outcome }: Payload): Promise<
         part_id: `part_${engine.models}_${index}`,
         name: names[name] ?? name,
         mesh_id: 1,
+        bounds: { min: [0, 0, 0] },
+        pose: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+        own_rotation: [0, 0, 0],
+        own_scale: 1,
+        follows: null,
         visible: true,
         material: {},
       }) as PartSummary,
@@ -62,7 +68,7 @@ function answer(command: string, { request, names, outcome }: Payload): Promise<
 
 vi.mock("../window/useIsMaximized", () => ({ useIsMaximized: () => false }));
 vi.mock("../viewer/maix", () => ({ decodeMaix: () => ({}) }));
-vi.mock("../viewer/meshGeometry", () => ({ createMeshGeometry: () => ({ dispose: vi.fn() }) }));
+vi.mock("../viewer/meshGeometry", () => ({ createMeshGeometry: () => new BufferGeometry() }));
 
 function requests(name: string): unknown[] {
   return engine.invoke.mock.calls.filter(([command]) => command === name);

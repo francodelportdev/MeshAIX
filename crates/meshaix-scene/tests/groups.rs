@@ -601,3 +601,70 @@ fn a_whole_table_keeps_its_size_when_it_leaves_a_group() {
         assert_near([lowest(&scene, leg); 3], [0.0; 3], leg);
     }
 }
+
+#[test]
+fn a_null_axis_keeps_its_exact_value() {
+    let mut scene = open(CHEST);
+    let turn = json!({ "part_id": "chest", "rotation": [10.123456789012, 0, 45] });
+    let step = json!({ "part_id": "chest", "position": [0.536629832, 0, 0] });
+    transform(&mut scene, &turn);
+    transform(&mut scene, &step);
+    let turn = json!({ "part_id": "chest", "rotation": [null, 5, null] });
+    let step = json!({ "part_id": "chest", "position": [null, 2, null] });
+    transform(&mut scene, &turn);
+    transform(&mut scene, &step);
+    let chest = scene.find("chest").expect("chest");
+    assert_eq!(chest.adjustment.rotation, [10.123456789012, 5.0, 45.0]);
+    assert_near(chest.frame.position, [0.536629832, 2.0, 0.0], "chest");
+}
+
+#[test]
+fn a_preview_gives_the_same_poses_as_the_change_and_changes_nothing() {
+    let mut scene = open(TABLE);
+    for request in [
+        ENLARGE_ONE_LEG,
+        ENLARGE_TABLE,
+        r#"{ "part_id": "tabletop", "rotation": [0, 0, 30], "position": [1, null, 2] }"#,
+    ] {
+        let before = scene.clone();
+        let preview = scene.preview_transform(request).expect("preview");
+        assert!(scene.is_like(&before));
+        let changed = scene.transform_part(request).expect("transform");
+        let poses: Vec<_> = changed
+            .parts
+            .iter()
+            .map(|part| (part.part_id.clone(), part.pose))
+            .collect();
+        let previewed: Vec<_> = preview
+            .into_iter()
+            .map(|part| (part.part_id, part.pose))
+            .collect();
+        assert_eq!(previewed, poses);
+    }
+    assert!(
+        scene
+            .preview_transform(r#"{ "part_id": "nose", "scale": 50 }"#)
+            .is_err()
+    );
+}
+
+#[test]
+fn tells_the_base_and_the_own_values_of_a_part() {
+    let mut scene = open(CHEST);
+    let id = |scene: &Scene, alias: &str| scene.find(alias).expect(alias).id.clone();
+    let changed = scene.transform_part(ROTATE_CHEST).expect("transform");
+    let [chest, lid, _] = &changed.parts[..] else {
+        panic!("the three parts move");
+    };
+    assert_eq!((&chest.follows, chest.is_adjusted), (&None, true));
+    assert_eq!(chest.own_rotation, [0.0, 0.0, 45.0]);
+    assert_eq!((lid.own_rotation, lid.own_scale), ([0.0; 3], 1.0));
+    assert_eq!(lid.follows, Some(id(&scene, "chest")));
+    assert!(!lid.is_adjusted);
+
+    // The lid looks the same without its base, but the turn is now its own.
+    let changed = scene.delete_part("chest").expect("delete");
+    let lid = &changed.parts[0];
+    assert_eq!((&lid.alias[..], &lid.follows), ("lid", &None));
+    assert_eq!(lid.own_rotation, [0.0, 0.0, 45.0]);
+}

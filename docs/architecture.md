@@ -65,6 +65,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 
 - `edit_scene` adds a change to the queue. Every change goes through it, whoever asks for it: the user now, and the agent in stage 2.
 - `undo` and `redo` go through the same queue. `History` keeps up to 100 copies of the model from before each step. Copies share their meshes, so a step only costs memory when it makes a new one. A request that fails, is cancelled or leaves the model as it was adds no step.
+- `preview_transform` tells where a move, turn or scale would leave each part, with the same code as the real change. It works on a copy, apart from the queue, and does not look for warnings, so it can follow the mouse. While it answers, the interface keeps only the last request.
 - `cancel_parts` stops the running request and empties the queue. What was already applied stays.
 - `open_parts` cancels everything and starts a new model. It empties the history. It takes the materials as `set_material` requests, and can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
 
@@ -87,7 +88,7 @@ These commands only add to the queue, because Tauri may start async commands out
 - **Colors:** `tokens.css` defines the tokens of the design for each theme and maps them in Tailwind, as in `bg-panel`. Components never write raw colors.
 - **Theme:** `useTheme` follows the system until the user picks one, and writes it in `data-theme`. The window starts hidden and the app calls `show_window` once it is drawn, so it never flashes the wrong theme.
 - **Window:** it has no bar of the system. The header moves it through `data-tauri-drag-region`, and `src/window/` has its buttons. Tauri resizes it from the edges. If the page is not ready after 3 seconds, `window.rs` shows the window with the bar of the system, so it can be closed. `tauri.macos.conf.json` keeps the native buttons on macOS; it replaces the whole window entry, so a change of size goes in both files.
-- **Inspector:** `src/inspector/` has the right panel. `useMaterialPreview` keeps the material that the user is trying apart from the model, so a drag shows at once and sends one `set_material` at the end. The viewer gets it apart from the parts too, so the shadows are not drawn again. `DraftField` keeps what is typed until it is confirmed.
+- **Inspector:** `src/inspector/` has the right panel. `useMaterialPreview` keeps the material that the user is trying apart from the model, so a drag shows at once and sends one `set_material` at the end. The viewer gets it apart from the parts too, so the shadows are not drawn again. `useTransformPreview` does the same for moves, turns and scales, and moves the whole group. `DraftField` keeps what is typed until it is confirmed.
 - **Texts:** `useI18n` gives `t("theme.light")`. To add a text, write it in `en.json` and `es.json`. TypeScript rejects unknown keys, and a test fails if one is missing in a language.
 - **Preferences:** `preferences.ts` keeps them in the local storage of the app, not in the project.
 

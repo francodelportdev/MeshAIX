@@ -4,8 +4,11 @@ import { useI18n } from "../i18n/I18nContext";
 import { readPreference, savePreference } from "../preferences";
 import type { Material, ScenePart } from "../viewer/scene";
 import { DraftField } from "./DraftField";
+import { GeometrySection } from "./GeometrySection";
 import { MaterialSection } from "./MaterialSection";
 import { isNameTaken, isUsableName } from "./partName";
+import { PlacementSection } from "./PlacementSection";
+import type { TransformPreview } from "./useTransformPreview";
 
 const HELP_PREFERENCE = "inspector.help";
 const ICON_BUTTON =
@@ -20,6 +23,11 @@ interface PartEdits {
   onPreviewMaterial: (partId: string, change: Partial<Material>) => void;
   /** Changes the model to the material that is shown. */
   onCommitMaterial: () => void;
+  /** Tries and makes moves, turns and scales. */
+  transform: Omit<TransformPreview, "parts">;
+  onPlaceOnFloor: (partId: string) => void;
+  onReset: (partId: string) => void;
+  onSelect: (partId: string) => void;
   /** Changes the material at once. Tells whether it could. */
   onChangeMaterial: (partId: string, change: Partial<Material>) => Promise<boolean>;
 }
@@ -33,6 +41,10 @@ function PartInspector({
   onPreviewMaterial,
   onCommitMaterial,
   onChangeMaterial,
+  transform,
+  onPlaceOnFloor,
+  onReset,
+  onSelect,
 }: PartEdits & { part: ScenePart; parts: ScenePart[] }) {
   const { t } = useI18n();
   const [isHelpOn, setIsHelpOn] = useState(() => readPreference(HELP_PREFERENCE, ["on"]) === "on");
@@ -92,6 +104,20 @@ function PartInspector({
         onCommit={onCommitMaterial}
         onChange={(change) => onChangeMaterial(id, change)}
       />
+      <PlacementSection
+        part={part}
+        parts={parts}
+        triedScale={transform.tried?.partId === id ? transform.tried.change.scale : undefined}
+        isHelpOn={isHelpOn}
+        onPreview={(change) => transform.preview(id, change)}
+        onCancel={transform.cancel}
+        onRelease={transform.release}
+        onCommit={(change) => transform.commit(id, change)}
+        onPlaceOnFloor={() => onPlaceOnFloor(id)}
+        onReset={() => onReset(id)}
+        onSelect={onSelect}
+      />
+      <GeometrySection part={part} isHelpOn={isHelpOn} />
       <div className="mt-auto p-4">
         <button
           className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-line font-semibold text-danger hover:bg-raised"
