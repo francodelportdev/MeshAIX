@@ -8,13 +8,12 @@ use serde_json::{Map, Value};
 use crate::numbers::{read_axes, read_number};
 
 const EXAMPLE: &str =
-    r#"{ "parts": [{ "name": "Chest", "shape": { "op": "box", "size": [0.8, 0.5, 0.4] } }] }"#;
-const COPY_EXAMPLE: &str =
-    r#"{ "name": "Leg 2", "same_as": "leg-1", "mirror": "x", "place": { "on": "ground" } }"#;
+    r#"{ "parts": [{ "name": "Seat", "shape": { "op": "box", "size": [1.4, 0.4, 0.05] } }] }"#;
+const COPY_EXAMPLE: &str = r#"{ "name": "Right side", "same_as": "left-side", "mirror": "x", "place": { "on": "ground" } }"#;
 const FIELDS: [&str; 6] = ["part_id", "name", "shape", "same_as", "mirror", "place"];
 
 const TRANSFORM_EXAMPLE: &str =
-    r#"{ "part_id": "chest", "position": [1, 0, 0], "rotation": [0, 0, 45], "scale": 150 }"#;
+    r#"{ "part_id": "seat", "position": [1, 0, 0], "rotation": [0, 0, 45], "scale": 150 }"#;
 const TRANSFORM_FIELDS: [&str; 3] = ["position", "rotation", "scale"];
 const MAX_POSITION: f64 = 10_000.0;
 const MAX_ROTATION: f64 = 36_000.0;

@@ -35,5 +35,6 @@ Para trabajar en el código, `bun run tauri dev` abre la app y la actualiza con 
 Está en inglés:
 
 - [Arquitectura](docs/architecture.md): los módulos y los formatos de archivo.
+- [Proveedores](docs/providers.md): cómo conectar un modelo, por ahora solo para medirlo.
 - [Diseño](docs/design/README.md): cómo se ve y se comporta la interfaz.
 - [Decisiones](docs/decisions): qué se eligió y por qué.

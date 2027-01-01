@@ -5,7 +5,7 @@ use crate::alias::FLOOR;
 use crate::numbers::read_vector;
 use crate::pose::round_to_nanometers;
 
-const EXAMPLES: &str = r#"{ "on": "chest" } or { "to": "tabletop", "align": { "x": "min", "z": "before" }, "offset": [0.05, 0, 0] }"#;
+const EXAMPLES: &str = r#"{ "on": "foot" } or { "to": "seat", "align": { "x": "min", "z": "before" }, "offset": [0.05, 0, 0] }"#;
 const FIELDS: [&str; 4] = ["on", "to", "align", "offset"];
 const AXES: [&str; 3] = ["x", "y", "z"];
 const MAX_OFFSET: f64 = 10_000.0;

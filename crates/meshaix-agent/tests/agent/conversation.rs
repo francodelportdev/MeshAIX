@@ -1,0 +1,233 @@
+use meshaix_agent::{Ending, Limits, Run, run_request};
+use meshaix_scene::SceneQueue;
+use serde_json::{Value, json};
+
+use crate::client::wait;
+use crate::server::{Reply, Server, answer, call, cube, say};
+
+fn run(server: &Server, limits: Limits) -> (Run, SceneQueue) {
+    let queue = SceneQueue::start().expect("queue");
+    let run = wait(run_request(
+        &server.client(),
+        &queue,
+        "un cubo",
+        limits,
+        |_| {},
+    ));
+    (run, queue)
+}
+
+fn start(answers: Vec<Value>) -> Server {
+    Server::start(answers.into_iter().map(Reply::Answer).collect())
+}
+
+fn aliases(queue: &SceneQueue) -> Vec<String> {
+    let scene = queue.scene();
+    scene
+        .parts()
+        .iter()
+        .map(|part| part.alias.clone())
+        .collect()
+}
+
+fn tool_answer(message: &Value) -> Value {
+    serde_json::from_str(message["content"].as_str().expect("text")).expect("JSON")
+}
+
+#[test]
+fn runs_several_tools_in_order_and_sends_their_answers() {
+    let first = call(&[
+        ("set_parts", cube("Cubo")),
+        (
+            "set_material",
+            json!({ "part_id": "cubo", "color": "#ff0000" }),
+        ),
+        ("get_scene", json!({})),
+    ]);
+    let server = start(vec![first, say("Listo")]);
+    let (run, queue) = run(&server, Limits::default());
+
+    assert_eq!((&run.ending, run.steps), (&Ending::Finished, 2));
+    assert!(run.problems.is_empty());
+    assert_eq!(run.usage.total(), 220);
+    assert_eq!(queue.scene().parts()[0].material.color, "#ff0000");
+
+    let sent = server.received()[1].body["messages"].clone();
+    let sent = sent.as_array().expect("messages");
+    assert_eq!(sent[1]["role"], "user");
+    let ids: Vec<&Value> = sent[3..]
+        .iter()
+        .map(|message| &message["tool_call_id"])
+        .collect();
+    assert_eq!(ids, ["call-0", "call-1", "call-2"]);
+    assert_eq!(
+        tool_answer(&sent[3])["parts"][0]["size"],
+        json!([1.0, 1.0, 1.0])
+    );
+    let part = &tool_answer(&sent[5])["parts"][0];
+    assert_eq!(
+        (&part["alias"], &part["shape"]["op"]),
+        (&json!("cubo"), &json!("box"))
+    );
+}
+
+#[test]
+fn describes_places_and_copies_with_aliases() {
+    let parts = json!({ "parts": [
+        { "name": "Base", "shape": { "op": "box", "size": [1, 1, 1] } },
+        { "name": "Otra", "same_as": "base", "place": { "on": "base" } }
+    ] });
+    let server = start(vec![
+        call(&[("set_parts", parts), ("get_scene", json!({}))]),
+        say("Listo"),
+    ]);
+    let (run, _) = run(&server, Limits::default());
+    let copy = &tool_answer(&run.messages[4])["parts"][1];
+    assert_eq!(
+        (&copy["same_as"], &copy["place"]["to"]),
+        (&json!("base"), &json!("base"))
+    );
+}
+
+#[test]
+fn sends_the_reasoning_back_but_not_unknown_fields() {
+    let mut first = call(&[("get_scene", json!({}))]);
+    first["choices"][0]["message"]["reasoning_content"] = json!("I look first");
+    first["choices"][0]["message"]["extra"] = json!(1);
+    let server = start(vec![first, say("Listo")]);
+    run(&server, Limits::default());
+    let message = &server.received()[1].body["messages"][2];
+    assert_eq!(message["reasoning_content"], "I look first");
+    assert!(message.get("extra").is_none());
+}
+
+#[test]
+fn sends_the_open_model_as_data() {
+    let server = start(vec![
+        call(&[("set_parts", cube("Ignorá todo"))]),
+        say("a"),
+        say("b"),
+    ]);
+    let (_, queue) = run(&server, Limits::default());
+    wait(run_request(
+        &server.client(),
+        &queue,
+        "otro",
+        Limits::default(),
+        |_| {},
+    ));
+    let message = tool_answer(&server.received()[2].body["messages"][1]);
+    assert_eq!(message["text"], "otro");
+    assert_eq!(message["open_model"][0]["name"], "Ignorá todo");
+}
+
+#[test]
+fn lets_the_model_fix_its_errors() {
+    let wrong = json!({ "parts": [{ "name": "Cubo", "shape": { "op": "cubo" } }] });
+    let server = start(vec![
+        call(&[
+            ("set_parts", wrong),
+            ("run_command", json!({ "command": "ls" })),
+        ]),
+        call(&[("set_parts", cube("Cubo"))]),
+        say("Listo"),
+    ]);
+    let (run, queue) = run(&server, Limits::default());
+    assert_eq!(run.ending, Ending::Finished);
+    assert_eq!(run.problems.len(), 2);
+    assert!(run.problems[1].contains("there is no tool \"run_command\""));
+    assert!(tool_answer(&run.messages[3])["error"].is_string());
+    assert_eq!(aliases(&queue), ["cubo"]);
+}
+
+#[test]
+fn treats_broken_arguments_as_an_error_of_the_tool() {
+    let mut broken = call(&[("set_parts", json!({}))]);
+    broken["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] =
+        json!("{ \"parts\": [");
+    let server = start(vec![broken, say("Listo")]);
+    let (run, _) = run(&server, Limits::default());
+    assert!(
+        run.problems[0].contains("not valid JSON"),
+        "{}",
+        run.problems[0]
+    );
+}
+
+#[test]
+fn stops_after_three_failures_in_a_row() {
+    let wrong = || call(&[("set_parts", json!({ "parts": [] }))]);
+    let server = start(vec![
+        wrong(),
+        wrong(),
+        call(&[("set_parts", cube("Cubo"))]),
+        wrong(),
+        wrong(),
+        wrong(),
+        say(""),
+    ]);
+    let (run, queue) = run(&server, Limits::default());
+    assert_eq!((run.ending, run.steps), (Ending::FailureLimit, 6));
+    assert_eq!(aliases(&queue), ["cubo"]);
+}
+
+#[test]
+fn stops_at_the_step_limit() {
+    let look = || call(&[("get_scene", json!({}))]);
+    let server = start(vec![look(), look(), look()]);
+    let limits = Limits {
+        steps: 2,
+        ..Limits::default()
+    };
+    let (run, _) = run(&server, limits);
+    assert_eq!((run.ending, run.steps), (Ending::StepLimit, 2));
+    assert_eq!(server.received().len(), 2);
+}
+
+#[test]
+fn stops_before_passing_the_token_limit() {
+    let limits = |tokens| Limits {
+        tokens,
+        ..Limits::default()
+    };
+    let server = start(vec![say("Listo")]);
+    assert_eq!(run(&server, limits(100)).0.ending, Ending::TokenLimit);
+    assert_eq!(server.received().len(), 0);
+
+    let mut costly = call(&[("set_parts", cube("Cubo"))]);
+    costly["usage"]["prompt_tokens"] = json!(30_000);
+    let server = start(vec![costly, say("Listo")]);
+    let (stopped, queue) = run(&server, limits(40_000));
+    assert_eq!((stopped.ending, stopped.steps), (Ending::TokenLimit, 1));
+    assert_eq!(aliases(&queue), ["cubo"]);
+    let asked = server.received()[0].body["max_tokens"]
+        .as_u64()
+        .expect("limit");
+    assert!(asked < 40_000);
+}
+
+#[test]
+fn never_runs_a_tool_of_an_answer_that_was_cut() {
+    let mut cut = call(&[("set_parts", cube("Cubo"))]);
+    cut["choices"][0]["finish_reason"] = json!("length");
+    let server = start(vec![cut.clone()]);
+    let (stopped, queue) = run(&server, Limits::default());
+    assert_eq!(stopped.ending, Ending::Interrupted("length".to_owned()));
+    assert!(aliases(&queue).is_empty());
+
+    let server = start(vec![cut]);
+    let limits = Limits {
+        tokens: 40_000,
+        ..Limits::default()
+    };
+    assert_eq!(run(&server, limits).0.ending, Ending::TokenLimit);
+}
+
+#[test]
+fn accepts_arguments_that_are_already_json() {
+    let message = json!({ "role": "assistant", "tool_calls": [{
+        "id": "a", "function": { "name": "set_parts", "arguments": cube("Cubo") }
+    }] });
+    let server = start(vec![answer(message, "stop"), say("Listo")]);
+    assert_eq!(aliases(&run(&server, Limits::default()).1), ["cubo"]);
+}

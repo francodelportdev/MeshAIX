@@ -1,0 +1,67 @@
+# Providers
+
+MeshAIX can use any model with the chat format of OpenAI and tools. The app cannot connect to one yet: for now, a terminal command measures how well a model builds.
+
+## Measure a model
+
+The command sends the 10 requests of `SPEC.md` section 12 and the 3 changes to an example. It uses the real tools and the real engine.
+
+Write the key without leaving it in the history of the terminal. In Bash:
+
+```bash
+read -rs MESHAIX_API_KEY && export MESHAIX_API_KEY
+```
+
+Then try a single request, to see what it costs:
+
+```bash
+cargo run --release -p meshaix-agent --bin quality -- \
+  --address https://api.deepseek.com --model deepseek-flash --request chest
+```
+
+Without `--request`, it sends all of them. At the end, remove the key with `unset MESHAIX_API_KEY`.
+
+| Option | What it does |
+|---|---|
+| `--address` | The base address of the server, without `/chat/completions` |
+| `--model` | The name of the model, as the provider writes it |
+| `--request` | Only this request. It can be repeated: `chest`, `table`, `sword`, `barrel`, `lantern`, `shield`, `bell`, `cart`, `house`, `boat`, `edit-chest`, `edit-table`, `edit-sword` |
+| `--max-tokens` | Tokens that one request can use, adding everything sent and received in every step. 200,000 by default. When it runs out, the request stops and says so |
+| `--max-steps` | Answers that one request can use. 20 by default |
+| `--output` | Where the results go. `quality-results` by default, which Git ignores |
+
+### Results
+
+Each run makes a new folder, such as `quality-results/run-1`, and each request is saved as soon as it ends:
+
+- `results.md`: one table for the new models and another for the changes. The score, from 1 to 5, is empty: open each model in the app and write it.
+- `chest.meshaix`: the model, to open it in the app.
+- `chest.json`: the whole conversation, with the instructions, the tools, the errors and the warnings. It never has the key.
+
+If the server refuses the key, the balance or the address, the rest of the requests are not sent.
+
+### What is sent
+
+The instructions, the requests, and the recipes and names of the parts. The key goes only in the header of each call, and never to another address. `http://` works only for a server in the same computer.
+
+## DeepSeek
+
+Checked in its documentation on 2027-01-01.
+
+- Address: `https://api.deepseek.com`.
+- [Models](https://api-docs.deepseek.com/quick_start/pricing): `deepseek-flash` and `deepseek-v4-pro`. Both have tools. Only the first one accepts images.
+- They think before answering unless told otherwise, and the command leaves it on. That counts as output tokens. [Their reasoning must be sent back](https://api-docs.deepseek.com/guides/thinking_mode) when there are tools, and the client does it.
+- While the server is busy it sends empty lines, and it can take 10 minutes to start.
+
+Price for each million tokens, in US dollars. Peak hours are from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday, except Chinese holidays.
+
+| Model | | Input | Cached input | Output |
+|---|---|---|---|---|
+| `deepseek-flash` | Normal | 0.15 | 0.003 | 0.60 |
+| | Peak | 0.30 | 0.006 | 1.20 |
+| `deepseek-v4-pro` | Normal | 0.66 | 0.022 | 1.98 |
+| | Peak | 1.32 | 0.044 | 3.96 |
+
+## Local models
+
+Ollama, LM Studio and llama.cpp have the same format. Use their local address, such as `http://localhost:11434/v1` for Ollama, and leave the key empty. None of them was tested yet.

@@ -7,6 +7,7 @@
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
 | `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
 | `crates/meshaix-project` | Saves and opens `.meshaix` files, and keeps the drafts and the recent files. Does not depend on Tauri or the interface |
+| `crates/meshaix-agent` | Lets an AI model change the open model with the tools of the app. Has the `quality` command. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
 | `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages, and `materials.json` their materials. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
 | `src/examples` | The models of the Examples menu |
@@ -83,6 +84,19 @@ These commands only add to the queue, because Tauri may start async commands out
 - **Outline:** `edges.ts` finds the edges of a mesh once, when it is selected. It uses arrays of numbers instead of objects, so 50,000 triangles take about one frame. The shader of `SelectionOutline` always draws the sharp ones, and the others only where the surface turns away from the camera.
 - **Light:** `ModelStage` puts the lights, the floor grid and the shadows around the model, with sizes that suit it. `studio.ts` draws the room that lights it and is reflected in it, `nearStudio.ts` the lights that flat metals reflect, and `contactShadow.ts` the shadow on the floor. The shadows are drawn again only when the parts change. Seen from below, the grid goes behind the model. An empty project shows the grid for a model of one meter. `AdaptiveResolution` lowers the resolution while moving is slow. See [decision 0003](decisions/0003-studio-light.md).
 - **Colors:** `useToken` gives the color of a token to the 3D view, and follows the theme.
+
+## Agent
+
+`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
+
+- `client.rs` talks to a server with the chat format of OpenAI. It hides the key in everything that arrives, never follows redirects, and accepts `http://` only for the own computer. It tries again only if the server is busy or failed. See [decision 0005](decisions/0005-http-library.md).
+- `tools.rs` has the closed list of tools. They go through `SceneQueue`, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
+- `conversation.rs` is the loop, with its limits: 20 steps, 3 failures in a row of `set_parts` and 200,000 tokens. The server can report more tokens than expected, so the last answer may go slightly over the limit. An answer that was cut never runs its tools.
+- `guide.md` has the instructions. Its examples cannot look like the requests that measure the quality, and a test checks it, also in the errors of the tools.
+
+The text of a model is always data: it chooses a tool by name from the list, and never a file or a command. `one_line` removes the control characters before showing it in a terminal.
+
+The `quality` command sends the fixed requests of `SPEC.md` and saves each result as soon as it ends. It is not part of the app that users install.
 
 ## Interface
 
