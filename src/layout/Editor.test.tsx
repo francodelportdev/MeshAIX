@@ -468,8 +468,15 @@ describe("editor", () => {
     await waitFor(() => expect(requests("close_without_saving")).toHaveLength(1));
   });
 
+  /** Does something and waits for React, which connects the shortcuts after it draws. */
+  const finish = (action: () => void) =>
+    act(async () => {
+      action();
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
   /** Starts opening a project that does not answer until it is told to. */
-  async function openSlowly(): Promise<(code: string) => void> {
+  async function openSlowly(): Promise<(code: string) => Promise<void>> {
     openEditor();
     await screen.findByText("Tapa");
     fireEvent.click(screen.getByTestId("viewer"));
@@ -480,9 +487,10 @@ describe("editor", () => {
       fail = (code) => payload.outcome.answer({ Err: { code, detail: code } });
       return Promise.resolve();
     });
-    await pickInMenu("Cofre del tesoro", "Nuevo");
-    await waitFor(() => expect(requests("open_project")).toHaveLength(1));
-    return (code) => act(() => fail(code));
+    pick("Cofre del tesoro");
+    await finish(() => pick("Nuevo"));
+    expect(requests("open_project")).toHaveLength(1);
+    return (code) => finish(() => fail(code));
   }
 
   it("lets the user stop a project that is opening, and keeps the one on screen", async () => {
@@ -491,8 +499,8 @@ describe("editor", () => {
     await screen.findByText("Abriendo…");
     pick("Cancelar");
     expect(requests("cancel_opening")).toHaveLength(1);
-    fail("cancelled");
-    await waitFor(() => expect(screen.queryByText("Abriendo…")).toBeNull());
+    await fail("cancelled");
+    expect(screen.queryByText("Abriendo…")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByDisplayValue("Tapa")).toBeDefined();
   });
@@ -510,8 +518,8 @@ describe("editor", () => {
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     expect(requests("edit_scene")).toHaveLength(0);
     expect(requests("undo")).toHaveLength(0);
-    fail("cancelled");
-    await waitFor(() => expect(controls.map(isInert)).toEqual([false, false, false]));
+    await fail("cancelled");
+    expect(controls.map(isInert)).toEqual([false, false, false]);
     fireEvent.keyDown(document.body, { key: "Delete" });
     expect(requests("edit_scene")).toHaveLength(1);
   });
