@@ -7,6 +7,7 @@ mod requests;
 use std::env;
 use std::error::Error;
 use std::fs;
+use std::future::pending;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -119,7 +120,7 @@ async fn run_one(
     }
     let before = queue.scene().to_saved();
     let start = Instant::now();
-    let run = run_request(client, &queue, request.text, limits, |step| {
+    let run = run_request(client, &queue, request.text, limits, pending(), |step| {
         let result = step.problem.unwrap_or("done");
         println!(
             "  {}. {}: {}",
@@ -128,13 +129,11 @@ async fn run_one(
             one_line(result)
         );
     })
-    .await;
-    let scene = queue.scene();
+    .await?;
     Ok(Outcome {
         request,
+        has_changed: run.result.scene.to_saved() != before,
         run,
-        has_changed: scene.to_saved() != before,
-        scene,
         time: start.elapsed(),
     })
 }
@@ -143,11 +142,14 @@ fn print_outcome(outcome: &Outcome) {
     println!(
         "  {} ({} tokens, {} s)",
         outcome.verdict(),
-        outcome.run.usage.total(),
+        outcome.run.conversation.usage.total(),
         outcome.time.as_secs()
     );
-    if !outcome.run.reply.is_empty() {
-        println!("  The model says: {}", one_line(&outcome.run.reply));
+    if !outcome.run.conversation.reply.is_empty() {
+        println!(
+            "  The model says: {}",
+            one_line(&outcome.run.conversation.reply)
+        );
     }
 }
 
@@ -158,21 +160,21 @@ fn save_outcome(client: &Client, folder: &Path, outcome: &Outcome) -> Result<(),
         folder.join(format!("{id}.json")),
         client.hide_key(&conversation),
     )?;
-    if !outcome.scene.parts().is_empty() {
+    if !outcome.scene().parts().is_empty() {
         let path = folder.join(format!("{id}.meshaix"));
-        save_project(&outcome.scene.to_saved(), &path, None)?;
+        save_project(&outcome.scene().to_saved(), &path, None)?;
     }
     Ok(())
 }
 
 fn describe_outcome(outcome: &Outcome) -> Value {
-    let run = &outcome.run;
+    let run = &outcome.run.conversation;
     json!({
         "request": outcome.request.text,
         "result": outcome.verdict(),
         "reply": run.reply,
         "errors": run.problems,
-        "warnings": outcome.scene.warnings(),
+        "warnings": outcome.scene().warnings(),
         "tokens": {
             "input": run.usage.input,
             "cached": run.usage.cached,

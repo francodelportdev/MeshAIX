@@ -9,13 +9,17 @@ use crate::requests::Request;
 pub struct Outcome {
     pub request: &'static Request,
     pub run: Run,
-    pub scene: Scene,
     /// Tells whether the model is another one after the request.
     pub has_changed: bool,
     pub time: Duration,
 }
 
 impl Outcome {
+    /// The model that the request left.
+    pub fn scene(&self) -> &Scene {
+        &self.run.result.scene
+    }
+
     /// Says in a few words how it went. Only the first one is a success.
     pub fn verdict(&self) -> String {
         match &self.run.ending {
@@ -26,9 +30,10 @@ impl Outcome {
                 return format!("Stopped by the server: {}", one_line(reason));
             }
             Ending::Provider(error) => return format!("Failed: {}", one_line(&error.to_string())),
+            Ending::Cancelled => return "Cancelled".to_owned(),
             Ending::Finished => {}
         }
-        if self.scene.parts().is_empty() {
+        if self.scene().parts().is_empty() {
             return "Empty model".to_owned();
         }
         if !self.has_changed {
@@ -45,23 +50,23 @@ impl Outcome {
     }
 
     fn count_floating(&self) -> usize {
-        let warnings = self.scene.warnings().iter();
+        let warnings = self.scene().warnings().iter();
         warnings
             .filter(|warning| warning.kind == WarningKind::Floating)
             .count()
     }
 
     fn row(&self) -> String {
-        let usage = self.run.usage;
+        let usage = self.run.conversation.usage;
         let estimated = if usage.is_estimated { "~" } else { "" };
         format!(
             "| {} | {} | {} | {} | {} | {} | {estimated}{} | {estimated}{} | {estimated}{} | {} s | |\n",
             self.request.id,
             escape(&self.verdict()),
-            self.run.problems.len(),
-            self.scene.warnings().len(),
-            self.scene.parts().len(),
-            self.run.steps,
+            self.run.conversation.problems.len(),
+            self.scene().warnings().len(),
+            self.scene().parts().len(),
+            self.run.conversation.steps,
             usage.input,
             usage.cached,
             usage.output,

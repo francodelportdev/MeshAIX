@@ -19,6 +19,7 @@ mod saved;
 mod scene;
 mod suggestion;
 mod transform;
+mod work;
 
 pub use checks::{Warning, WarningKind};
 pub use edit::Edit;
@@ -33,3 +34,4 @@ pub use saved::{Progress, SavedModel, SavedPart, SavedShape, SavedTransform};
 pub use scene::{
     Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartPose, PartSummary, Scene,
 };
+pub use work::Work;

@@ -50,6 +50,7 @@ fn has_no_example_like_the_requests() {
 #[test]
 fn errors_have_no_example_like_the_requests() {
     let queue = SceneQueue::start().expect("queue");
+    let work = queue.start_work(|_| {}).expect("the work");
     let shape = json!({ "op": "box", "size": [1, 1, 1] });
     let requests = [
         ("set_parts", json!({})),
@@ -75,7 +76,7 @@ fn errors_have_no_example_like_the_requests() {
         ("other", json!({})),
     ];
     for (tool, arguments) in requests {
-        let problem = wait(run_tool(&queue, tool, &arguments.to_string())).problem;
+        let problem = wait(run_tool(&work, tool, &arguments.to_string())).problem;
         let problem = problem.expect("an error");
         assert_eq!(find_words(&problem, &REQUESTED), [""; 0], "{problem}");
     }

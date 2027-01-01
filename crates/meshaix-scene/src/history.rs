@@ -9,11 +9,26 @@ const MAX_STEPS: usize = 100;
 pub struct History {
     past: VecDeque<Scene>,
     future: Vec<Scene>,
+    /// The model before the work of the agent, while it lasts.
+    work_start: Option<Scene>,
 }
 
 impl History {
+    /// Joins the next changes in one step, until `end_work`.
+    pub fn start_work(&mut self, before: Scene) {
+        self.work_start = Some(before);
+    }
+
+    /// Gives the model before the work, which is not a step yet.
+    pub fn end_work(&mut self) -> Option<Scene> {
+        self.work_start.take()
+    }
+
     /// Adds a step, which can be undone to get `before`. What was undone cannot come back.
     pub fn record(&mut self, before: Scene) {
+        if self.work_start.is_some() {
+            return;
+        }
         self.future.clear();
         self.past.push_back(before);
         if self.past.len() > MAX_STEPS {

@@ -1,4 +1,4 @@
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use meshaix_scene::{
@@ -21,17 +21,17 @@ fn cube(height: f64) -> Value {
     json!({ "op": "box", "size": [1, 1, height] })
 }
 
-/// Takes about a second, so other requests arrive while it runs.
-fn slow() -> Value {
-    json!({
-        "op": "radial_array", "count": 50,
-        "shape": { "op": "sphere", "radius": 0.5, "segments": 32, "scale": [1, 0.3, 0.6] }
-    })
-}
-
 /// Takes longer than the time limit of a part.
 fn endless() -> Value {
     serde_json::from_str(include_str!("../../../examples/too-slow.json")).expect("recipe")
+}
+
+/// Keeps the next requests waiting until the result is dropped.
+fn pause(queue: &SceneQueue) -> Sender<()> {
+    let (release, released) = channel();
+    // Dropping the other side is the signal.
+    queue.after_pending(move || assert!(released.recv().is_err()));
+    release
 }
 
 fn create(name: &str, shape: &Value) -> String {
@@ -123,14 +123,16 @@ fn aliases(queue: &SceneQueue) -> Vec<String> {
 #[test]
 fn applies_two_requests_sent_at_once() {
     let queue = queue();
-    let first = set_parts(&queue, create("Slow", &slow()));
-    let second = set_parts(&queue, create("Quick", &cube(1.0)));
+    let paused = pause(&queue);
+    let first = set_parts(&queue, create("First", &cube(1.0)));
+    let second = set_parts(&queue, create("Second", &cube(1.0)));
     assert!(queue.scene().parts().is_empty(), "sending must not wait");
+    drop(paused);
 
-    assert_eq!(wait(&second).expect("second").parts[0].alias, "quick");
+    assert_eq!(wait(&second).expect("second").parts[0].alias, "second");
     let first = first.try_recv().expect("the first one answers before");
-    assert_eq!(first.expect("first").parts[0].alias, "slow");
-    assert_eq!(aliases(&queue), ["slow", "quick"]);
+    assert_eq!(first.expect("first").parts[0].alias, "first");
+    assert_eq!(aliases(&queue), ["first", "second"]);
 }
 
 #[test]
@@ -160,26 +162,6 @@ fn a_failure_does_not_stop_the_next_ones() {
 }
 
 #[test]
-fn cancelling_stops_the_current_request_and_empties_the_queue() {
-    let queue = queue();
-    let done = set_parts(&queue, create("Done", &cube(1.0)));
-    assert!(wait(&done).is_ok());
-    let running = set_parts(&queue, create("Running", &endless()));
-    let waiting = set_parts(&queue, create("Waiting", &cube(1.0)));
-    std::thread::sleep(Duration::from_millis(200));
-
-    let start = Instant::now();
-    queue.cancel();
-    let after = set_parts(&queue, create("After", &cube(1.0)));
-    assert_eq!(error(&running), CANCELLED);
-    assert_eq!(error(&waiting), CANCELLED);
-    assert!(wait(&after).is_ok());
-    // It would take 5 s to reach the time limit.
-    assert!(start.elapsed() < Duration::from_secs(2));
-    assert_eq!(aliases(&queue), ["done", "after"]);
-}
-
-#[test]
 fn opening_a_model_cancels_the_requests_of_the_old_one() {
     let queue = queue();
     let old = set_parts(&queue, create("Old", &endless()));
@@ -193,13 +175,15 @@ fn opening_a_model_cancels_the_requests_of_the_old_one() {
 fn does_not_open_over_a_change_that_nobody_asked_about() {
     let queue = queue();
     let since = queue.checkpoint();
-    // It is still running, so the model on screen does not have it yet.
-    let change = set_parts(&queue, create("Slow", &slow()));
+    // It is still waiting, so the model on screen does not have it yet.
+    let paused = pause(&queue);
+    let change = set_parts(&queue, create("Change", &cube(1.0)));
     let refused = open_since(&queue, create("New", &cube(1.0)), since);
     let error = wait(&refused).expect_err("it should fail");
     assert_eq!(error.code, ErrorCode::ModelChanged);
+    drop(paused);
     assert!(wait(&change).is_ok(), "nothing was cancelled");
-    assert_eq!(aliases(&queue), ["slow"]);
+    assert_eq!(aliases(&queue), ["change"]);
 
     assert!(wait(&open_parts(&queue, create("New", &cube(1.0)))).is_ok());
     assert_eq!(aliases(&queue), ["new"]);
@@ -244,9 +228,11 @@ fn cancels_a_model_before_its_file_is_read() {
     let queue = queue();
     let opening = queue.start_opening(queue.checkpoint());
     queue.cancel_opening();
-    let change = set_parts(&queue, create("Slow", &slow()));
+    let paused = pause(&queue);
+    let change = set_parts(&queue, create("Change", &cube(1.0)));
     let (opened, _) = open_saved(&queue, SavedModel::default(), opening);
     assert_eq!(error(&opened), CANCELLED);
+    drop(paused);
     assert!(wait(&change).is_ok(), "the change was not cancelled");
 
     let first = queue.start_opening(queue.checkpoint());

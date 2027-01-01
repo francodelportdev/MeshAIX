@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use meshaix_scene::{ChangedParts, Edit, Scene, SceneQueue};
+use meshaix_scene::{ChangedParts, Edit, Scene, Work};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
@@ -125,9 +125,9 @@ pub fn definitions() -> Value {
 }
 
 /// Runs a tool and waits for its result. Only the ones in `definitions` exist.
-pub async fn run_tool(queue: &SceneQueue, name: &str, arguments: &str) -> ToolResult {
+pub async fn run_tool(work: &Work, name: &str, arguments: &str) -> ToolResult {
     let edit = match name {
-        "get_scene" => return ToolResult::done(&describe_scene(&queue.scene())),
+        "get_scene" => return ToolResult::done(&describe_scene(&work.scene())),
         "set_parts" => Edit::SetParts,
         "set_material" => Edit::SetMaterial,
         "transform_part" => Edit::TransformPart,
@@ -140,7 +140,7 @@ pub async fn run_tool(queue: &SceneQueue, name: &str, arguments: &str) -> ToolRe
         }
     };
     let (reply, outcome) = oneshot::channel();
-    queue.edit(edit, arguments.to_owned(), move |result| {
+    work.edit(edit, arguments.to_owned(), move |result| {
         // Nobody waits if the request was dropped.
         let _ = reply.send(result);
     });

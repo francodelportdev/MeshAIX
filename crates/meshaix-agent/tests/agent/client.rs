@@ -1,3 +1,4 @@
+use std::future::pending;
 use std::time::Duration;
 
 use meshaix_agent::{Client, Connection, Ending, Limits, Run, one_line, run_request};
@@ -13,8 +14,10 @@ fn ask(client: &Client) -> Run {
         &queue,
         "hola",
         Limits::default(),
+        pending(),
         |_| {},
     ))
+    .expect("a run")
 }
 
 pub fn wait<T>(work: impl Future<Output = T>) -> T {
@@ -39,7 +42,10 @@ fn raw(status: u16, body: &str) -> Reply {
 fn sends_the_key_only_in_its_header() {
     let server = Server::start(vec![Reply::Answer(say("Listo"))]);
     let run = ask(&server.client());
-    assert_eq!((run.ending, &*run.reply), (Ending::Finished, "Listo"));
+    assert_eq!(
+        (run.ending, &*run.conversation.reply),
+        (Ending::Finished, "Listo")
+    );
 
     let received = server.received();
     assert!(
@@ -81,8 +87,8 @@ fn explains_an_error_without_the_key() {
 fn hides_the_key_in_a_normal_answer() {
     let server = Server::start(vec![Reply::Answer(say(&format!("Your key is {KEY}")))]);
     let run = ask(&server.client());
-    assert_eq!(run.reply, "Your key is [key]");
-    assert!(!json!(run.messages).to_string().contains(KEY));
+    assert_eq!(run.conversation.reply, "Your key is [key]");
+    assert!(!json!(run.conversation.messages).to_string().contains(KEY));
 }
 
 #[test]
@@ -162,14 +168,14 @@ fn accepts_http_only_for_this_computer() {
 #[test]
 fn counts_the_tokens_or_guesses_them() {
     let server = Server::start(vec![Reply::Answer(say("Listo"))]);
-    let usage = ask(&server.client()).usage;
+    let usage = ask(&server.client()).conversation.usage;
     assert_eq!((usage.input, usage.cached, usage.output), (100, 40, 10));
     assert!(!usage.is_estimated);
 
     let mut without = answer(json!({ "role": "assistant", "content": "Listo" }), "stop");
     without["usage"].take();
     let server = Server::start(vec![Reply::Answer(without)]);
-    let usage = ask(&server.client()).usage;
+    let usage = ask(&server.client()).conversation.usage;
     assert!(usage.is_estimated && usage.input > 1000 && usage.output > 0);
 }
 

@@ -136,7 +136,10 @@ pub fn show(
             Err(error) => {
                 let can_open = matches!(
                     error.code,
-                    ErrorCode::Cancelled | ErrorCode::ModelChanged | ErrorCode::EngineStopped
+                    ErrorCode::Cancelled
+                        | ErrorCode::ModelChanged
+                        | ErrorCode::AgentWorking
+                        | ErrorCode::EngineStopped
                 );
                 keeper.run(move |session| {
                     if can_open {

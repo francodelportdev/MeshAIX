@@ -9,9 +9,10 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::names::translate_references;
+use crate::work::Work;
 use crate::{ChangedParts, Edit, ErrorCode, PartNames, Progress, SavedModel, Scene, SceneError};
 
-type Outcome = Result<Response, SceneError>;
+pub type Outcome = Result<Response, SceneError>;
 
 /// What a request changed, and what can be done after it.
 #[derive(Clone, Debug, Serialize)]
@@ -28,7 +29,7 @@ pub struct Response {
 /// Applies requests to the open model one by one, in the order they arrive.
 pub struct SceneQueue {
     scene: Arc<Mutex<Scene>>,
-    entry: Mutex<Entry>,
+    entry: Arc<Mutex<Entry>>,
 }
 
 /// How many requests arrived until a moment. Tells whether the model may have changed after it.
@@ -36,9 +37,11 @@ pub struct SceneQueue {
 pub struct Checkpoint(u64);
 
 /// Where requests come in.
-struct Entry {
+pub struct Entry {
     jobs: Sender<Job>,
     arrived: Checkpoint,
+    /// Tells whether only the agent can change the model.
+    is_agent_working: bool,
     /// Shared by every change since the last cancellation.
     cancellation: Cancellation,
     /// The one of the last model to open. Apart, so cancelling it keeps the changes.
@@ -53,6 +56,8 @@ pub struct Opening {
 
 enum Job {
     Request(Request),
+    /// From here, the changes are one step. Receives the model before them.
+    StartWork(Box<dyn FnOnce(Scene) + Send>),
     /// Only tells that everything before it is done.
     Notify(Box<dyn FnOnce() + Send>),
 }
@@ -64,13 +69,17 @@ struct Request {
 }
 
 /// What a request does.
-enum Action {
+pub enum Action {
     Open(OpenRequest),
     OpenSaved(SavedModel, Box<dyn Fn(Progress) + Send>),
     /// Applies a JSON request.
     Edit(Edit, String),
     Undo,
     Redo,
+    /// Makes one step of everything the agent did.
+    KeepWork,
+    /// Goes back to the model before the agent, as if it had done nothing.
+    DiscardWork,
 }
 
 /// A whole model to open.
@@ -95,12 +104,13 @@ impl SceneQueue {
             .spawn(move || run_jobs(&waiting, &shared))?;
         Ok(Self {
             scene,
-            entry: Mutex::new(Entry {
+            entry: Arc::new(Mutex::new(Entry {
                 jobs,
                 arrived: Checkpoint::default(),
+                is_agent_working: false,
                 cancellation: Cancellation::default(),
                 opening: Cancellation::default(),
-            }),
+            })),
         })
     }
 
@@ -128,17 +138,47 @@ impl SceneQueue {
     ///
     /// It is one step to undo, unless it fails, is cancelled or leaves the model as it was.
     pub fn edit(&self, edit: Edit, request: String, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).change(Action::Edit(edit, request), reply);
+        self.change(Action::Edit(edit, request), reply);
     }
 
     /// Queues going back one step. Without steps, nothing changes.
     pub fn undo(&self, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).change(Action::Undo, reply);
+        self.change(Action::Undo, reply);
     }
 
     /// Queues repeating the last step that was undone. Without steps, nothing changes.
     pub fn redo(&self, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).change(Action::Redo, reply);
+        self.change(Action::Redo, reply);
+    }
+
+    fn change(&self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+        let mut entry = lock(&self.entry);
+        if entry.is_agent_working {
+            drop(entry);
+            reply(Err(SceneError::agent_working()));
+            return;
+        }
+        let cancellation = entry.cancellation.clone();
+        entry.add(action, cancellation, reply);
+    }
+
+    /// Lets only the agent change the model, until its work ends. Fails if it is already working.
+    ///
+    /// Calls `started` with the model it starts from, when the requests before it are done.
+    pub fn start_work(
+        &self,
+        started: impl FnOnce(Scene) + Send + 'static,
+    ) -> Result<Work, SceneError> {
+        let mut entry = lock(&self.entry);
+        if entry.is_agent_working {
+            return Err(SceneError::agent_working());
+        }
+        if entry.jobs.send(Job::StartWork(Box::new(started))).is_err() {
+            return Err(SceneError::engine_stopped());
+        }
+        entry.arrived.0 += 1;
+        entry.is_agent_working = true;
+        Ok(Work::new(self.scene.clone(), self.entry.clone()))
     }
 
     /// Starts opening a model, and cancels the one that was opening before.
@@ -195,6 +235,11 @@ impl SceneQueue {
             reply(Err(SceneError::cancelled()));
             return;
         }
+        if entry.is_agent_working {
+            drop(entry);
+            reply(Err(SceneError::agent_working()));
+            return;
+        }
         if entry.arrived != opening.since {
             drop(entry);
             let problem = "the open model got another request before this one".to_owned();
@@ -204,21 +249,16 @@ impl SceneQueue {
         entry.cancel_changes();
         entry.add(action, opening.cancellation, reply);
     }
-
-    /// Stops the current request and empties the queue. Requests already applied stay.
-    pub fn cancel(&self) {
-        let mut entry = lock(&self.entry);
-        entry.opening.cancel();
-        entry.cancel_changes();
-    }
 }
 
 impl Entry {
-    fn change(&mut self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
-        self.add(action, self.cancellation.clone(), reply);
+    /// Queues the end of the work of the agent. From then on, anybody can change the model.
+    pub fn end_work(&mut self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+        self.is_agent_working = false;
+        self.add(action, Cancellation::default(), reply);
     }
 
-    fn add(
+    pub fn add(
         &mut self,
         action: Action,
         cancellation: Cancellation,
@@ -231,11 +271,7 @@ impl Entry {
             reply: Box::new(reply),
         };
         if let Err(SendError(Job::Request(unsent))) = self.jobs.send(Job::Request(request)) {
-            (unsent.reply)(Err(SceneError {
-                code: ErrorCode::EngineStopped,
-                part: String::new(),
-                problem: "the engine stopped. Restart the app".to_owned(),
-            }));
+            (unsent.reply)(Err(SceneError::engine_stopped()));
         }
     }
 
@@ -250,6 +286,12 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
     for job in waiting {
         let request = match job {
             Job::Request(request) => request,
+            Job::StartWork(started) => {
+                let before = lock(scene).clone();
+                history.start_work(before.clone());
+                started(before);
+                continue;
+            }
             Job::Notify(done) => {
                 done();
                 continue;
@@ -310,6 +352,17 @@ fn run_request(
             let changed = next.report_changes(&current, &[], Vec::new());
             (next, changed)
         }
+        Action::KeepWork | Action::DiscardWork => {
+            let before = history.end_work().unwrap_or_else(|| current.clone());
+            if matches!(action, Action::DiscardWork) || current.is_like(&before) {
+                let changed = before.report_changes(&current, &[], Vec::new());
+                (before, changed)
+            } else {
+                let changed = current.report_changes(&before, &[], Vec::new());
+                history.record(before);
+                (current, changed)
+            }
+        }
     };
     *lock(scene) = next;
     Ok(changed)
@@ -334,7 +387,7 @@ fn build_parts(request: &OpenRequest, cancellation: &Cancellation) -> Result<Sce
     Ok(scene)
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Each change is one step, so a panic cannot leave it half done.
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

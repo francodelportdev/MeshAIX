@@ -66,10 +66,11 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 
 `SceneQueue` applies requests one by one on its own thread, in the order they arrive. Each one starts from the result of the previous one and gets its own answer, so a failure does not stop the next ones. It works on a copy, and the open model can be read meanwhile.
 
-- `edit_scene` adds a change to the queue. Every change goes through it, whoever asks for it: the user now, and the agent in stage 2.
+- `edit_scene` adds a change to the queue. Every change goes through it, whoever asks for it: the user, and the agent through its `Work`.
+- `SceneQueue::start_work` gives a `Work`, the only one that can change the model while it exists: the queue refuses everything else with `agent_working`, before adding it. The changes that were already waiting are applied first. `finish` makes one step of everything, and `cancel` stops the current change and goes back to the exact model before, without touching the history. If a `Work` is dropped, it finishes, so a failure never leaves the model blocked.
 - `undo` and `redo` go through the same queue. `History` keeps up to 100 copies of the model from before each step. Copies share their meshes, so a step only costs memory when it makes a new one. A request that fails, is cancelled or leaves the model as it was adds no step.
 - `preview_transform` tells where a move, turn or scale would leave each part, with the same code as the real change. It works on a copy, apart from the queue, and does not look for warnings, so it can follow the mouse. While it answers, the interface keeps only the last request.
-- `cancel_opening` stops the model that is opening. It has its own `Cancellation`, so the changes of the model on screen stay in the queue. `SceneQueue::cancel` stops everything, for the agent of stage 2.
+- `cancel_opening` stops the model that is opening. It has its own `Cancellation`, so the changes of the model on screen stay in the queue. While the agent works, opening a model is refused.
 - `open_parts` cancels everything and starts a new model. It empties the history. It takes the materials as `set_material` requests, and can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
 
 These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the parts that changed or moved: their pose in the model, material, name and visibility. `order` lists every part, so the viewer knows which ones were deleted and where a restored one goes. `Scene::report_changes` compares two models, so undoing answers the same as any change. An error has a code, which the interface explains in plain words, and its detail in English. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale. Once parts have textures, those of a copy must repeat backwards, or they would read mirrored.
@@ -87,10 +88,10 @@ These commands only add to the queue, because Tauri may start async commands out
 
 ## Agent
 
-`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
+`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. All of it is one `Work`, and it can be cancelled at any moment, also while it waits for the server. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
 
 - `client.rs` talks to a server with the chat format of OpenAI. It hides the key in everything that arrives, never follows redirects, and accepts `http://` only for the own computer. It tries again only if the server is busy or failed. See [decision 0005](decisions/0005-http-library.md).
-- `tools.rs` has the closed list of tools. They go through `SceneQueue`, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
+- `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
 - `conversation.rs` is the loop, with its limits: 20 steps, 3 failures in a row of `set_parts` and 200,000 tokens. The server can report more tokens than expected, so the last answer may go slightly over the limit. An answer that was cut never runs its tools.
 - `guide.md` has the instructions. Its examples cannot look like the requests that measure the quality, and a test checks it, also in the errors of the tools.
 

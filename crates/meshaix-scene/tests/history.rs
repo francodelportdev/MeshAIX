@@ -2,12 +2,12 @@ mod dice;
 
 use std::collections::HashMap;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dice::Dice;
 use meshaix_scene::{
     Edit, ErrorCode, Material, OpenRequest, Part, PartSummary, Response, Scene, SceneError,
-    SceneQueue,
+    SceneQueue, Work,
 };
 use serde_json::{Value, json};
 
@@ -75,6 +75,40 @@ impl Session {
             .redo(move |result| reply.send(result).expect("reply"));
         let outcome = outcome.recv_timeout(PATIENCE).expect("an answer");
         self.show(outcome.expect("redo"));
+    }
+
+    fn start_work(&self) -> Work {
+        let (reply, started) = channel();
+        let work = self
+            .queue
+            .start_work(move |scene| reply.send(scene).expect("reply"))
+            .expect("nobody else is working");
+        started.recv_timeout(PATIENCE).expect("the start");
+        work
+    }
+
+    fn work(&mut self, work: &Work, edit: Edit, request: &Value) -> Result<(), SceneError> {
+        let (reply, outcome) = channel();
+        work.edit(edit, request.to_string(), move |result| {
+            reply.send(result).expect("reply");
+        });
+        let response = outcome.recv_timeout(PATIENCE).expect("an answer")?;
+        self.show(response);
+        Ok(())
+    }
+
+    fn finish(&mut self, work: Work) {
+        let (reply, outcome) = channel();
+        work.finish(move |result| reply.send(result).expect("reply"));
+        let outcome = outcome.recv_timeout(PATIENCE).expect("an answer");
+        self.show(outcome.expect("the end"));
+    }
+
+    fn cancel(&mut self, work: Work) {
+        let (reply, outcome) = channel();
+        work.cancel(move |result| reply.send(result).expect("reply"));
+        let outcome = outcome.recv_timeout(PATIENCE).expect("an answer");
+        self.show(outcome.expect("the end"));
     }
 
     fn show(&mut self, response: Response) {
@@ -221,37 +255,6 @@ fn requests_that_leave_the_model_as_it_was_add_no_step() {
 }
 
 #[test]
-fn a_cancelled_request_adds_no_step() {
-    let session = Session::open(CHEST);
-    let before = session.queue.scene();
-    let endless: Value =
-        serde_json::from_str(include_str!("../../../examples/too-slow.json")).expect("recipe");
-    let request = json!({ "parts": [{ "part_id": "lid", "shape": endless }] }).to_string();
-    let (reply, outcomes) = channel();
-    let waiting = reply.clone();
-    session.queue.edit(Edit::SetParts, request, move |result| {
-        reply.send(result).expect("reply")
-    });
-    session
-        .queue
-        .undo(move |result| waiting.send(result).expect("reply"));
-    std::thread::sleep(Duration::from_millis(200));
-    session.queue.cancel();
-    for _ in 0..2 {
-        let outcome = outcomes.recv_timeout(PATIENCE).expect("an answer");
-        assert_eq!(outcome.expect_err("cancelled").code, ErrorCode::Cancelled);
-    }
-    let (reply, outcome) = channel();
-    session
-        .queue
-        .undo(move |result| reply.send(result).expect("reply"));
-    let response = outcome.recv_timeout(PATIENCE).expect("an answer");
-    let response = response.expect("undo");
-    assert!(response.changed.parts.is_empty() && !response.can_redo);
-    assert_exact(&session.queue.scene(), &before, "cancelled");
-}
-
-#[test]
 fn opening_another_model_empties_the_history() {
     let mut session = Session::open(TABLE);
     let hide = json!({ "part_id": "tabletop", "visible": false });
@@ -357,4 +360,222 @@ fn a_new_part_is_light_gray_satin() {
         roughness: 0.5,
     };
     assert_eq!(session.find("tabletop").material, expected);
+}
+
+/// Changes a shape, a material and the list of parts, as the agent does.
+fn change_a_lot(session: &mut Session, work: &Work) {
+    let lower = json!({ "parts": [
+        { "part_id": "body", "shape": { "op": "box", "size": [0.8, 0.5, 0.2] } },
+        { "name": "Knob", "shape": { "op": "sphere", "radius": 0.05 }, "place": { "on": "lid" } }
+    ] });
+    let red = json!({ "part_id": "knob", "color": "#ff0000" });
+    let steps = [
+        (Edit::SetParts, lower),
+        (Edit::SetMaterial, red),
+        (Edit::DeletePart, json!({ "part_id": "hasp" })),
+    ];
+    for (edit, request) in steps {
+        session.work(work, edit, &request).expect("a change");
+    }
+    let wrong = json!({ "part_id": "nothing" });
+    session
+        .work(work, Edit::DeletePart, &wrong)
+        .expect_err("a part that does not exist");
+}
+
+/// Leaves a step to undo and another one to redo, and gives the models at both sides.
+fn leave_steps(session: &mut Session) -> [Scene; 2] {
+    let first = session.queue.scene();
+    for part in ["lid", "body"] {
+        let hide = json!({ "part_id": part, "visible": false });
+        session.edit(Edit::SetVisibility, &hide).expect("hide");
+    }
+    let last = session.queue.scene();
+    session.undo();
+    [first, last]
+}
+
+#[test]
+fn all_the_work_of_the_agent_is_one_step() {
+    let mut session = Session::open(CHEST);
+    let before = session.queue.scene();
+    let work = session.start_work();
+    change_a_lot(&mut session, &work);
+    assert!(!session.can_undo, "the step is added at the end");
+    let after = work.scene();
+    session.finish(work);
+    assert_exact(&session.queue.scene(), &after, "finish");
+    assert!(session.can_undo && !session.can_redo);
+
+    session.undo();
+    assert_exact(&session.queue.scene(), &before, "undo");
+    assert!(!session.can_undo);
+    session.redo();
+    assert_exact(&session.queue.scene(), &after, "redo");
+}
+
+#[test]
+fn cancelling_the_work_leaves_everything_as_it_was() {
+    let mut session = Session::open(CHEST);
+    let [first, last] = leave_steps(&mut session);
+    let before = session.queue.scene();
+    let work = session.start_work();
+    change_a_lot(&mut session, &work);
+    session.cancel(work);
+    assert_exact(&session.queue.scene(), &before, "cancel");
+    assert!(session.can_undo && session.can_redo);
+
+    session.redo();
+    assert_exact(&session.queue.scene(), &last, "redo");
+    session.undo();
+    session.undo();
+    assert_exact(&session.queue.scene(), &first, "undo");
+}
+
+#[test]
+fn cancelling_stops_the_change_that_is_running() {
+    let mut session = Session::open(CHEST);
+    let before = session.queue.scene();
+    let endless: Value =
+        serde_json::from_str(include_str!("../../../examples/too-slow.json")).expect("recipe");
+    let request = json!({ "parts": [{ "part_id": "lid", "shape": endless }] }).to_string();
+    let hide = json!({ "part_id": "lid", "visible": false }).to_string();
+    let work = session.start_work();
+    let (reply, outcomes) = channel();
+    for (edit, request) in [(Edit::SetParts, request), (Edit::SetVisibility, hide)] {
+        let reply = reply.clone();
+        work.edit(edit, request, move |result| {
+            reply.send(result).expect("reply")
+        });
+    }
+    std::thread::sleep(Duration::from_millis(200));
+
+    let start = Instant::now();
+    session.cancel(work);
+    // It would take 5 s to reach the time limit.
+    assert!(start.elapsed() < Duration::from_secs(2));
+    for _ in 0..2 {
+        let outcome = outcomes.recv_timeout(PATIENCE).expect("an answer");
+        assert_eq!(outcome.expect_err("cancelled").code, ErrorCode::Cancelled);
+    }
+    assert_exact(&session.queue.scene(), &before, "cancel");
+    assert!(!session.can_undo && !session.can_redo);
+}
+
+#[test]
+fn work_that_changes_nothing_adds_no_step() {
+    let mut session = Session::open(CHEST);
+    leave_steps(&mut session);
+    let before = session.queue.scene();
+    let work = session.start_work();
+    session.finish(work);
+    assert!(session.can_redo);
+
+    // The same recipe again makes another mesh, and the exact one comes back.
+    let recipe = |height: f64| {
+        let shape = json!({ "op": "box", "size": [0.8, 0.5, height] });
+        json!({ "parts": [{ "part_id": "body", "shape": shape }] })
+    };
+    let original =
+        json!({ "parts": [{ "part_id": "body", "shape": *session.find("body").recipe }] });
+    let work = session.start_work();
+    for request in [recipe(0.1), original] {
+        session
+            .work(&work, Edit::SetParts, &request)
+            .expect("a change");
+    }
+    session.finish(work);
+    assert_exact(&session.queue.scene(), &before, "the same model");
+    assert!(session.can_redo);
+}
+
+#[test]
+fn only_the_agent_changes_the_model_while_it_works() {
+    let mut session = Session::open(CHEST);
+    leave_steps(&mut session);
+    let work = session.start_work();
+    let before = session.queue.scene();
+
+    let (reply, outcomes) = channel();
+    let answer = || {
+        let reply = reply.clone();
+        move |result: Result<Response, SceneError>| reply.send(result).expect("reply")
+    };
+    let hide = json!({ "part_id": "lid", "visible": false });
+    let queue = &session.queue;
+    queue.edit(Edit::SetVisibility, hide.to_string(), answer());
+    queue.undo(answer());
+    queue.redo(answer());
+    queue.open(OpenRequest::default(), queue.checkpoint(), answer());
+    for _ in 0..4 {
+        let outcome = outcomes.recv_timeout(PATIENCE).expect("an answer");
+        let error = outcome.expect_err("the agent is working");
+        assert_eq!(error.code, ErrorCode::AgentWorking);
+    }
+    let second = queue.start_work(|_| panic!("it must not start"));
+    let error = second.err().expect("the agent is working");
+    assert_eq!(error.code, ErrorCode::AgentWorking);
+    assert_exact(&queue.scene(), &before, "refused");
+
+    session.finish(work);
+    session.redo();
+    session.edit(Edit::SetVisibility, &hide).expect("hide");
+}
+
+#[test]
+fn work_starts_after_the_changes_that_were_waiting() {
+    let mut session = Session::open(CHEST);
+    let (release, wait) = channel::<()>();
+    session
+        .queue
+        .after_pending(move || wait.recv().expect("release"));
+    let hide = json!({ "part_id": "lid", "visible": false }).to_string();
+    let (tell, hidden) = channel();
+    session
+        .queue
+        .edit(Edit::SetVisibility, hide, move |result| {
+            tell.send(result).expect("reply");
+        });
+    let (reply, started) = channel();
+    let work = session
+        .queue
+        .start_work(move |scene| reply.send(scene).expect("reply"))
+        .expect("nobody else is working");
+    release.send(()).expect("release");
+    let start = started.recv_timeout(PATIENCE).expect("the start");
+    assert!(!start.find("lid").expect("the lid").is_visible);
+    let hidden = hidden.recv_timeout(PATIENCE).expect("an answer");
+    session.show(hidden.expect("hide"));
+
+    session.cancel(work);
+    assert_exact(&session.queue.scene(), &start, "cancel");
+    assert!(session.can_undo, "the change of the user is its own step");
+}
+
+#[test]
+fn work_that_is_dropped_keeps_its_changes_in_one_step() {
+    let mut session = Session::open(CHEST);
+    let before = session.queue.scene();
+    let work = session.start_work();
+    change_a_lot(&mut session, &work);
+    drop(work);
+    session.undo();
+    assert_exact(&session.queue.scene(), &before, "undo");
+}
+
+#[test]
+fn work_ends_only_once() {
+    let mut session = Session::open(CHEST);
+    let count = |session: &Session| json!(session.queue.checkpoint()).as_u64().expect("a count");
+    let before = count(&session);
+    for cancels in [false, true] {
+        let work = session.start_work();
+        if cancels {
+            session.cancel(work);
+        } else {
+            session.finish(work);
+        }
+    }
+    // A second end could unblock the model during the next work.
+    assert_eq!(count(&session) - before, 4);
 }
