@@ -1,7 +1,8 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use meshaix_project::{FileErrorCode, Kept, Session, Source, read_project};
+use meshaix_project::{FileErrorCode, Kept, Session, Source, read_project, save_project};
 use meshaix_scene::SavedModel;
 
 use crate::common::{Folder, scene_of};
@@ -20,7 +21,7 @@ fn model(height: u32) -> SavedModel {
 
 fn start(folder: &Folder) -> Session {
     let mut session = Session::new(&folder.file("app"));
-    session.find_abandoned().expect("drafts");
+    assert!(session.find_abandoned().is_empty());
     session
 }
 
@@ -204,6 +205,96 @@ fn notices_a_deleted_file_before_closing() {
     session.save(true).expect("save");
     assert!(!would_lose(&mut session));
     assert_eq!(saved_in(&path), model(2));
+}
+
+#[test]
+fn notices_before_closing_that_another_program_changed_the_file() {
+    let folder = Folder::new();
+    let path = folder.file("boat.meshaix");
+    let mut session = with_file(&folder);
+    save_project(&model(7), &path, None).expect("another program");
+    assert!(would_lose(&mut session));
+    assert_eq!(problem(&session), Some(FileErrorCode::ChangedFile));
+    assert_eq!(saved_in(&path), model(7));
+    assert_eq!(drafts(&folder), 1, "the model of the app is safe");
+}
+
+/// Leaves one draft for each height, the last one being the newest.
+fn leave_drafts(folder: &Folder, heights: &[u32]) {
+    let sessions: Vec<Session> = heights
+        .iter()
+        .map(|height| {
+            let mut session = start(folder);
+            open_example(&mut session);
+            change(&mut session, *height);
+            // Some systems give the same time to files written one after another.
+            std::thread::sleep(Duration::from_millis(20));
+            session
+        })
+        .collect();
+    drop(sessions);
+}
+
+fn newest_draft(folder: &Folder) -> PathBuf {
+    let entries = fs::read_dir(folder.file("app/drafts")).expect("drafts");
+    let time = |folder: &PathBuf| {
+        let model = folder.join("draft.meshaix").metadata();
+        model.expect("model").modified().expect("time")
+    };
+    let folders = entries.map(|entry| entry.expect("entry").path());
+    folders.max_by_key(time).expect("draft")
+}
+
+#[test]
+fn a_damaged_draft_does_not_hide_the_others() {
+    let folder = Folder::new();
+    leave_drafts(&folder, &[2, 3]);
+    let damaged = newest_draft(&folder).join("draft.meshaix");
+    fs::write(&damaged, "damaged").expect("write");
+
+    let mut session = start(&folder);
+    assert!(session.recover().is_err());
+    assert!(session.abandoned_draft().expect("drafts").is_some());
+    let (saved, _source) = session.recover().expect("read").expect("draft");
+    assert_eq!(saved, model(2));
+    assert!(damaged.exists(), "only the user deletes it");
+}
+
+#[test]
+fn a_draft_that_was_set_aside_is_offered_the_next_time() {
+    let folder = Folder::new();
+    leave_drafts(&folder, &[2, 3]);
+    let mut session = start(&folder);
+    let (saved, source) = session.recover().expect("read").expect("draft");
+    assert_eq!(saved, model(3));
+    session.set_aside(source);
+    let (saved, source) = session.recover().expect("read").expect("draft");
+    assert_eq!(saved, model(2));
+    session.give_back(source);
+    drop(session);
+
+    let mut session = start(&folder);
+    let (saved, _source) = session.recover().expect("read").expect("draft");
+    assert_eq!(saved, model(3));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_draft_that_cannot_be_looked_at_does_not_hide_the_others() {
+    let folder = Folder::new();
+    leave_drafts(&folder, &[2]);
+    let broken = folder.file("app/drafts/broken");
+    fs::create_dir(&broken).expect("folder");
+    fs::write(broken.join("lock"), "").expect("lock");
+    // A link to itself cannot be followed.
+    std::os::unix::fs::symlink("draft.meshaix", broken.join("draft.meshaix")).expect("link");
+
+    let mut session = Session::new(&folder.file("app"));
+    let problems = session.find_abandoned();
+    assert_eq!(problems.len(), 1);
+    assert!(problems[0].to_string().contains("broken"), "{problems:?}");
+    assert!(session.abandoned_draft().expect("drafts").is_some());
+    assert!(broken.exists());
 }
 
 #[test]

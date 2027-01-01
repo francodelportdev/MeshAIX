@@ -51,7 +51,8 @@ pub fn read_project(path: &Path) -> Result<(SavedModel, Stamp), ProjectError> {
     Ok((format::decode(&bytes)?, Stamp::of(&bytes)))
 }
 
-fn check_unchanged(path: &Path, expected: Stamp) -> Result<(), ProjectError> {
+/// Fails if the file is gone or its content is not the one of the stamp.
+pub fn check_unchanged(path: &Path, expected: Stamp) -> Result<(), ProjectError> {
     match read_file(path) {
         Ok(bytes) if Stamp::of(&bytes) == expected => Ok(()),
         Err(ProjectError::Read(error)) if error.kind() == ErrorKind::NotFound => {

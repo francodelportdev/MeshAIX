@@ -10,9 +10,7 @@ import type { Viewer } from "../viewer/Viewer";
 import { Editor } from "./Editor";
 
 interface Payload {
-  request: string;
-  names: Record<string, string>;
-  name: string;
+  model: { request: string; names: Record<string, string>; name: string };
   updates: { answer: (status: ProjectStatus) => void };
   outcome: {
     answer: (outcome: { Ok: object } | { Err: { code: string; detail: string } }) => void;
@@ -26,6 +24,8 @@ interface Engine {
   isEdited: boolean;
   wouldLose: boolean;
   draft: Draft | null;
+  /** What opening a project fails with, once for each. */
+  refusals: string[];
   /** Sends a status like the part of the app that saves. */
   tell: (changes: Partial<ProjectStatus>) => void;
   /** Asks to close the window. */
@@ -39,6 +39,7 @@ const engine = vi.hoisted((): Engine => ({
   isEdited: false,
   wouldLose: false,
   draft: null,
+  refusals: [],
   tell: () => {},
   close: () => {},
 }));
@@ -84,7 +85,7 @@ function answerAboutProject(command: string, payload?: Payload): Promise<unknown
       return Promise.resolve();
     }
     case "would_lose_changes":
-      return Promise.resolve(engine.wouldLose);
+      return Promise.resolve({ is_lost: engine.wouldLose, since: 7 });
     case "abandoned_draft":
       return Promise.resolve(engine.draft);
     case "pick_project":
@@ -100,12 +101,17 @@ function answerAboutProject(command: string, payload?: Payload): Promise<unknown
 }
 
 /** Answers like the engine, with the translated names and an empty mesh. */
-function answer(command: string, { request, names, name, outcome }: Payload): Promise<unknown> {
+function answer(command: string, { model, outcome }: Payload): Promise<unknown> {
   if (engine.isBroken) {
     outcome.answer({ Err: { code: "invalid_shape", detail: "parts[0]: broken" } });
     return Promise.resolve();
   }
   if (command === "open_project") {
+    const refusal = engine.refusals.shift();
+    if (refusal) {
+      outcome.answer({ Err: { code: refusal, detail: refusal } });
+      return Promise.resolve();
+    }
     engine.tell({ ...NO_FILE, name: "barco", has_file: true, kept: "saved" });
     outcome.answer({ Ok: { parts: [], order: [], can_undo: false, can_redo: false } });
     return Promise.resolve();
@@ -114,6 +120,7 @@ function answer(command: string, { request, names, name, outcome }: Payload): Pr
     outcome.answer({ Ok: { parts: [], order: [], can_undo: false, can_redo: true } });
     return Promise.resolve();
   }
+  const { request, names, name } = model;
   const { parts } = JSON.parse(request) as { parts: { name: string }[] };
   engine.models += 1;
   const summaries = parts.map(
@@ -172,6 +179,7 @@ describe("editor", () => {
     engine.isEdited = false;
     engine.wouldLose = false;
     engine.draft = null;
+    engine.refusals = [];
     engine.invoke.mockReset().mockImplementation((command: string, payload: Payload) => {
       if (command === "part_mesh") return Promise.resolve(new ArrayBuffer(1));
       return answerAboutProject(command, payload) ?? answer(command, payload);
@@ -365,6 +373,47 @@ describe("editor", () => {
     );
   });
 
+  it("asks about the changes after the file is picked, because the model can change until then", async () => {
+    openEditor();
+    await screen.findByText("Tapa");
+    let choose: (isPicked: boolean) => void = () => {};
+    const picking = () =>
+      engine.invoke.mockImplementationOnce(
+        () => new Promise<boolean>((resolve) => (choose = resolve)),
+      );
+    picking();
+    await pickInMenu("Cofre del tesoro", "Abrir…Ctrl+O");
+    engine.wouldLose = true;
+    await act(() => Promise.resolve(choose(true)));
+    await screen.findByRole("dialog", { name: "¿Guardar los cambios?" });
+    expect(requests("open_project")).toHaveLength(0);
+    pick("Cancelar");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(requests("open_project")).toHaveLength(0);
+
+    picking();
+    await pickInMenu("Cofre del tesoro", "Abrir…Ctrl+O");
+    await act(() => Promise.resolve(choose(false)));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks again if the model changed before the other one opened", async () => {
+    engine.refusals = ["model_changed"];
+    openEditor();
+    await screen.findByText("Tapa");
+    const asked = requests("would_lose_changes").length;
+    await pickInMenu("Cofre del tesoro", "Abrir…Ctrl+O");
+    await screen.findByRole("button", { name: "barco" });
+    expect(requests("would_lose_changes")).toHaveLength(asked + 2);
+    expect(requests("pick_project")).toHaveLength(1);
+    expect(requests("open_project")).toHaveLength(2);
+    expect(engine.invoke).toHaveBeenCalledWith(
+      "open_project",
+      expect.objectContaining({ since: 7 }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("opens one of the last projects", async () => {
     openEditor();
     await screen.findByText("Tapa");
@@ -527,6 +576,17 @@ describe("editor", () => {
       ),
     );
     expect(requests("discard_draft")).toHaveLength(0);
+  });
+
+  it("offers the next draft if one does not open, and explains why", async () => {
+    engine.draft = { name: "Espada", saved_at: 0 };
+    engine.refusals = ["damaged_file"];
+    openEditor();
+    await screen.findByRole("dialog");
+    engine.draft = { name: "Jarrón", saved_at: 0 };
+    pick("Recuperar");
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("«Jarrón»"));
+    expect(screen.getByRole("alert").textContent).toContain("dañado");
   });
 
   it("offers the next draft after discarding one, and leaves it for later with Escape", async () => {

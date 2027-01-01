@@ -1,6 +1,9 @@
 use meshaix_geometry::encode_maix;
 use meshaix_project::Source;
-use meshaix_scene::{Edit, OpenRequest, PartNames, PartPose, Response, SceneError, SceneQueue};
+use meshaix_scene::{
+    Checkpoint, Edit, OpenRequest, PartNames, PartPose, Response, SceneError, SceneQueue,
+};
+use serde::Deserialize;
 use serde_json::Value;
 use tauri::State;
 use tauri::ipc::{self, Channel};
@@ -14,26 +17,37 @@ pub type Outcome = Result<Response, Failure>;
 // These commands are not async, because async ones may start out of order.
 // They only queue the request, and the answer goes through the channel.
 
+/// A model to open that does not come from a file.
+#[derive(Deserialize)]
+pub struct NewModel {
+    /// What to call the project.
+    name: String,
+    /// The parts to create, as `set_parts` takes them.
+    request: String,
+    materials: Vec<Value>,
+    names: PartNames,
+}
+
 /// Cancels everything and replaces the whole model with new parts, as a project without a file.
+///
+/// `since` is the one of `would_lose_changes`. It fails if something else was asked after it.
 #[tauri::command]
 pub fn open_parts(
     queue: State<'_, SceneQueue>,
     keeper: State<'_, Keeper>,
-    name: String,
-    request: String,
-    materials: Vec<Value>,
-    names: PartNames,
+    model: NewModel,
+    since: Checkpoint,
     outcome: Channel<Outcome>,
 ) {
     let request = OpenRequest {
-        parts: request,
-        materials,
-        names,
+        parts: model.request,
+        materials: model.materials,
+        names: model.names,
     };
     let keeper = keeper.inner().clone();
-    queue.open(request, move |result| {
+    queue.open(request, since, move |result| {
         if let Ok(response) = &result {
-            keeper.open(Source::named(Some(name)), response.scene.clone());
+            keeper.open(Source::named(Some(model.name)), response.scene.clone());
         }
         send(&outcome, result.map_err(Failure::from));
     });

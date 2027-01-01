@@ -5,7 +5,7 @@ use meshaix_scene::SavedModel;
 use serde::Serialize;
 
 use crate::draft::{About, Draft, DraftSummary, take_abandoned};
-use crate::file::{Stamp, read_project, save_project};
+use crate::file::{Stamp, check_unchanged, read_project, save_project};
 use crate::recent::{RecentFile, RecentFiles, name_of};
 use crate::{FileErrorCode, ProjectError};
 
@@ -15,6 +15,8 @@ pub struct Session {
     recent: RecentFiles,
     /// The drafts of apps that closed without warning, the newest last.
     abandoned: Vec<Draft>,
+    /// The ones that did not open. They stay on the disk, and in use, so nothing deletes them.
+    set_aside: Vec<Draft>,
     project: Project,
 }
 
@@ -81,6 +83,15 @@ impl Source {
             ..Self::default()
         }
     }
+
+    /// Fails if the file does not have what the app last read or wrote in it.
+    fn check_file(&self) -> Result<(), ProjectError> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let stamp = file.stamp.ok_or(ProjectError::Changed)?;
+        check_unchanged(&file.path, stamp)
+    }
 }
 
 impl Session {
@@ -89,6 +100,7 @@ impl Session {
         Self {
             recent: RecentFiles::load(folder.join("recent.json")),
             abandoned: Vec::new(),
+            set_aside: Vec::new(),
             drafts: folder.join("drafts"),
             project: Project {
                 kept: Some(SavedModel::default()),
@@ -97,10 +109,11 @@ impl Session {
         }
     }
 
-    /// Looks for the drafts of apps that closed without warning.
-    pub fn find_abandoned(&mut self) -> io::Result<()> {
-        self.abandoned = take_abandoned(&self.drafts)?;
-        Ok(())
+    /// Looks for the drafts of apps that closed without warning. Gives the problems of the others.
+    pub fn find_abandoned(&mut self) -> Vec<io::Error> {
+        let found = take_abandoned(&self.drafts);
+        self.abandoned = found.drafts;
+        found.problems
     }
 
     /// Reads a project to open it.
@@ -123,11 +136,19 @@ impl Session {
     }
 
     /// Reads the newest draft to open it. It stays until its changes are safe.
+    ///
+    /// If it cannot be read, the next one is offered.
     pub fn recover(&mut self) -> Result<Option<(SavedModel, Source)>, ProjectError> {
-        let Some(draft) = self.abandoned.last() else {
+        let Some(draft) = self.abandoned.pop() else {
             return Ok(None);
         };
-        let (saved, about) = draft.read()?;
+        let (saved, about) = match draft.read() {
+            Ok(content) => content,
+            Err(error) => {
+                self.set_aside.push(draft);
+                return Err(error);
+            }
+        };
         let file = about.path.map(|path| ProjectFile {
             path: path.into(),
             stamp: about.stamp,
@@ -135,14 +156,19 @@ impl Session {
         let source = Source {
             name: about.name,
             file,
-            draft: self.abandoned.pop(),
+            draft: Some(draft),
         };
         Ok(Some((saved, source)))
     }
 
-    /// Takes back a draft that could not be opened, so it can be offered again.
+    /// Takes back a draft that was not opened in the end, so it can be offered again.
     pub fn give_back(&mut self, source: Source) {
         self.abandoned.extend(source.draft);
+    }
+
+    /// Takes back a draft that does not open, and offers the next one until the app starts again.
+    pub fn set_aside(&mut self, source: Source) {
+        self.set_aside.extend(source.draft);
     }
 
     /// Deletes the newest draft to recover.
@@ -211,13 +237,15 @@ impl Session {
     /// The error is only about cleaning, as in `store`.
     pub fn would_lose(&mut self) -> (bool, io::Result<()>) {
         let stored = self.store();
-        let file = self.project.source.file.as_ref();
-        if file.is_some_and(|file| matches!(file.path.try_exists(), Ok(false))) {
-            // The model on screen is the only one left.
-            let drafted = self.fail(&ProjectError::Missing);
-            return (true, stored.and(drafted));
+        if !self.project.is_kept() {
+            return (true, stored);
         }
-        (!self.project.is_kept(), stored)
+        let Err(error) = self.project.source.check_file() else {
+            return (false, stored);
+        };
+        // The model on screen may be the only one left.
+        let drafted = self.fail(&error);
+        (true, stored.and(drafted))
     }
 
     /// Deletes the draft of the open project, because the user does not want it.

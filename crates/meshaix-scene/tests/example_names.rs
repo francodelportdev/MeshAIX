@@ -20,7 +20,7 @@ fn open(queue: &SceneQueue, model: &str, names: PartNames) -> Scene {
         names,
         ..Default::default()
     };
-    queue.open(request, move |result| {
+    queue.open(request, queue.checkpoint(), move |result| {
         reply.send(result).expect("reply");
     });
     let outcome = outcome.recv_timeout(Duration::from_secs(30));
@@ -82,7 +82,9 @@ fn every_part_of_the_examples_has_a_material_in_any_language() {
                 materials: materials.clone(),
                 names,
             };
-            queue.open(request, move |result| reply.send(result).expect("reply"));
+            queue.open(request, queue.checkpoint(), move |result| {
+                reply.send(result).expect("reply")
+            });
             let outcome = outcome.recv_timeout(Duration::from_secs(30));
             let response = outcome.expect("an answer").expect("a model");
             assert!(!response.can_undo);

@@ -116,10 +116,11 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are
 
 - `Session`, in `meshaix-project`, knows the open project: its file, its draft and the model that is already safe. It decides what to write, and `Status` tells the interface.
 - `keeper.rs` runs the session in its own thread, so a slow disk never stops the interface. Every answer of the queue that changes the model goes there, and only the last of several in a row is written.
-- **Drafts:** each one is a folder in `drafts/`, inside the data folder of the app. Its lock file is held while the app runs and the system frees it if the app dies, so a free lock means a draft to recover. Two open apps do not take the drafts of each other.
-- **Changes from outside:** a `Stamp` identifies the content that the app last read or wrote. Before replacing the file, it is compared with the one on the disk. Only `replaces` skips that, when the user asks for it.
+- **Drafts:** each one is a folder in `drafts/`, inside the data folder of the app. Its lock file is held while the app runs and the system frees it if the app dies, so a free lock means a draft to recover. Two open apps do not take the drafts of each other. The newest one is offered first. One that does not open is set aside until the app starts again, so it never hides the others, and only the user deletes it.
+- **Changes from outside:** a `Stamp` identifies the content that the app last read or wrote. It is compared with the one on the disk before replacing the file, and before closing or opening another project. Only `replaces` skips that, when the user asks for it.
 - **Limits:** `limits.rs`, in `meshaix-scene`, checks the whole model on every change. Its limits are below the ones of the file, so an open model can always be saved.
 - **Dialogs:** Rust opens the file dialogs. The page cannot name a path, only ask for the file that was picked or a recent one.
+- **Opening another project:** the queue counts the requests that arrive, and `would_lose_changes` gives that count as a `Checkpoint`. Opening sends it back. If another request arrived in between, the queue refuses with `model_changed` and cancels nothing, and the page asks again. The file is picked before asking, because the file dialog of Linux does not block the window.
 - **Closing:** `check_before_closing` stops the window from closing, waits for the changes and closes it if nothing would be lost. If not, it sends `close-blocked` and the page asks. Before the page is ready the window just closes, and the draft stays.
 - `useProject` runs one action at a time, because each one may wait for the user.
 
