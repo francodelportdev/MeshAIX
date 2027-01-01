@@ -6,8 +6,8 @@ An audit on 2027-01-01 found no critical problems, and five important ones. The 
 |---|---|---|
 | 1 | `fix/project-safety` | Done |
 | 2 | `fix/long-operations` | Done |
-| 3 | `fix/app-hardening` | In review |
-| 4 | `fix/test-gaps` | Pending |
+| 3 | `fix/app-hardening` | Done |
+| 4 | `fix/test-gaps` | In review |
 | 5 | `chore/finish-stage-1b` | Pending |
 
 ## 1. Project safety

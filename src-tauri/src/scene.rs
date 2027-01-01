@@ -39,12 +39,23 @@ pub fn open_parts(
     since: Checkpoint,
     outcome: Channel<Outcome>,
 ) {
+    show_new(&queue, &keeper, model, since, outcome);
+}
+
+/// Builds a model that does not come from a file, and follows it if it opens.
+pub fn show_new(
+    queue: &SceneQueue,
+    keeper: &Keeper,
+    model: NewModel,
+    since: Checkpoint,
+    outcome: Channel<Outcome>,
+) {
     let request = OpenRequest {
         parts: model.request,
         materials: model.materials,
         names: model.names,
     };
-    let keeper = keeper.inner().clone();
+    let keeper = keeper.clone();
     queue.open(request, since, move |result| {
         if let Ok(response) = &result {
             keeper.open(Source::named(Some(model.name)), response.scene.clone());
@@ -78,7 +89,7 @@ pub fn redo(queue: State<'_, SceneQueue>, keeper: State<'_, Keeper>, outcome: Ch
 }
 
 /// Saves the model that a change left, and answers to the page.
-fn finish_change(
+pub fn finish_change(
     keeper: &Keeper,
     outcome: Channel<Outcome>,
 ) -> impl FnOnce(Result<Response, SceneError>) + Send + 'static {
