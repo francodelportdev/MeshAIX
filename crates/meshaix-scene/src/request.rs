@@ -34,6 +34,8 @@ pub enum ErrorCode {
     TooLarge,
     /// A saved model says something that a model cannot have.
     InvalidProject,
+    /// Something else was asked before opening another model, and it would be lost.
+    ModelChanged,
     Cancelled,
     EngineStopped,
 }

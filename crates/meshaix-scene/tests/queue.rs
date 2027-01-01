@@ -1,7 +1,9 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use meshaix_scene::{ChangedParts, Edit, OpenRequest, SceneError, SceneQueue};
+use meshaix_scene::{
+    ChangedParts, Checkpoint, Edit, ErrorCode, OpenRequest, SceneError, SceneQueue,
+};
 use serde_json::{Value, json};
 
 type Outcome = Result<ChangedParts, SceneError>;
@@ -49,12 +51,16 @@ fn set_parts(queue: &SceneQueue, request: String) -> Receiver<Outcome> {
 }
 
 fn open_parts(queue: &SceneQueue, request: String) -> Receiver<Outcome> {
+    open_since(queue, request, queue.checkpoint())
+}
+
+fn open_since(queue: &SceneQueue, request: String, since: Checkpoint) -> Receiver<Outcome> {
     let (reply, outcome) = channel();
     let request = OpenRequest {
         parts: request,
         ..Default::default()
     };
-    queue.open(request, move |result| {
+    queue.open(request, since, move |result| {
         let changed = result.map(|response| response.changed);
         reply.send(changed).expect("reply");
     });
@@ -144,5 +150,21 @@ fn opening_a_model_cancels_the_requests_of_the_old_one() {
     let new = open_parts(&queue, create("New", &cube(1.0)));
     assert_eq!(error(&old), CANCELLED);
     assert!(wait(&new).is_ok());
+    assert_eq!(aliases(&queue), ["new"]);
+}
+
+#[test]
+fn does_not_open_over_a_change_that_nobody_asked_about() {
+    let queue = queue();
+    let since = queue.checkpoint();
+    // It is still running, so the model on screen does not have it yet.
+    let change = set_parts(&queue, create("Slow", &slow()));
+    let refused = open_since(&queue, create("New", &cube(1.0)), since);
+    let error = wait(&refused).expect_err("it should fail");
+    assert_eq!(error.code, ErrorCode::ModelChanged);
+    assert!(wait(&change).is_ok(), "nothing was cancelled");
+    assert_eq!(aliases(&queue), ["slow"]);
+
+    assert!(wait(&open_parts(&queue, create("New", &cube(1.0)))).is_ok());
     assert_eq!(aliases(&queue), ["new"]);
 }

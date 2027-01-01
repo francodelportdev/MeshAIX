@@ -45,7 +45,7 @@ async function reply(parts: PartSummary[], order: string[], can_undo: boolean): 
 
 async function openScene() {
   const { result } = renderHook(() => useScene());
-  act(() => void result.current.openModel(MODEL, false));
+  act(() => void result.current.openModel(MODEL, false, 0));
   await reply([BODY, LID], ["body", "lid"], false);
   return result;
 }
@@ -89,6 +89,36 @@ describe("edited scene", () => {
     expect(scene.current.history.canUndo).toBe(false);
     act(() => void scene.current.edit("reset_part", { part_id: "lid" }));
     expect(scene.current.isEdited).toBe(true);
+  });
+
+  it("still shows a change that arrived before a model that did not open", async () => {
+    const scene = await openScene();
+    act(() => void scene.current.edit("delete_part", { part_id: "body" }));
+    let ending: Promise<string> | undefined;
+    act(() => {
+      ending = scene.current.openProject({ from: "picked" }, 0);
+    });
+    await reply([], ["lid"], true);
+    await act(async () => {
+      sent.shift()?.answer({ Err: { code: "model_changed", detail: "" } });
+      await ending;
+    });
+    expect(await ending).toBe("outdated");
+    expect(scene.current.parts.map((part) => part.id)).toEqual(["lid"]);
+    expect(scene.current.error).toBeNull();
+  });
+
+  it("drops a change of the old model that arrives after opening another", async () => {
+    const scene = await openScene();
+    act(() => void scene.current.openProject({ from: "new" }, 0));
+    act(() => void scene.current.edit("delete_part", { part_id: "body" }));
+    await reply([], [], false);
+    await act(async () => {
+      sent.shift()?.answer({ Err: { code: "unknown_part", detail: "body" } });
+      await Promise.resolve();
+    });
+    expect(scene.current.parts).toEqual([]);
+    expect(scene.current.error).toBeNull();
   });
 
   it("says nothing about a request that the user cancelled", async () => {

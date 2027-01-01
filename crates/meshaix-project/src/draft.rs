@@ -94,33 +94,66 @@ impl Draft {
     }
 }
 
-/// Takes the drafts that no running app is using, the oldest first. Deletes the empty ones.
-pub fn take_abandoned(drafts: &Path) -> io::Result<Vec<Draft>> {
+/// The drafts that no running app is using, and what went wrong with the others.
+#[derive(Default)]
+pub struct AbandonedDrafts {
+    /// The oldest first.
+    pub drafts: Vec<Draft>,
+    pub problems: Vec<io::Error>,
+}
+
+/// Takes the drafts that no running app is using, and deletes the empty ones.
+///
+/// A draft with a problem stays on the disk, and does not hide the others.
+pub fn take_abandoned(drafts: &Path) -> AbandonedDrafts {
     let entries = match fs::read_dir(drafts) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries?,
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return AbandonedDrafts::default(),
+        Err(error) => {
+            return AbandonedDrafts {
+                problems: vec![describe(drafts, &error)],
+                ..Default::default()
+            };
+        }
     };
     let mut found = Vec::new();
+    let mut problems = Vec::new();
     for entry in entries {
-        let folder = entry?.path();
-        let lock = match File::open(folder.join(LOCK)) {
-            // Not a draft, or one that is being created or deleted.
-            Err(_) => continue,
-            Ok(lock) => lock,
-        };
-        match lock.try_lock() {
-            Err(TryLockError::WouldBlock) => continue,
-            Err(TryLockError::Error(error)) => return Err(error),
-            Ok(()) => {}
-        }
-        let draft = Draft { folder, lock };
-        match draft.modified() {
-            Ok(time) => found.push((time, draft)),
-            // It died before writing a model, so there is nothing to recover.
-            Err(error) if error.kind() == ErrorKind::NotFound => draft.remove()?,
-            Err(error) => return Err(error),
+        let taken = entry
+            .map_err(|error| describe(drafts, &error))
+            .and_then(|entry| take(entry.path()).map_err(|error| describe(&entry.path(), &error)));
+        match taken {
+            Ok(draft) => found.extend(draft),
+            Err(problem) => problems.push(problem),
         }
     }
     found.sort_by_key(|(time, _)| *time);
-    Ok(found.into_iter().map(|(_, draft)| draft).collect())
+    AbandonedDrafts {
+        drafts: found.into_iter().map(|(_, draft)| draft).collect(),
+        problems,
+    }
+}
+
+/// Takes a draft with the time of its last change, or nothing if there is none to recover.
+fn take(folder: PathBuf) -> io::Result<Option<(SystemTime, Draft)>> {
+    let Ok(lock) = File::open(folder.join(LOCK)) else {
+        // Not a draft, or one that is being created or deleted.
+        return Ok(None);
+    };
+    match lock.try_lock() {
+        Err(TryLockError::WouldBlock) => return Ok(None),
+        Err(TryLockError::Error(error)) => return Err(error),
+        Ok(()) => {}
+    }
+    let draft = Draft { folder, lock };
+    match draft.modified() {
+        Ok(time) => Ok(Some((time, draft))),
+        // It died before writing a model.
+        Err(error) if error.kind() == ErrorKind::NotFound => draft.remove().map(|()| None),
+        Err(error) => Err(error),
+    }
+}
+
+fn describe(path: &Path, error: &io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }

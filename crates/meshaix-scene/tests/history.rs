@@ -43,7 +43,9 @@ impl Session {
             ..Default::default()
         };
         self.queue
-            .open(request, move |result| reply.send(result).expect("reply"));
+            .open(request, self.queue.checkpoint(), move |result| {
+                reply.send(result).expect("reply")
+            });
         let outcome = outcome.recv_timeout(PATIENCE).expect("an answer");
         self.screen.clear();
         self.show(outcome.expect("a model"));

@@ -118,7 +118,9 @@ pub fn report(result: io::Result<()>) {
 }
 
 fn run(waiting: &Receiver<Task>, mut session: Session) {
-    report(session.find_abandoned());
+    for problem in session.find_abandoned() {
+        eprintln!("could not look at a draft: {problem}");
+    }
     let mut desk = Desk {
         session,
         watcher: None,

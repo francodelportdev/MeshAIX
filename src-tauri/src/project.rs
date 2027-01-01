@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use meshaix_project::{DraftSummary, Session, Source, Status};
-use meshaix_scene::{SavedModel, SceneQueue};
-use serde::Deserialize;
+use meshaix_scene::{Checkpoint, ErrorCode, SavedModel, SceneQueue};
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, CloseRequestApi, Emitter, Manager, State, WebviewWindow, Window, async_runtime,
@@ -33,6 +33,14 @@ pub enum Origin {
     Draft,
 }
 
+/// What the page needs to know before opening another project.
+#[derive(Serialize)]
+pub struct Leaving {
+    is_lost: bool,
+    /// Opening fails if something else was asked after this.
+    since: Checkpoint,
+}
+
 /// The words of a file dialog in the language of the app.
 #[derive(Deserialize)]
 pub struct DialogTexts {
@@ -49,15 +57,18 @@ pub fn watch_project(keeper: State<'_, Keeper>, updates: Channel<Status>) {
 }
 
 /// Opens another project in place of the one on screen, unless it fails.
+///
+/// `since` is the one of `would_lose_changes`. It fails if something else was asked after it.
 #[tauri::command]
 pub fn open_project(
     app: AppHandle,
     keeper: State<'_, Keeper>,
     origin: Origin,
+    since: Checkpoint,
     outcome: Channel<Outcome>,
 ) {
     keeper.run(move |session| match read(&app, session, origin) {
-        Ok((saved, source)) => show(&app, saved, source, outcome),
+        Ok((saved, source)) => show(&app, saved, source, since, outcome),
         Err(failure) => send(&outcome, Err(failure)),
     });
 }
@@ -76,8 +87,9 @@ fn read(
         }
         Origin::Picked => {
             let picked = app.state::<PickedFile>();
-            let mut path = picked.0.lock().unwrap_or_else(PoisonError::into_inner);
-            path.take()
+            let path = picked.0.lock().unwrap_or_else(PoisonError::into_inner);
+            // It stays, because the page asks again if the model changed in the meantime.
+            path.clone()
                 .ok_or_else(|| Failure::not_found("no file was picked"))?
         }
         Origin::Recent { path } if session.is_recent(&path) => path.into(),
@@ -88,16 +100,32 @@ fn read(
     Ok(Session::read(&path)?)
 }
 
-fn show(app: &AppHandle, saved: SavedModel, source: Source, outcome: Channel<Outcome>) {
+fn show(
+    app: &AppHandle,
+    saved: SavedModel,
+    source: Source,
+    since: Checkpoint,
+    outcome: Channel<Outcome>,
+) {
     let keeper = app.state::<Keeper>().inner().clone();
     app.state::<SceneQueue>()
-        .open_saved(saved, move |result| match result {
+        .open_saved(saved, since, move |result| match result {
             Ok(response) => {
                 keeper.open(source, response.scene.clone());
                 send(&outcome, Ok(response));
             }
             Err(error) => {
-                keeper.run(move |session| session.give_back(source));
+                let can_open = matches!(
+                    error.code,
+                    ErrorCode::Cancelled | ErrorCode::ModelChanged | ErrorCode::EngineStopped
+                );
+                keeper.run(move |session| {
+                    if can_open {
+                        session.give_back(source);
+                    } else {
+                        session.set_aside(source);
+                    }
+                });
                 send(&outcome, Err(error.into()));
             }
         });
@@ -163,12 +191,15 @@ pub async fn save_project_as(
 pub async fn would_lose_changes(
     queue: State<'_, SceneQueue>,
     keeper: State<'_, Keeper>,
-) -> Result<bool, Failure> {
+) -> Result<Leaving, Failure> {
+    // Before waiting, so what arrives in the meantime counts as new.
+    let since = queue.checkpoint();
     let (done, mut pending) = async_runtime::channel::<()>(1);
     // Dropping the sender is what wakes the one who waits.
     queue.after_pending(move || drop(done));
     pending.recv().await;
-    keeper.ask(would_lose).await
+    let is_lost = keeper.ask(would_lose).await?;
+    Ok(Leaving { is_lost, since })
 }
 
 /// Describes what the app was doing when it closed without warning, if it can be recovered.

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use meshaix_geometry::Cancellation;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::history::History;
@@ -31,9 +31,14 @@ pub struct SceneQueue {
     entry: Mutex<Entry>,
 }
 
+/// How many requests arrived until a moment. Tells whether the model may have changed after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checkpoint(u64);
+
 /// Where requests come in.
 struct Entry {
     jobs: Sender<Job>,
+    arrived: Checkpoint,
     /// Shared by every request since the last cancellation.
     cancellation: Cancellation,
 }
@@ -84,6 +89,7 @@ impl SceneQueue {
             scene,
             entry: Mutex::new(Entry {
                 jobs,
+                arrived: Checkpoint::default(),
                 cancellation: Cancellation::default(),
             }),
         })
@@ -92,6 +98,11 @@ impl SceneQueue {
     /// Copies the open model as it is now, which is cheap.
     pub fn scene(&self) -> Scene {
         lock(&self.scene).clone()
+    }
+
+    /// Marks this moment, to open another model later only if nothing else was asked.
+    pub fn checkpoint(&self) -> Checkpoint {
+        lock(&self.entry).arrived
     }
 
     /// Calls `done` when every request before it has its answer, also the cancelled ones.
@@ -122,17 +133,40 @@ impl SceneQueue {
     }
 
     /// Cancels everything and queues a request that replaces the whole model and its history.
-    pub fn open(&self, request: OpenRequest, reply: impl FnOnce(Outcome) + Send + 'static) {
-        self.replace(Action::Open(request), reply);
+    ///
+    /// If another request arrived after `since`, it fails and cancels nothing.
+    pub fn open(
+        &self,
+        request: OpenRequest,
+        since: Checkpoint,
+        reply: impl FnOnce(Outcome) + Send + 'static,
+    ) {
+        self.replace(Action::Open(request), since, reply);
     }
 
     /// Like `open`, for a model that was saved.
-    pub fn open_saved(&self, saved: SavedModel, reply: impl FnOnce(Outcome) + Send + 'static) {
-        self.replace(Action::OpenSaved(saved), reply);
+    pub fn open_saved(
+        &self,
+        saved: SavedModel,
+        since: Checkpoint,
+        reply: impl FnOnce(Outcome) + Send + 'static,
+    ) {
+        self.replace(Action::OpenSaved(saved), since, reply);
     }
 
-    fn replace(&self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+    fn replace(
+        &self,
+        action: Action,
+        since: Checkpoint,
+        reply: impl FnOnce(Outcome) + Send + 'static,
+    ) {
         let mut entry = lock(&self.entry);
+        if entry.arrived != since {
+            drop(entry);
+            let problem = "the open model got another request before this one".to_owned();
+            reply(Err(SceneError::of_model(ErrorCode::ModelChanged, problem)));
+            return;
+        }
         entry.cancel();
         entry.add(action, reply);
     }
@@ -144,7 +178,8 @@ impl SceneQueue {
 }
 
 impl Entry {
-    fn add(&self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+    fn add(&mut self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+        self.arrived.0 += 1;
         let request = Request {
             action,
             cancellation: self.cancellation.clone(),

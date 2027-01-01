@@ -6,6 +6,7 @@ import { useI18n } from "../i18n/I18nContext";
 import type { Language } from "../i18n/languages";
 import {
   readFailure,
+  type Ending,
   type FileErrorCode,
   type Origin,
   type SceneError,
@@ -39,6 +40,13 @@ export interface Draft {
   name: string | null;
   /** In milliseconds since 1970. */
   saved_at: number;
+}
+
+/** What Rust knows before opening another project. */
+interface Leaving {
+  is_lost: boolean;
+  /** Opening fails if something else was asked after this. */
+  since: number;
 }
 
 type Answer = "save" | "discard" | "cancel";
@@ -128,59 +136,83 @@ export function useProject({
     return isSaved;
   }, [settle, t]);
 
-  /** Tells whether the open project can go, after asking if something would be lost. */
-  const leave = useCallback(async () => {
+  const findLosses = useCallback(async () => {
     await settle();
-    if (!(await invoke<boolean>("would_lose_changes"))) return true;
+    return invoke<Leaving>("would_lose_changes");
+  }, [settle]);
+
+  /** Asks if something would be lost. Gives what opening needs, or null if the project stays. */
+  const leave = useCallback(async () => {
+    const { is_lost, since } = await findLosses();
+    if (!is_lost) return since;
     const answer = await new Promise<Answer>((answer) => setLeaving({ answer }));
     setLeaving(null);
-    return answer === "save" ? saveAs() : answer === "discard";
-  }, [saveAs, settle]);
+    const canLeave = answer === "save" ? await saveAs() : answer === "discard";
+    return canLeave ? since : null;
+  }, [findLosses, saveAs]);
 
-  const showModel = useCallback(async (open: () => Promise<boolean>, example: Example | null) => {
+  const showModel = useCallback(async (open: () => Promise<Ending>, example: Example | null) => {
     isOpening.current = true;
-    const isShown = await open();
+    const ending = await open();
     isOpening.current = false;
-    if (isShown) shownExample.current = example;
+    if (ending === "shown") shownExample.current = example;
+    return ending;
   }, []);
 
   const showExample = useCallback(
-    (example: Example, keepsView: boolean) => {
+    (example: Example, keepsView: boolean, since: number) => {
       const { content, materials, label } = example;
       const model = { content, materials, names: PART_NAMES[language], projectName: t(label) };
-      return showModel(() => openModel(model, keepsView), example);
+      return showModel(() => openModel(model, keepsView, since), example);
     },
     [language, openModel, showModel, t],
   );
 
-  /** Runs an action that opens something else, instead of what is still opening. */
-  const replace = useCallback(
-    (open: () => Promise<void>) => {
-      if (isOpening.current) cancel();
-      run(async () => {
-        if (await leave()) await open();
-      });
+  /** Opens something else if the project can go, asking again if it changes in the meantime. */
+  const replaceProject = useCallback(
+    async (open: (since: number) => Promise<Ending>): Promise<Ending> => {
+      for (;;) {
+        const since = await leave();
+        if (since === null) return "cancelled";
+        const ending = await open(since);
+        if (ending !== "outdated") return ending;
+      }
     },
-    [cancel, leave, run],
+    [leave],
+  );
+
+  const openOrigin = useCallback(
+    (origin: Origin) =>
+      replaceProject((since) => showModel(() => openProject(origin, since), null)),
+    [openProject, replaceProject, showModel],
+  );
+
+  /** Runs an action that opens something else, instead of what is still opening. */
+  const runOpening = useCallback(
+    (action: () => Promise<unknown>) => {
+      if (isOpening.current) cancel();
+      run(action);
+    },
+    [cancel, run],
   );
 
   const openFrom = useCallback(
-    (origin: Origin) => replace(() => showModel(() => openProject(origin), null)),
-    [openProject, replace, showModel],
+    (origin: Origin) => runOpening(() => openOrigin(origin)),
+    [openOrigin, runOpening],
   );
 
   const open = useCallback(
     () =>
-      replace(async () => {
+      runOpening(async () => {
         const texts = {
           title: t("project.openTitle"),
           file_type: t("project.fileType"),
           file_name: "",
         };
-        if (!(await invoke<boolean>("pick_project", { texts }))) return;
-        await showModel(() => openProject({ from: "picked" }), null);
+        // Before asking, because the model can still change while this dialog is open.
+        if (await invoke<boolean>("pick_project", { texts })) await openOrigin({ from: "picked" });
       }),
-    [openProject, replace, showModel, t],
+    [openOrigin, runOpening, t],
   );
 
   const write = useCallback(
@@ -215,21 +247,22 @@ export function useProject({
     const isFirst = openLanguage.current === null;
     openLanguage.current = language;
     if (isFirst) {
-      run(() => showExample(EXAMPLES[0], false));
+      run(async () => showExample(EXAMPLES[0], false, (await findLosses()).since));
       run(offerDraft);
       return;
     }
     run(async () => {
       // Names that the user may have changed stay as they are.
       if (!shownExample.current || latest.current.isEdited) return;
-      await showExample(shownExample.current, true);
+      const { is_lost, since } = await findLosses();
+      if (!is_lost) await showExample(shownExample.current, true, since);
     });
-  }, [language, offerDraft, run, showExample]);
+  }, [findLosses, language, offerDraft, run, showExample]);
 
   useEffect(() => {
     const unlisten = listen("close-blocked", () =>
       run(async () => {
-        if (await leave()) await invoke("close_without_saving");
+        if ((await leave()) !== null) await invoke("close_without_saving");
       }),
     );
     unlisten.catch(console.error);
@@ -242,7 +275,10 @@ export function useProject({
     () => ({
       recoverDraft: () => {
         setDraft(null);
-        openFrom({ from: "draft" });
+        runOpening(async () => {
+          // One that does not open must not hide the others.
+          if ((await openOrigin({ from: "draft" })) === "failed") await offerDraft();
+        });
       },
       discardDraft: () => {
         setDraft(null);
@@ -255,12 +291,24 @@ export function useProject({
       create: () => openFrom({ from: "new" }),
       open,
       openRecent: (path: string) => openFrom({ from: "recent", path }),
-      openExample: (example: Example) => replace(() => showExample(example, false)),
+      openExample: (example: Example) =>
+        runOpening(() => replaceProject((since) => showExample(example, false, since))),
       save: () => write(false),
       saveAs: () => run(saveAs),
       replaceFile: () => write(true),
     }),
-    [offerDraft, open, openFrom, replace, run, saveAs, showExample, write],
+    [
+      offerDraft,
+      open,
+      openFrom,
+      openOrigin,
+      replaceProject,
+      run,
+      runOpening,
+      saveAs,
+      showExample,
+      write,
+    ],
   );
   return { name, status, error, isProblemShown, showProblem, leaving, draft, ...actions };
 }
