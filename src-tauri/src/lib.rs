@@ -15,7 +15,6 @@ use window::PageReady;
 pub fn run() {
     let queue = SceneQueue::start().expect("error while starting the geometry engine");
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(queue)
         .manage(PickedFile::default())

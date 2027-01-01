@@ -5,8 +5,8 @@ An audit on 2027-01-01 found no critical problems, and five important ones. The 
 | # | Branch | Status |
 |---|---|---|
 | 1 | `fix/project-safety` | Done |
-| 2 | `fix/long-operations` | In review |
-| 3 | `fix/app-hardening` | Pending |
+| 2 | `fix/long-operations` | Done |
+| 3 | `fix/app-hardening` | In review |
 | 4 | `fix/test-gaps` | Pending |
 | 5 | `chore/finish-stage-1b` | Pending |
 
