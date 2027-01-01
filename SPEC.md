@@ -119,7 +119,7 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
 - Los pedidos que cambian el modelo esperan en cola y se aplican en el orden en que llegaron, porque algunos modelos mandan varias llamadas a la vez. Cada uno parte del resultado del anterior y devuelve su propia respuesta. Si uno falla, los siguientes se ejecutan igual.
 - Un cálculo solo se descarta con una acción explícita: Cancelar, o abrir otro modelo. Corta el cálculo en curso y vacía la cola; esos pedidos devuelven un error que dice que se cancelaron.
-- `set_parts` aplica todo o nada. Si falla, el modelo anterior sigue visible y el agente recibe el error para corregirlo. Máximo 3 intentos por pedido.
+- `set_parts` aplica todo o nada. Si falla, el modelo anterior sigue visible y el agente recibe el error para corregirlo. Después de 3 fallas seguidas, el pedido termina.
 
 ### Motor de geometría
 
@@ -507,11 +507,12 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo. Ocultar o mostrar una pieza también es un paso.
 - Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
-- Mientras el agente trabaja, el visor se puede mover pero el inspector queda en solo lectura, para no mezclar cambios.
+- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Se puede mover la cámara y seleccionar piezas.
+- El proyecto se guarda una vez, al terminar el pedido, y no después de cada herramienta.
 - Un pedido que falla, se cancela o no cambia nada no agrega un paso, ni borra lo que se podía rehacer.
 - Deshacer una eliminación devuelve la pieza con su ID, su material y su lugar en el grupo, y las que la seguían la vuelven a seguir.
 - Deshacer y rehacer no mueven la cámara. La selección se conserva si la pieza todavía existe.
-- El historial guarda hasta 100 pasos y se vacía al abrir otro proyecto.
+- El historial guarda hasta 100 pasos y 256 MB, y se vacía al abrir otro proyecto. Siempre se puede deshacer al menos el último paso, aunque pase ese tamaño.
 - Atajos: `Ctrl+Z` deshace, `Ctrl+Shift+Z` rehace, `Ctrl+S` guarda, `Ctrl+O` abre y `Supr` elimina la pieza seleccionada. En macOS, con `Cmd`. `W`, `E` y `R` eligen mover, girar o escalar con los controles de la pieza.
 - Mientras se escribe en un campo, solo actúan `Ctrl+S` y `Ctrl+O`; `Ctrl+Z`, `Supr` y las letras son del campo. Antes de guardar o abrir se confirma lo escrito. Si no es válido, se guarda el resto y el campo sigue mostrando su aviso.
 
@@ -535,13 +536,13 @@ El botón **Probar conexión** verifica, en este orden:
 2. Que el modelo sabe usar herramientas, con una llamada de prueba.
 3. Si acepta imágenes.
 
-Resultado en lenguaje simple: "Funciona completo", "Funciona en modo básico" o "No funciona", con el motivo.
+Resultado en lenguaje simple: "Funciona completo", "Funciona en modo básico" o "No funciona", con el motivo. Hasta la etapa 2b no hay modo básico, así que un modelo sin herramientas da "No funciona".
 
 ### Ciclo del agente para APIs
 
 1. Enviar instrucciones, estado resumido de la escena, mensaje y herramientas.
 2. Si el modelo pide una herramienta, validar los argumentos, ejecutarla y devolver el resultado.
-3. Repetir hasta que responda sin pedir herramientas. Máximo 20 pasos por pedido, configurable.
+3. Repetir hasta que responda sin pedir herramientas. Máximo 20 pasos y 200.000 tokens por pedido, configurables. Al llegar a un límite, el pedido termina y lo informa.
 
 ### Modo básico
 
@@ -671,7 +672,7 @@ El formato completo está en `docs/architecture.md`, y el motivo del archivo ún
 
 ## 12. Etapas
 
-Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona.
+Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona. La 2 va antes que la 1c, para medir cuanto antes qué tan bien modela el agente.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
@@ -689,14 +690,31 @@ Al mirar desde abajo del piso, la cuadrícula no cruza por delante del modelo. C
 Sin agente, el menú Ejemplos abre los modelos de `examples/`, con sus materiales. Que cada pieza conserve su `part_id` al cambiar la receta se comprueba con pruebas automáticas.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 
+**2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.
+Piezas en vivo: aparecen de a una mientras el modelo escribe, apenas la receta de cada una está completa. Son provisorias: entran al modelo solo cuando todo el `set_parts` es válido. Todo el pedido sigue siendo un solo paso de deshacer.
+Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía. Hasta la 2b, esa ventana ofrece solo servidores compatibles con OpenAI y modelos locales. Los avisos del motor van en una línea simple debajo de la respuesta.
+Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
+Prueba de calidad: 10 pedidos fijos, que no se cambian para poder comparar. Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
+
+- "Haceme un cofre con tapa"
+- "Haceme una mesa de madera con cuatro patas"
+- "Haceme una espada medieval"
+- "Haceme un barril con aros de metal"
+- "Haceme un farol para colgar"
+- "Haceme un escudo redondo"
+- "Haceme una campana dorada"
+- "Haceme una carreta de dos ruedas"
+- "Haceme una casa chica con techo a dos aguas"
+- "Haceme un barco con una vela"
+
+"Sin errores" significa que el pedido termina, el modelo tiene piezas y ninguna flota. Los errores que el agente corrige solo se cuentan aparte. Como eso no dice si el modelo se parece a lo pedido, una persona le pone además una nota de 1 a 5.
+
+Otros 3 pedidos cambian un modelo de ejemplo y se informan aparte: sobre el cofre, "hacé la tapa más alta"; sobre la mesa, "ponele seis patas"; sobre la espada, "hacé la guarda de hierro".
+
+Los ejemplos de las instrucciones del agente no pueden ser ninguno de estos objetos ni parecerse.
+
 **1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles, `sweep` por un camino y perfiles curvos con `smooth` en `extrude` y `revolve`.
 Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
-
-**2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.
-Piezas en vivo: aparecen de a una mientras el modelo escribe, apenas la receta de cada una está completa. Todo el pedido sigue siendo un solo paso de deshacer.
-Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía.
-Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
-Prueba de calidad: 10 pedidos fijos (cofre, mesa, espada, barril, farol, escudo, campana, carreta, casa y barco). Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin piezas flotantes ni errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
 
 **2b. Más proveedores.** Modo básico, adaptadores `anthropic` y `claude_code`, servidor MCP.
 Del diseño: opciones de API de Claude y Claude Code en la ventana de conexión.

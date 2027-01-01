@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/meshaix-geometry", "crates/meshaix-project", "crates/meshaix-scene", "src-tauri"]
+members = ["crates/meshaix-agent", "crates/meshaix-geometry", "crates/meshaix-project", "crates/meshaix-scene", "src-tauri"]
 
 [profile.release]
 codegen-units = 1

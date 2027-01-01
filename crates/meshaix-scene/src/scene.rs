@@ -294,6 +294,11 @@ impl Scene {
         &self.parts
     }
 
+    /// Lists every possible mistake in the model.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+
     /// Finds a part by its ID or alias.
     pub fn find(&self, reference: &str) -> Option<&Part> {
         self.parts

@@ -60,7 +60,7 @@ impl Scene {
         let request = read_part_request(
             json,
             &["color", "metallic", "roughness"],
-            r##"{ "part_id": "chest", "color": "#8a5a33", "metallic": 0, "roughness": 0.8 }"##,
+            r##"{ "part_id": "seat", "color": "#8a5a33", "metallic": 0, "roughness": 0.8 }"##,
         )?;
         if request.fields.len() == 1 {
             let problem = "needs \"color\", \"metallic\" or \"roughness\"";
@@ -81,7 +81,7 @@ impl Scene {
         json: &str,
         cancellation: &Cancellation,
     ) -> Result<ChangedParts, SceneError> {
-        let example = r#"{ "part_id": "chest", "name": "Old chest" }"#;
+        let example = r#"{ "part_id": "seat", "name": "Old seat" }"#;
         let request = read_part_request(json, &["name"], example)?;
         let name = request
             .required("name", Value::as_str, "text")
@@ -104,7 +104,7 @@ impl Scene {
         json: &str,
         cancellation: &Cancellation,
     ) -> Result<ChangedParts, SceneError> {
-        let example = r#"{ "part_id": "chest", "visible": false }"#;
+        let example = r#"{ "part_id": "seat", "visible": false }"#;
         let request = read_part_request(json, &["visible"], example)?;
         let is_visible = request.required("visible", Value::as_bool, "true or false")?;
         let index = self.find_index(&request.part)?;
@@ -138,7 +138,7 @@ impl Scene {
 
     /// Finds the part of a request that has nothing else.
     fn find_requested(&self, json: &str) -> Result<usize, SceneError> {
-        let PartRequest { part, .. } = read_part_request(json, &[], r#"{ "part_id": "chest" }"#)?;
+        let PartRequest { part, .. } = read_part_request(json, &[], r#"{ "part_id": "seat" }"#)?;
         self.find_index(&part)
     }
 }

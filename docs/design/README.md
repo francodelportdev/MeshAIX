@@ -189,7 +189,7 @@ A preset is marked only when both values match. Moving a slider clears the mark.
 - Color multiplies the texture. White leaves it unchanged.
 - Changes show while dragging. One drag is one undo step, and so is holding an arrow key on a control.
 - The color has a field for its code, and a button that opens a picker with its strength, brightness and hue.
-- While the agent works, the inspector is read-only (`SPEC.md` section 6).
+- While the agent works, the inspector is read-only, like everything that changes the model (`SPEC.md` section 6).
 
 ### Help text
 

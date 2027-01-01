@@ -33,5 +33,6 @@ To work on the code, `bun run tauri dev` opens the app and updates it with each 
 ## Documentation
 
 - [Architecture](docs/architecture.md): the modules and the file formats.
+- [Providers](docs/providers.md): how to connect a model, for now only to measure it.
 - [Design](docs/design/README.md): how the interface looks and behaves.
 - [Decisions](docs/decisions): what was chosen, and why.
