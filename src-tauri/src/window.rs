@@ -10,6 +10,13 @@ const MAX_HIDDEN_TIME: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct PageReady(AtomicBool);
 
+impl PageReady {
+    /// Tells whether the page can answer.
+    pub fn is_ready(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
 /// Shows the window, which starts hidden so it does not flash white before the theme is ready.
 #[tauri::command]
 pub fn show_window(window: WebviewWindow, is_ready: State<'_, PageReady>) -> Result<(), String> {
@@ -30,7 +37,7 @@ pub fn show_without_page(app: &App) {
     for window in app.webview_windows().into_values() {
         thread::spawn(move || {
             thread::sleep(MAX_HIDDEN_TIME);
-            if window.state::<PageReady>().0.load(Ordering::Acquire) {
+            if window.state::<PageReady>().is_ready() {
                 return;
             }
             if let Err(error) = show_with_system_bar(&window) {

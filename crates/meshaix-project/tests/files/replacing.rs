@@ -28,7 +28,7 @@ fn leaves_the_folder_as_it_was_when_it_cannot_save() {
     let taken = folder.file("folder.meshaix");
     fs::create_dir(&taken).expect("folder");
     for path in [taken, folder.file("missing/project.meshaix")] {
-        let error = save_project(&scene, &path).expect_err("no place to save");
+        let error = save_project(&scene.to_saved(), &path, None).expect_err("no place to save");
         assert!(matches!(error, ProjectError::Write(_)), "{error:?}");
         assert_eq!(folder.names(), ["folder.meshaix"]);
     }
@@ -44,7 +44,7 @@ fn does_not_replace_a_read_only_project() {
     let mut locked = original.clone();
     locked.set_readonly(true);
     fs::set_permissions(&path, locked).expect("lock");
-    let error = save_project(&scene_of(TREASURE), &path).expect_err("read-only");
+    let error = save_project(&scene_of(TREASURE).to_saved(), &path, None).expect_err("read-only");
     assert!(error.to_string().contains("read-only"), "{error}");
     fs::set_permissions(&path, original).expect("unlock");
     assert_same(&open(&path).expect("a project"), &chest, "read-only");

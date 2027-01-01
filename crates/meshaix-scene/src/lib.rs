@@ -7,6 +7,7 @@ mod form;
 mod history;
 mod id;
 mod layout;
+mod limits;
 mod material;
 mod names;
 mod numbers;
@@ -28,7 +29,7 @@ pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
 pub use queue::{OpenRequest, Response, SceneQueue};
 pub use request::{ErrorCode, SceneError};
-pub use saved::{RestoreError, SavedModel, SavedPart, SavedShape, SavedTransform};
+pub use saved::{SavedModel, SavedPart, SavedShape, SavedTransform};
 pub use scene::{
     Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartPose, PartSummary, Scene,
 };

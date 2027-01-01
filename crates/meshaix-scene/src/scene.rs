@@ -14,6 +14,7 @@ use crate::id::new_id;
 use crate::layout::{
     find_bases, find_circle, find_group, find_part_bases, place_parts, sort_bases_first,
 };
+use crate::limits::{check_count, check_model, check_triangles};
 use crate::material::Material;
 use crate::names::{PartNames, translate_names};
 use crate::place::{Base, Place, read_place};
@@ -342,6 +343,7 @@ impl Scene {
         let changes = read_changes(request)?;
         let mut entries = self.entries();
         let targets = add_targets(&mut entries, &changes)?;
+        check_count(entries.len())?;
         set_places(&mut entries, &changes, &targets)?;
         set_originals(&mut entries, &changes, &targets)?;
         let mut forms = vec![None; entries.len()];
@@ -352,7 +354,7 @@ impl Scene {
         {
             forms[target] = form.map(|form| self.keep_mirror(target, form));
         }
-        self.copy_forms(&entries, &mut forms);
+        self.copy_forms(&entries, &mut forms)?;
 
         let mut parts = self.parts.clone();
         let mut newly_placed = Vec::new();
@@ -408,6 +410,8 @@ impl Scene {
             cancellation: cancellation.clone(),
             ..Default::default()
         };
+        // Counted while they are built, because all of them together could fill the memory.
+        let mut triangles = 0;
         changes
             .iter()
             .zip(shapes)
@@ -424,6 +428,8 @@ impl Scene {
                         format!("{}{error}", shape_prefix(&error.path)),
                     )
                 })?;
+                triangles += solid.triangles.len();
+                check_triangles(triangles)?;
                 Ok(Some(Form::new(recipe.clone(), solid)))
             })
             .collect()
@@ -447,13 +453,18 @@ impl Scene {
     }
 
     /// Gives every copy the form of its original, if it does not have it already.
-    fn copy_forms(&self, entries: &[Entry], forms: &mut [Option<Form>]) {
+    fn copy_forms(&self, entries: &[Entry], forms: &mut [Option<Form>]) -> Result<(), SceneError> {
         let originals = find_originals(entries);
         let mut order: Vec<usize> = (0..entries.len()).collect();
         // A copy may have copies too, so each one goes after its original.
         order.sort_by_key(|&index| {
             std::iter::successors(originals[index], |&original| originals[original]).count()
         });
+        let mut triangles = forms
+            .iter()
+            .flatten()
+            .map(|form| form.solid.triangles.len())
+            .sum();
         for index in order {
             let (Some(original), Some(copy)) = (originals[index], &entries[index].same_as) else {
                 continue;
@@ -473,8 +484,11 @@ impl Scene {
                 }
                 _ => continue,
             };
+            triangles += form.solid.triangles.len();
+            check_triangles(triangles)?;
             forms[index] = Some(form);
         }
+        Ok(())
     }
 
     /// Lists the parts that follow one with a new size, except the ones in the request.
@@ -547,6 +561,7 @@ impl Scene {
         followers: Vec<Follower>,
         cancellation: &Cancellation,
     ) -> Result<ChangedParts, SceneError> {
+        check_model(&parts)?;
         for part in &mut parts {
             let old = self.parts.iter().find(|old| old.id == part.id);
             if old.is_some_and(|old| part.has_moved(old)) {

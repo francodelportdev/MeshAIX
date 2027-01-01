@@ -1,5 +1,5 @@
 use std::io;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, SendError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
@@ -9,17 +9,20 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::names::translate_references;
-use crate::{ChangedParts, Edit, ErrorCode, PartNames, Scene, SceneError};
+use crate::{ChangedParts, Edit, ErrorCode, PartNames, SavedModel, Scene, SceneError};
 
 type Outcome = Result<Response, SceneError>;
 
 /// What a request changed, and what can be done after it.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Response {
     #[serde(flatten)]
     pub changed: ChangedParts,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// The whole model after the request, which is cheap to copy.
+    #[serde(skip)]
+    pub scene: Scene,
 }
 
 /// Applies requests to the open model one by one, in the order they arrive.
@@ -35,7 +38,13 @@ struct Entry {
     cancellation: Cancellation,
 }
 
-struct Job {
+enum Job {
+    Request(Request),
+    /// Only tells that everything before it is done.
+    Notify(Box<dyn FnOnce() + Send>),
+}
+
+struct Request {
     action: Action,
     cancellation: Cancellation,
     reply: Box<dyn FnOnce(Outcome) + Send>,
@@ -44,6 +53,7 @@ struct Job {
 /// What a request does.
 enum Action {
     Open(OpenRequest),
+    OpenSaved(SavedModel),
     /// Applies a JSON request.
     Edit(Edit, String),
     Undo,
@@ -84,6 +94,16 @@ impl SceneQueue {
         lock(&self.scene).clone()
     }
 
+    /// Calls `done` when every request before it has its answer, also the cancelled ones.
+    pub fn after_pending(&self, done: impl FnOnce() + Send + 'static) {
+        if let Err(SendError(Job::Notify(done))) =
+            lock(&self.entry).jobs.send(Job::Notify(Box::new(done)))
+        {
+            // Without the thread, nothing is pending.
+            done();
+        }
+    }
+
     /// Queues a change of the open model, and returns without waiting.
     ///
     /// It is one step to undo, unless it fails, is cancelled or leaves the model as it was.
@@ -103,9 +123,18 @@ impl SceneQueue {
 
     /// Cancels everything and queues a request that replaces the whole model and its history.
     pub fn open(&self, request: OpenRequest, reply: impl FnOnce(Outcome) + Send + 'static) {
+        self.replace(Action::Open(request), reply);
+    }
+
+    /// Like `open`, for a model that was saved.
+    pub fn open_saved(&self, saved: SavedModel, reply: impl FnOnce(Outcome) + Send + 'static) {
+        self.replace(Action::OpenSaved(saved), reply);
+    }
+
+    fn replace(&self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
         let mut entry = lock(&self.entry);
         entry.cancel();
-        entry.add(Action::Open(request), reply);
+        entry.add(action, reply);
     }
 
     /// Stops the current request and empties the queue. Requests already applied stay.
@@ -116,13 +145,13 @@ impl SceneQueue {
 
 impl Entry {
     fn add(&self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
-        let job = Job {
+        let request = Request {
             action,
             cancellation: self.cancellation.clone(),
             reply: Box::new(reply),
         };
-        if let Err(unsent) = self.jobs.send(job) {
-            (unsent.0.reply)(Err(SceneError {
+        if let Err(SendError(Job::Request(unsent))) = self.jobs.send(Job::Request(request)) {
+            (unsent.reply)(Err(SceneError {
                 code: ErrorCode::EngineStopped,
                 part: String::new(),
                 problem: "the engine stopped. Restart the app".to_owned(),
@@ -139,20 +168,28 @@ impl Entry {
 fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
     let mut history = History::default();
     for job in waiting {
-        let mut outcome = run_job(&job.action, &job.cancellation, scene, &mut history);
-        if outcome.is_err() && job.cancellation.is_cancelled() {
+        let request = match job {
+            Job::Request(request) => request,
+            Job::Notify(done) => {
+                done();
+                continue;
+            }
+        };
+        let mut outcome = run_request(&request.action, &request.cancellation, scene, &mut history);
+        if outcome.is_err() && request.cancellation.is_cancelled() {
             // Building a shape gives its own error when it is stopped.
             outcome = Err(SceneError::cancelled());
         }
-        (job.reply)(outcome.map(|changed| Response {
+        (request.reply)(outcome.map(|changed| Response {
             changed,
             can_undo: history.can_undo(),
             can_redo: history.can_redo(),
+            scene: lock(scene).clone(),
         }));
     }
 }
 
-fn run_job(
+fn run_request(
     action: &Action,
     cancellation: &Cancellation,
     scene: &Mutex<Scene>,
@@ -164,11 +201,8 @@ fn run_job(
     // Works on copies, so the model can be read during a slow request.
     let current = lock(scene).clone();
     let (next, changed) = match action {
-        Action::Open(request) => {
-            let (next, changed) = open(request, cancellation)?;
-            *history = History::default();
-            (next, changed)
-        }
+        Action::Open(request) => open(build_parts(request, cancellation)?, history),
+        Action::OpenSaved(saved) => open(Scene::from_saved(saved, cancellation)?, history),
         Action::Edit(edit, request) => {
             let mut next = current.clone();
             let changed = next.edit_unless(*edit, request, cancellation)?;
@@ -198,10 +232,15 @@ fn run_job(
     Ok(changed)
 }
 
-fn open(
-    request: &OpenRequest,
-    cancellation: &Cancellation,
-) -> Result<(Scene, ChangedParts), SceneError> {
+/// Starts another model, without the steps of the one before.
+fn open(scene: Scene, history: &mut History) -> (Scene, ChangedParts) {
+    *history = History::default();
+    let every_part: Vec<usize> = (0..scene.parts().len()).collect();
+    let changed = scene.report_changes(&Scene::default(), &every_part, Vec::new());
+    (scene, changed)
+}
+
+fn build_parts(request: &OpenRequest, cancellation: &Cancellation) -> Result<Scene, SceneError> {
     let mut scene = Scene::default();
     scene.set_translated_parts(&request.parts, &request.names, cancellation)?;
     let mut materials = request.materials.clone();
@@ -209,9 +248,7 @@ fn open(
     for material in materials {
         scene.edit_unless(Edit::SetMaterial, &material.to_string(), cancellation)?;
     }
-    let every_part: Vec<usize> = (0..scene.parts().len()).collect();
-    let changed = scene.report_changes(&Scene::default(), &every_part, Vec::new());
-    Ok((scene, changed))
+    Ok(scene)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

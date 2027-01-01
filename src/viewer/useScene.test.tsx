@@ -33,7 +33,7 @@ const [BODY, LID] = ["body", "lid"].map(
       bounds: { min: [0, 0, 0] },
     }) as PartSummary,
 );
-const MODEL = { content: {}, materials: [], names: {} };
+const MODEL = { content: {}, materials: [], names: {}, projectName: "Boat" };
 
 /** Answers the oldest request, as the engine does. */
 async function reply(parts: PartSummary[], order: string[], can_undo: boolean): Promise<void> {

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Header } from "../header/Header";
 import { I18nProvider } from "../i18n/I18nProvider";
+import { fakeProject } from "../project/fakeProject";
 import { useIsMaximized } from "./useIsMaximized";
 
 const appWindow = vi.hoisted(() => ({
@@ -17,15 +18,10 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => appWindow }))
 
 const HISTORY = { canUndo: false, canRedo: false, undo: vi.fn(), redo: vi.fn() };
 
+const PROJECT = fakeProject();
+
 function Bar() {
-  return (
-    <Header
-      projectName="Boat"
-      history={HISTORY}
-      isMaximized={useIsMaximized()}
-      onOpenExample={vi.fn()}
-    />
-  );
+  return <Header project={PROJECT} history={HISTORY} isMaximized={useIsMaximized()} />;
 }
 
 /** Renders the bar, and gives a way to maximize the window like the system does. */

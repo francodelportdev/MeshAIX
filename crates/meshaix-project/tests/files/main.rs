@@ -4,3 +4,4 @@ mod common;
 mod dice;
 mod replacing;
 mod round_trip;
+mod session;
