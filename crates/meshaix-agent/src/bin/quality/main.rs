@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use meshaix_agent::{Client, Connection, Ending, Limits, definitions, one_line, run_request};
+use meshaix_agent::{Client, Connection, Ending, definitions, one_line, run_request};
 use meshaix_project::save_project;
 use meshaix_scene::SceneQueue;
 use options::{Options, read_options};
@@ -28,6 +28,7 @@ Usage: quality --address <URL> --model <name> [options]
 The key goes in the MESHAIX_API_KEY environment variable, never in an option.
 
   --request <id>       Only this request. It can be repeated
+  --language <es|en>   Language of the requests, es by default
   --max-tokens <n>     Tokens that one request can use, 200000 by default
   --max-steps <n>      Answers that one request can use, 20 by default
   --output <folder>    Where the results go, quality-results by default";
@@ -78,15 +79,16 @@ fn measure(options: &Options) -> Result<(), Box<dyn Error>> {
 
     let mut outcomes = Vec::new();
     for request in &options.requests {
-        println!("\n{}: {}", request.id, request.text);
-        let outcome = runtime.block_on(run_one(&client, request, options.limits))?;
+        let text = request.texts.get(options.language);
+        println!("\n{}: {text}", request.id);
+        let outcome = runtime.block_on(run_one(&client, request, options))?;
         print_outcome(&outcome);
         // Each one as soon as it ends, so stopping the command loses only the one in progress.
         save_outcome(&client, &folder, &outcome)?;
         let is_hopeless =
             matches!(&outcome.run.ending, Ending::Provider(error) if error.is_final());
         outcomes.push(outcome);
-        let report = write_report(&options.model, options.limits, &outcomes);
+        let report = write_report(options, &outcomes);
         fs::write(folder.join("results.md"), client.hide_key(&report))?;
         if is_hopeless {
             return Err("the server refuses every request, so the rest were not sent".into());
@@ -112,15 +114,19 @@ fn create_run_folder(output: &Path) -> io::Result<PathBuf> {
 async fn run_one(
     client: &Client,
     request: &'static Request,
-    limits: Limits,
+    options: &Options,
 ) -> Result<Outcome, Box<dyn Error>> {
     let queue = SceneQueue::start()?;
     if let Some(example) = &request.start {
-        open_example(&queue, example).await?;
+        open_example(&queue, example, options.language).await?;
     }
     let before = queue.scene().to_saved();
+    let asked = meshaix_agent::Request {
+        text: request.texts.get(options.language),
+        selected_part: None,
+    };
     let start = Instant::now();
-    let run = run_request(client, &queue, request.text, limits, pending(), |step| {
+    let run = run_request(client, &queue, asked, options.limits, pending(), |step| {
         let result = step.problem.unwrap_or("done");
         println!(
             "  {}. {}: {}",
@@ -170,7 +176,7 @@ fn save_outcome(client: &Client, folder: &Path, outcome: &Outcome) -> Result<(),
 fn describe_outcome(outcome: &Outcome) -> Value {
     let run = &outcome.run.conversation;
     json!({
-        "request": outcome.request.text,
+        "request": outcome.request.id,
         "result": outcome.verdict(),
         "reply": run.reply,
         "errors": run.problems,

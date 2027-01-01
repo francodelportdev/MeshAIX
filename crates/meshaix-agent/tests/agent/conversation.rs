@@ -1,11 +1,11 @@
 use std::future::pending;
 
-use meshaix_agent::{Ending, Limits, Run, run_request};
+use meshaix_agent::{Ending, Limits, Request, Run, run_request};
 use meshaix_scene::{ErrorCode, SceneQueue};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use crate::client::wait;
+use crate::client::{say_only, wait};
 use crate::server::{Reply, Server, answer, call, cube, say};
 
 fn run(server: &Server, limits: Limits) -> (Run, SceneQueue) {
@@ -13,7 +13,7 @@ fn run(server: &Server, limits: Limits) -> (Run, SceneQueue) {
     let run = wait(run_request(
         &server.client(),
         &queue,
-        "un cubo",
+        say_only("un cubo"),
         limits,
         pending(),
         |_| {},
@@ -120,7 +120,7 @@ fn sends_the_open_model_as_data() {
     wait(run_request(
         &server.client(),
         &queue,
-        "otro",
+        say_only("otro"),
         Limits::default(),
         pending(),
         |_| {},
@@ -278,7 +278,7 @@ fn cancelling_stops_waiting_for_the_model_and_restores_the_scene() {
     let run = wait(run_request(
         &server.client(),
         &queue,
-        "un cubo",
+        say_only("un cubo"),
         Limits::default(),
         cancel,
         |step| {
@@ -306,7 +306,7 @@ fn refuses_a_second_request_at_once() {
     let second = wait(run_request(
         &server.client(),
         &queue,
-        "otro",
+        say_only("otro"),
         Limits::default(),
         pending(),
         |_| {},
@@ -315,4 +315,32 @@ fn refuses_a_second_request_at_once() {
     assert_eq!(error.code, ErrorCode::AgentWorking);
     assert!(server.received().is_empty());
     drop(work);
+}
+
+#[test]
+fn sends_the_selected_part_only_if_it_exists() {
+    let server = start(vec![
+        call(&[("set_parts", cube("Cubo"))]),
+        say("a"),
+        say("b"),
+        say("c"),
+    ]);
+    let (_, queue) = run(&server, Limits::default());
+    let id = queue.scene().parts()[0].id.clone();
+    for selected in [&*id, "part_gone"] {
+        let request = Request {
+            text: "agranda esto",
+            selected_part: Some(selected),
+        };
+        let limits = Limits::default();
+        let client = server.client();
+        let run = run_request(&client, &queue, request, limits, pending(), |_| {});
+        wait(run).expect("a run");
+    }
+    let sent: Vec<Value> = server
+        .received()
+        .iter()
+        .map(|request| tool_answer(&request.body["messages"][1])["selected_part_id"].clone())
+        .collect();
+    assert_eq!(sent, [Value::Null, Value::Null, json!(id), Value::Null]);
 }

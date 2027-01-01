@@ -53,8 +53,16 @@ pub enum Ending {
 pub struct Run {
     pub ending: Ending,
     pub conversation: Conversation,
-    /// What the whole request changed.
+    /// The model that it left.
     pub result: Response,
+}
+
+/// What the user asks for.
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    pub text: &'a str,
+    /// The ID of the part that is selected, for when the user says "this".
+    pub selected_part: Option<&'a str>,
 }
 
 /// Everything that was said and done in a request.
@@ -71,9 +79,14 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    fn start(&mut self, text: &str, scene: &Scene) {
+    fn start(&mut self, request: Request, scene: &Scene) {
         // As data, so the name of a part cannot pass for an order of the user.
-        let request = json!({ "text": text, "open_model": summarize_scene(scene) });
+        let request = json!({
+            "text": request.text,
+            // The user may have sent it just after deleting the part.
+            "selected_part_id": request.selected_part.filter(|part| scene.find(part).is_some()),
+            "open_model": summarize_scene(scene)
+        });
         self.messages = vec![
             json!({ "role": "system", "content": GUIDE }),
             json!({ "role": "user", "content": request.to_string() }),
@@ -95,7 +108,7 @@ pub struct Step<'a> {
 pub async fn run_request(
     client: &Client,
     queue: &SceneQueue,
-    text: &str,
+    request: Request<'_>,
     limits: Limits,
     cancel: impl Future<Output = ()>,
     on_step: impl FnMut(Step),
@@ -109,7 +122,7 @@ pub async fn run_request(
     let ending = {
         let talk = async {
             let scene = started.await.map_err(|_| SceneError::engine_stopped())?;
-            conversation.start(text, &scene);
+            conversation.start(request, &scene);
             Ok(converse(client, &work, &mut conversation, limits, on_step).await)
         };
         stop_when(cancel, talk).await.transpose()?

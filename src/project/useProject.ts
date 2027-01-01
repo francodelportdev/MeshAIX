@@ -87,6 +87,7 @@ const NO_PROJECT: ProjectStatus = {
 export function useProject({
   openModel,
   openProject,
+  hasOpenModel,
   isEdited,
   settle,
   cancelOpening,
@@ -247,7 +248,11 @@ export function useProject({
     const isFirst = openLanguage.current === null;
     openLanguage.current = language;
     if (isFirst) {
-      run(async () => showExample(EXAMPLES[0], false, (await findLosses()).since));
+      run(async () => {
+        // The page loaded again, and the work of the user is still there.
+        if (await hasOpenModel()) return;
+        await showExample(EXAMPLES[0], false, (await findLosses()).since);
+      });
       run(offerDraft);
       return;
     }
@@ -257,7 +262,7 @@ export function useProject({
       const { is_lost, since } = await findLosses();
       if (!is_lost) await showExample(shownExample.current, true, since);
     });
-  }, [findLosses, language, offerDraft, run, showExample]);
+  }, [findLosses, hasOpenModel, language, offerDraft, run, showExample]);
 
   useEffect(() => {
     const unlisten = listen("close-blocked", () =>

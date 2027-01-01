@@ -1,7 +1,7 @@
 use std::future::pending;
 use std::time::Duration;
 
-use meshaix_agent::{Client, Connection, Ending, Limits, Run, one_line, run_request};
+use meshaix_agent::{Client, Connection, Ending, Limits, Request, Run, one_line, run_request};
 use meshaix_scene::SceneQueue;
 use serde_json::json;
 
@@ -12,12 +12,19 @@ fn ask(client: &Client) -> Run {
     wait(run_request(
         client,
         &queue,
-        "hola",
+        say_only("hola"),
         Limits::default(),
         pending(),
         |_| {},
     ))
     .expect("a run")
+}
+
+pub fn say_only(text: &str) -> Request<'_> {
+    Request {
+        text,
+        selected_part: None,
+    }
 }
 
 pub fn wait<T>(work: impl Future<Output = T>) -> T {

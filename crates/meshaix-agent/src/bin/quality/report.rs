@@ -1,8 +1,9 @@
 use std::time::Duration;
 
-use meshaix_agent::{Ending, Limits, Run, one_line};
+use meshaix_agent::{Ending, Run, one_line};
 use meshaix_scene::{Scene, WarningKind};
 
+use crate::options::Options;
 use crate::requests::Request;
 
 /// How a request went, and what it left.
@@ -76,13 +77,20 @@ impl Outcome {
 }
 
 /// Writes the results in Markdown, with the edits apart.
-pub fn write_report(model: &str, limits: Limits, outcomes: &[Outcome]) -> String {
+pub fn write_report(options: &Options, outcomes: &[Outcome]) -> String {
+    let Options {
+        model,
+        language,
+        limits,
+        ..
+    } = options;
     let (edits, creations): (Vec<&Outcome>, Vec<&Outcome>) = outcomes
         .iter()
         .partition(|outcome| outcome.request.start.is_some());
     format!(
         "# Quality results\n\n\
          - Model: {}\n\
+         - Language of the requests: {language:?}\n\
          - Limits of each request: {} tokens and {} steps\n\n\
          \"No errors\" means that the request ended, the model has parts and none of them floats. \
          It does not mean that the model looks like what was asked: that is the score, from 1 to \

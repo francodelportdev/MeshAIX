@@ -5,15 +5,16 @@ import { BufferGeometry } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
 import type { Draft, ProjectStatus } from "../project/useProject";
+import type { ModelUpdate } from "../viewer/modelFeed";
 import type { PartSummary } from "../viewer/scene";
 import type { Viewer } from "../viewer/Viewer";
 import { Editor } from "./Editor";
 
 interface Payload {
   model: { request: string; names: Record<string, string>; name: string };
-  updates: { answer: (status: ProjectStatus) => void };
+  updates: { answer: (update: ProjectStatus | ModelUpdate) => void };
   outcome: {
-    answer: (outcome: { Ok: object } | { Err: { code: string; detail: string } }) => void;
+    answer: (outcome: { Ok: number } | { Err: { code: string; detail: string } }) => void;
   };
 }
 
@@ -21,6 +22,11 @@ interface Engine {
   invoke: Mock<(command: string, payload: Payload) => Promise<unknown>>;
   isBroken: boolean;
   models: number;
+  version: number;
+  /** What a page that loads gets first. */
+  openParts: PartSummary[];
+  /** Sends a change of the model to the page. */
+  show: (update: ModelUpdate) => void;
   isEdited: boolean;
   wouldLose: boolean;
   draft: Draft | null;
@@ -36,6 +42,9 @@ const engine = vi.hoisted((): Engine => ({
   invoke: vi.fn(),
   isBroken: false,
   models: 0,
+  version: 0,
+  openParts: [],
+  show: () => {},
   isEdited: false,
   wouldLose: false,
   draft: null,
@@ -101,8 +110,46 @@ function answerAboutProject(command: string, payload?: Payload): Promise<unknown
   }
 }
 
+function summarize(part_id: string, name: string): PartSummary {
+  return {
+    part_id,
+    name,
+    mesh_id: 1,
+    bounds: { min: [0, 0, 0] },
+    pose: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+    own_rotation: [0, 0, 0],
+    own_scale: 1,
+    follows: null,
+    visible: true,
+    material: {},
+  } as unknown as PartSummary;
+}
+
+/** Sends a change to the page, and answers with its version. */
+function finishRequest(
+  { outcome }: Payload,
+  parts: PartSummary[],
+  steps: Pick<ModelUpdate, "can_undo" | "can_redo">,
+  kind: ModelUpdate["kind"],
+): Promise<void> {
+  const order = parts.map((part) => part.part_id);
+  engine.version += 1;
+  engine.show({ version: engine.version, kind, parts, order, ...steps });
+  outcome.answer({ Ok: engine.version });
+  return Promise.resolve();
+}
+
 /** Answers like the engine, with the translated names and an empty mesh. */
-function answer(command: string, { model, outcome }: Payload): Promise<unknown> {
+function answer(command: string, payload: Payload): Promise<unknown> {
+  const { model, outcome, updates } = payload;
+  const noSteps = { can_undo: false, can_redo: false };
+  if (command === "watch_scene") {
+    const { version, openParts: parts } = engine;
+    const order = parts.map((part) => part.part_id);
+    engine.show = updates.answer;
+    engine.show({ version, kind: "whole", parts, order, ...noSteps });
+    return Promise.resolve();
+  }
   if (engine.isBroken) {
     outcome.answer({ Err: { code: "invalid_shape", detail: "parts[0]: broken" } });
     return Promise.resolve();
@@ -114,37 +161,20 @@ function answer(command: string, { model, outcome }: Payload): Promise<unknown> 
       return Promise.resolve();
     }
     engine.tell({ ...NO_FILE, name: "barco", has_file: true, kept: "saved" });
-    outcome.answer({ Ok: { parts: [], order: [], can_undo: false, can_redo: false } });
-    return Promise.resolve();
+    return finishRequest(payload, [], noSteps, "opened");
   }
   if (command !== "open_parts") {
-    outcome.answer({ Ok: { parts: [], order: [], can_undo: false, can_redo: true } });
-    return Promise.resolve();
+    return finishRequest(payload, [], { can_undo: false, can_redo: true }, "change");
   }
   const { request, names, name } = model;
   const { parts } = JSON.parse(request) as { parts: { name: string }[] };
   engine.models += 1;
-  const summaries = parts.map(
-    ({ name }, index) =>
-      ({
-        part_id: `part_${engine.models}_${index}`,
-        name: names[name] ?? name,
-        mesh_id: 1,
-        bounds: { min: [0, 0, 0] },
-        pose: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
-        own_rotation: [0, 0, 0],
-        own_scale: 1,
-        follows: null,
-        visible: true,
-        material: {},
-      }) as PartSummary,
+  const summaries = parts.map(({ name }, index) =>
+    summarize(`part_${engine.models}_${index}`, names[name] ?? name),
   );
   engine.tell({ ...NO_FILE, name });
-  const order = summaries.map((part) => part.part_id);
-  outcome.answer({
-    Ok: { parts: summaries, order, can_undo: engine.isEdited, can_redo: false },
-  });
-  return Promise.resolve();
+  const steps = { can_undo: engine.isEdited, can_redo: false };
+  return finishRequest(payload, summaries, steps, "opened");
 }
 
 vi.mock("../window/useIsMaximized", () => ({ useIsMaximized: () => false }));
@@ -185,6 +215,8 @@ describe("editor", () => {
     };
     localStorage.clear();
     engine.isBroken = false;
+    engine.version = 0;
+    engine.openParts = [];
     engine.isEdited = false;
     engine.wouldLose = false;
     engine.draft = null;
@@ -209,6 +241,17 @@ describe("editor", () => {
     openEditor();
     await screen.findByRole("button", { name: "Cofre del tesoro" });
     expect(screen.getByText("Tapa")).toBeDefined();
+    expect(requests("open_parts")).toHaveLength(1);
+  });
+
+  it("keeps the model of the user when the page loads again", async () => {
+    openEditor();
+    await screen.findByText("Tapa");
+    cleanup();
+    engine.openParts = [summarize("part_mine", "Mi pieza")];
+    openEditor();
+    await screen.findByTitle("Mi pieza");
+    expect(screen.queryByText("Tapa")).toBeNull();
     expect(requests("open_parts")).toHaveLength(1);
   });
 
@@ -589,9 +632,9 @@ describe("editor", () => {
   it("confirms what the user is typing before saving, and waits for it", async () => {
     const field = await typeName("Techo");
     let finish = () => {};
-    engine.invoke.mockImplementationOnce((_, { outcome }) => {
-      finish = () =>
-        outcome.answer({ Ok: { parts: [], order: [], can_undo: true, can_redo: false } });
+    engine.invoke.mockImplementationOnce((_, payload) => {
+      const steps = { can_undo: true, can_redo: false };
+      finish = () => void finishRequest(payload, [], steps, "change");
       return Promise.resolve();
     });
     fireEvent.keyDown(field, { key: "s", ctrlKey: true });

@@ -40,6 +40,7 @@ pub fn run() {
             project::abandoned_draft,
             project::discard_draft,
             project::close_without_saving,
+            scene::watch_scene,
             scene::open_parts,
             scene::edit_scene,
             scene::undo,
