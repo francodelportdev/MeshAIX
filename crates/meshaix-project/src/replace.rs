@@ -1,4 +1,4 @@
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
@@ -69,7 +69,7 @@ fn remove_after(temporary: &Path, error: io::Error) -> io::Error {
 /// Makes sure that the new name is on the disk too.
 #[cfg(unix)]
 fn sync_folder(folder: &Path) -> io::Result<()> {
-    match File::open(folder)?.sync_all() {
+    match fs::File::open(folder)?.sync_all() {
         // Some network disks cannot do it, and the project is already whole.
         Err(error)
             if matches!(
