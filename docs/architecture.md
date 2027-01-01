@@ -126,6 +126,7 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are
 - **While it opens:** `start_opening` gives an `Opening` before the file is read, so it can be cancelled from then on. Rust sends how many shapes are built, a few times per second. `useScene` keeps it in `opening`, and `OpeningNotice` shows it after 0.4 s. The model on screen stays but cannot be edited, because its changes would be lost when the other one appears.
 - **Closing:** `check_before_closing` stops the window from closing, cancels what is opening, waits for the changes and closes it if nothing would be lost. If not, it sends `close-blocked` and the page asks. Before the page is ready the window just closes, and the draft stays.
 - `useProject` runs one action at a time, because each one may wait for the user.
+- **Tests:** the commands of `src-tauri` only take the state out of Tauri. What they do is in functions without a window, such as `show` and `settle`, and `tests.rs` calls them with a real queue, keeper and folder.
 
 ## MAIX format, version 1
 

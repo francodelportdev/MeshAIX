@@ -27,6 +27,14 @@ const PROGRESS_PAUSE: Duration = Duration::from_millis(100);
 #[derive(Default)]
 pub struct PickedFile(Mutex<Option<PathBuf>>);
 
+impl PickedFile {
+    /// Gives the file without taking it, because the page opens it again if the model changed.
+    fn path(&self) -> Option<PathBuf> {
+        let path = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        path.clone()
+    }
+}
+
 /// What to open.
 #[derive(Deserialize)]
 #[serde(tag = "from", rename_all = "snake_case")]
@@ -40,9 +48,9 @@ pub enum Origin {
 /// What the page needs to know before opening another project.
 #[derive(Serialize)]
 pub struct Leaving {
-    is_lost: bool,
+    pub is_lost: bool,
     /// Opening fails if something else was asked after this.
-    since: Checkpoint,
+    pub since: Checkpoint,
 }
 
 /// The words of a file dialog in the language of the app.
@@ -74,16 +82,22 @@ pub fn open_project(
 ) {
     // Before reading the file, so it can be cancelled from now on.
     let opening = app.state::<SceneQueue>().start_opening(since);
-    keeper.run(move |session| match read(&app, session, origin) {
-        Ok((saved, source)) => show(&app, saved, source, opening, progress, outcome),
+    let picked = app.state::<PickedFile>().path();
+    let shared = keeper.inner().clone();
+    keeper.run(move |session| match read(session, origin, picked) {
+        Ok(project) => {
+            let queue = app.state::<SceneQueue>();
+            show(&queue, shared, project, opening, progress, outcome);
+        }
         Err(failure) => send(&outcome, Err(failure)),
     });
 }
 
-fn read(
-    app: &AppHandle,
+/// Reads what the page asked to open. `picked` is the file that the user chose, if any.
+pub fn read(
     session: &mut Session,
     origin: Origin,
+    picked: Option<PathBuf>,
 ) -> Result<(SavedModel, Source), Failure> {
     let path = match origin {
         Origin::New => return Ok((SavedModel::default(), Source::named(None))),
@@ -92,13 +106,7 @@ fn read(
                 .recover()?
                 .ok_or_else(|| Failure::not_found("there is no draft to recover"));
         }
-        Origin::Picked => {
-            let picked = app.state::<PickedFile>();
-            let path = picked.0.lock().unwrap_or_else(PoisonError::into_inner);
-            // It stays, because the page asks again if the model changed in the meantime.
-            path.clone()
-                .ok_or_else(|| Failure::not_found("no file was picked"))?
-        }
+        Origin::Picked => picked.ok_or_else(|| Failure::not_found("no file was picked"))?,
         Origin::Recent { path } if session.is_recent(&path) => path.into(),
         Origin::Recent { path } => {
             return Err(Failure::not_found(&format!("{path} is not a recent file")));
@@ -107,16 +115,16 @@ fn read(
     Ok(Session::read(&path)?)
 }
 
-fn show(
-    app: &AppHandle,
-    saved: SavedModel,
-    source: Source,
+/// Builds a project that was read, and follows it if it opens.
+pub fn show(
+    queue: &SceneQueue,
+    keeper: Keeper,
+    (saved, source): (SavedModel, Source),
     opening: Opening,
     progress: Channel<Progress>,
     outcome: Channel<Outcome>,
 ) {
-    let keeper = app.state::<Keeper>().inner().clone();
-    app.state::<SceneQueue>().open_saved(
+    queue.open_saved(
         saved,
         opening,
         report_progress(progress),
@@ -221,6 +229,11 @@ pub async fn would_lose_changes(
     queue: State<'_, SceneQueue>,
     keeper: State<'_, Keeper>,
 ) -> Result<Leaving, Failure> {
+    find_losses(&queue, &keeper).await
+}
+
+/// Waits for the changes, and tells whether another project would take something with it.
+pub async fn find_losses(queue: &SceneQueue, keeper: &Keeper) -> Result<Leaving, Failure> {
     // Before waiting, so what arrives in the meantime counts as new.
     let since = queue.checkpoint();
     let (done, mut pending) = async_runtime::channel::<()>(1);
@@ -261,30 +274,30 @@ pub async fn close_without_saving(
 }
 
 /// Closes the window only if nothing would be lost. If not, the page asks.
-///
-/// It does not wait for a project that is opening: it cancels it.
 pub fn check_before_closing(window: &Window, api: &CloseRequestApi) {
     // Without the page nobody could answer. The draft stays, and the app offers it next time.
     if !window.state::<PageReady>().is_ready() {
         return;
     }
     api.prevent_close();
+    let (queue, keeper) = (window.state::<SceneQueue>(), window.state::<Keeper>());
     let window = window.clone();
-    let keeper = window.state::<Keeper>().inner().clone();
-    let queue = window.state::<SceneQueue>();
-    queue.cancel_opening();
-    queue.after_pending({
-        let window = window.clone();
-        move || {
-            keeper.run(move |session| {
-                if !would_lose(session) {
-                    close(&window);
-                } else if let Err(error) = window.emit(CLOSE_BLOCKED, ()) {
-                    eprintln!("could not ask before closing: {error}");
-                }
-            });
+    settle(&queue, &keeper, move |is_lost| {
+        if !is_lost {
+            close(&window);
+        } else if let Err(error) = window.emit(CLOSE_BLOCKED, ()) {
+            eprintln!("could not ask before closing: {error}");
         }
     });
+}
+
+/// Waits for the changes, and tells whether closing now would lose something.
+///
+/// It does not wait for a project that is opening: it cancels it.
+pub fn settle(queue: &SceneQueue, keeper: &Keeper, done: impl FnOnce(bool) + Send + 'static) {
+    let keeper = keeper.clone();
+    queue.cancel_opening();
+    queue.after_pending(move || keeper.run(move |session| done(would_lose(session))));
 }
 
 fn close(window: &Window) {

@@ -3,6 +3,8 @@ mod failure;
 mod keeper;
 mod project;
 mod scene;
+#[cfg(test)]
+mod tests;
 mod window;
 
 use keeper::Keeper;

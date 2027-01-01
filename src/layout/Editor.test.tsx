@@ -165,6 +165,14 @@ function openEditor(): void {
   );
 }
 
+/** Does something and waits for everything that it starts, also for React to draw it. */
+function finish(action: () => void): Promise<void> {
+  return act(async () => {
+    action();
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+}
+
 describe("editor", () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
@@ -194,6 +202,8 @@ describe("editor", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+
+  const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
   it("starts with an example in the language of the user", async () => {
     openEditor();
@@ -259,7 +269,7 @@ describe("editor", () => {
     engine.isEdited = true;
     openEditor();
     fireEvent.click(await screen.findByRole("button", { name: "Cofre del tesoro" }));
-    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    await finish(() => pick("English"));
     expect(screen.getByRole("heading", { name: "Parts" })).toBeDefined();
     expect(screen.getByText("Tapa")).toBeDefined();
     expect(requests("open_parts")).toHaveLength(1);
@@ -350,8 +360,6 @@ describe("editor", () => {
     expect(screen.getByRole("button", { name: "Cofre del tesoro" })).toBeDefined();
     expect(screen.getByText("Tapa")).toBeDefined();
   });
-
-  const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
   /** Opens the menu of the project, and picks an item. */
   async function pickInMenu(project: string, item: string): Promise<void> {
@@ -468,13 +476,6 @@ describe("editor", () => {
     await waitFor(() => expect(requests("close_without_saving")).toHaveLength(1));
   });
 
-  /** Does something and waits for React, which connects the shortcuts after it draws. */
-  const finish = (action: () => void) =>
-    act(async () => {
-      action();
-      await new Promise((resolve) => setTimeout(resolve));
-    });
-
   /** Starts opening a project that does not answer until it is told to. */
   async function openSlowly(): Promise<(code: string) => Promise<void>> {
     openEditor();
@@ -505,6 +506,28 @@ describe("editor", () => {
     expect(screen.getByDisplayValue("Tapa")).toBeDefined();
   });
 
+  it("opens what the user picks last, and cancels what was opening", async () => {
+    const fail = await openSlowly();
+    pick("Cofre del tesoro");
+    await finish(() => pick("Espada"));
+    expect(requests("cancel_opening")).toHaveLength(1);
+    expect(requests("open_parts")).toHaveLength(1);
+    await fail("cancelled");
+    expect(await screen.findByText("Empuñadura")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("asks before closing when the project that was opening is cancelled", async () => {
+    const fail = await openSlowly();
+    engine.wouldLose = true;
+    await finish(() => engine.close());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await fail("cancelled");
+    expect(screen.getByRole("dialog", { name: "¿Guardar los cambios?" })).toBeDefined();
+    await finish(() => pick("No guardar"));
+    expect(requests("close_without_saving")).toHaveLength(1);
+  });
+
   it("does not let the user change a model that is about to go", async () => {
     const fail = await openSlowly();
     const isInert = (element: HTMLElement) => element.closest("[inert]") !== null;
@@ -522,6 +545,20 @@ describe("editor", () => {
     expect(controls.map(isInert)).toEqual([false, false, false]);
     fireEvent.keyDown(document.body, { key: "Delete" });
     expect(requests("edit_scene")).toHaveLength(1);
+  });
+
+  it("asks one thing at a time if the window is closed during a question", async () => {
+    engine.wouldLose = true;
+    openEditor();
+    await pickInMenu("Cofre del tesoro", "Espada");
+    await screen.findByRole("dialog");
+    await finish(() => engine.close());
+    await finish(() => pick("Cancelar"));
+    expect(requests("close_without_saving")).toHaveLength(0);
+    expect(screen.getByRole("dialog")).toBeDefined();
+    await finish(() => pick("No guardar"));
+    expect(requests("close_without_saving")).toHaveLength(1);
+    expect(requests("open_parts")).toHaveLength(1);
   });
 
   it("saves with the keyboard, in a new file only if there is none", async () => {
@@ -587,7 +624,8 @@ describe("editor", () => {
     openEditor();
     await pickInMenu("Cofre del tesoro", "Guardar como…");
     act(() => engine.tell({ name: "barco", has_file: true, kept: "saved" }));
-    await pickInMenu("barco", "English");
+    pick("barco");
+    await finish(() => pick("English"));
     expect(screen.getByRole("heading", { name: "Parts" })).toBeDefined();
     expect(screen.getByText("Tapa")).toBeDefined();
     expect(requests("open_parts")).toHaveLength(1);
