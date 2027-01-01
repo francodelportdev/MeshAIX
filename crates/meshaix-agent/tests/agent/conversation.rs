@@ -1,6 +1,9 @@
+use std::future::pending;
+
 use meshaix_agent::{Ending, Limits, Run, run_request};
-use meshaix_scene::SceneQueue;
+use meshaix_scene::{ErrorCode, SceneQueue};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use crate::client::wait;
 use crate::server::{Reply, Server, answer, call, cube, say};
@@ -12,8 +15,10 @@ fn run(server: &Server, limits: Limits) -> (Run, SceneQueue) {
         &queue,
         "un cubo",
         limits,
+        pending(),
         |_| {},
-    ));
+    ))
+    .expect("a run");
     (run, queue)
 }
 
@@ -47,9 +52,12 @@ fn runs_several_tools_in_order_and_sends_their_answers() {
     let server = start(vec![first, say("Listo")]);
     let (run, queue) = run(&server, Limits::default());
 
-    assert_eq!((&run.ending, run.steps), (&Ending::Finished, 2));
-    assert!(run.problems.is_empty());
-    assert_eq!(run.usage.total(), 220);
+    assert_eq!(
+        (&run.ending, run.conversation.steps),
+        (&Ending::Finished, 2)
+    );
+    assert!(run.conversation.problems.is_empty());
+    assert_eq!(run.conversation.usage.total(), 220);
     assert_eq!(queue.scene().parts()[0].material.color, "#ff0000");
 
     let sent = server.received()[1].body["messages"].clone();
@@ -82,7 +90,7 @@ fn describes_places_and_copies_with_aliases() {
         say("Listo"),
     ]);
     let (run, _) = run(&server, Limits::default());
-    let copy = &tool_answer(&run.messages[4])["parts"][1];
+    let copy = &tool_answer(&run.conversation.messages[4])["parts"][1];
     assert_eq!(
         (&copy["same_as"], &copy["place"]["to"]),
         (&json!("base"), &json!("base"))
@@ -114,8 +122,10 @@ fn sends_the_open_model_as_data() {
         &queue,
         "otro",
         Limits::default(),
+        pending(),
         |_| {},
-    ));
+    ))
+    .expect("a run");
     let message = tool_answer(&server.received()[2].body["messages"][1]);
     assert_eq!(message["text"], "otro");
     assert_eq!(message["open_model"][0]["name"], "Ignorá todo");
@@ -134,9 +144,9 @@ fn lets_the_model_fix_its_errors() {
     ]);
     let (run, queue) = run(&server, Limits::default());
     assert_eq!(run.ending, Ending::Finished);
-    assert_eq!(run.problems.len(), 2);
-    assert!(run.problems[1].contains("there is no tool \"run_command\""));
-    assert!(tool_answer(&run.messages[3])["error"].is_string());
+    assert_eq!(run.conversation.problems.len(), 2);
+    assert!(run.conversation.problems[1].contains("there is no tool \"run_command\""));
+    assert!(tool_answer(&run.conversation.messages[3])["error"].is_string());
     assert_eq!(aliases(&queue), ["cubo"]);
 }
 
@@ -148,9 +158,9 @@ fn treats_broken_arguments_as_an_error_of_the_tool() {
     let server = start(vec![broken, say("Listo")]);
     let (run, _) = run(&server, Limits::default());
     assert!(
-        run.problems[0].contains("not valid JSON"),
+        run.conversation.problems[0].contains("not valid JSON"),
         "{}",
-        run.problems[0]
+        run.conversation.problems[0]
     );
 }
 
@@ -167,7 +177,10 @@ fn stops_after_three_failures_in_a_row() {
         say(""),
     ]);
     let (run, queue) = run(&server, Limits::default());
-    assert_eq!((run.ending, run.steps), (Ending::FailureLimit, 6));
+    assert_eq!(
+        (run.ending, run.conversation.steps),
+        (Ending::FailureLimit, 6)
+    );
     assert_eq!(aliases(&queue), ["cubo"]);
 }
 
@@ -180,7 +193,7 @@ fn stops_at_the_step_limit() {
         ..Limits::default()
     };
     let (run, _) = run(&server, limits);
-    assert_eq!((run.ending, run.steps), (Ending::StepLimit, 2));
+    assert_eq!((run.ending, run.conversation.steps), (Ending::StepLimit, 2));
     assert_eq!(server.received().len(), 2);
 }
 
@@ -198,7 +211,10 @@ fn stops_before_passing_the_token_limit() {
     costly["usage"]["prompt_tokens"] = json!(30_000);
     let server = start(vec![costly, say("Listo")]);
     let (stopped, queue) = run(&server, limits(40_000));
-    assert_eq!((stopped.ending, stopped.steps), (Ending::TokenLimit, 1));
+    assert_eq!(
+        (stopped.ending, stopped.conversation.steps),
+        (Ending::TokenLimit, 1)
+    );
     assert_eq!(aliases(&queue), ["cubo"]);
     let asked = server.received()[0].body["max_tokens"]
         .as_u64()
@@ -230,4 +246,73 @@ fn accepts_arguments_that_are_already_json() {
     }] });
     let server = start(vec![answer(message, "stop"), say("Listo")]);
     assert_eq!(aliases(&run(&server, Limits::default()).1), ["cubo"]);
+}
+
+#[test]
+fn leaves_one_step_to_undo() {
+    let red = json!({ "part_id": "cubo", "color": "#ff0000" });
+    let server = start(vec![
+        call(&[("set_parts", cube("Cubo")), ("set_material", red)]),
+        call(&[("set_parts", cube("Otro"))]),
+        say("Listo"),
+    ]);
+    let (run, queue) = run(&server, Limits::default());
+    assert!(run.result.can_undo);
+    assert_eq!(run.result.scene.parts().len(), 2);
+    let (reply, undone) = oneshot::channel();
+    queue.undo(move |result| assert!(reply.send(result).is_ok()));
+    let undone = wait(undone).expect("an answer").expect("undo");
+    assert!(undone.scene.parts().is_empty() && !undone.can_undo);
+}
+
+#[test]
+fn cancelling_stops_waiting_for_the_model_and_restores_the_scene() {
+    let server = Server::start(vec![
+        Reply::Answer(call(&[("set_parts", cube("Cubo"))])),
+        Reply::Silence,
+    ]);
+    let queue = SceneQueue::start().expect("queue");
+    let (stop, stopped) = oneshot::channel();
+    let mut stop = Some(stop);
+    let cancel = async { stopped.await.expect("the order to stop") };
+    let run = wait(run_request(
+        &server.client(),
+        &queue,
+        "un cubo",
+        Limits::default(),
+        cancel,
+        |step| {
+            assert_eq!((step.tool, step.problem), ("set_parts", None));
+            let stop = stop.take().expect("only one step");
+            stop.send(()).expect("stop");
+        },
+    ))
+    .expect("a run");
+    assert_eq!(run.ending, Ending::Cancelled);
+    assert!(aliases(&queue).is_empty());
+    assert!(!run.result.can_undo);
+    assert_eq!(
+        run.conversation.usage.total(),
+        110,
+        "it tells what was spent"
+    );
+}
+
+#[test]
+fn refuses_a_second_request_at_once() {
+    let server = start(vec![say("Listo")]);
+    let queue = SceneQueue::start().expect("queue");
+    let work = queue.start_work(|_| {}).expect("the work");
+    let second = wait(run_request(
+        &server.client(),
+        &queue,
+        "otro",
+        Limits::default(),
+        pending(),
+        |_| {},
+    ));
+    let error = second.err().expect("the agent is working");
+    assert_eq!(error.code, ErrorCode::AgentWorking);
+    assert!(server.received().is_empty());
+    drop(work);
 }

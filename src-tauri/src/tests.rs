@@ -280,6 +280,17 @@ fn a_draft_stays_if_opening_it_is_cancelled() {
 }
 
 #[test]
+fn a_draft_stays_if_the_agent_is_working() {
+    let app = App::start_after(|folder| leave_draft(folder, "Boat", model(1)));
+    let work = app.queue.start_work(|_| {}).expect("the work");
+    let (_, answers) = app.open(Origin::Draft, None);
+    assert_eq!(next(&answers)["Err"]["code"], "agent_working");
+    let draft = app.ask(|session| session.abandoned_draft()).expect("draft");
+    assert_eq!(json!(draft)["name"], "Boat");
+    drop(work);
+}
+
+#[test]
 fn a_draft_that_does_not_open_gives_way_to_the_next_one() {
     let app = App::start_after(|folder| {
         leave_draft(folder, "Good", model(1));

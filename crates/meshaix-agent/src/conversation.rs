@@ -1,5 +1,10 @@
-use meshaix_scene::SceneQueue;
+use std::future::poll_fn;
+use std::pin::pin;
+use std::task::Poll;
+
+use meshaix_scene::{Response, Scene, SceneError, SceneQueue, Work};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use crate::client::{Answer, Client, ProviderError, Usage, estimate_tokens};
 use crate::guide::GUIDE;
@@ -34,6 +39,8 @@ impl Default for Limits {
 pub enum Ending {
     /// The model said that it is done.
     Finished,
+    /// The user stopped it, and the model is as it was before.
+    Cancelled,
     StepLimit,
     FailureLimit,
     TokenLimit,
@@ -42,9 +49,17 @@ pub enum Ending {
     Provider(ProviderError),
 }
 
-/// Everything that happened in a request. What was applied stays, however it ended.
+/// How a request went. What was applied stays, unless it was cancelled.
 pub struct Run {
     pub ending: Ending,
+    pub conversation: Conversation,
+    /// What the whole request changed.
+    pub result: Response,
+}
+
+/// Everything that was said and done in a request.
+#[derive(Default)]
+pub struct Conversation {
     /// The last thing that the model wrote for the user.
     pub reply: String,
     /// The whole conversation, as it was sent.
@@ -55,6 +70,17 @@ pub struct Run {
     pub problems: Vec<String>,
 }
 
+impl Conversation {
+    fn start(&mut self, text: &str, scene: &Scene) {
+        // As data, so the name of a part cannot pass for an order of the user.
+        let request = json!({ "text": text, "open_model": summarize_scene(scene) });
+        self.messages = vec![
+            json!({ "role": "system", "content": GUIDE }),
+            json!({ "role": "user", "content": request.to_string() }),
+        ];
+    }
+}
+
 /// A tool that just ran.
 pub struct Step<'a> {
     pub number: u32,
@@ -63,27 +89,71 @@ pub struct Step<'a> {
 }
 
 /// Sends a request of the user, and lets the model use the tools until it finishes.
+///
+/// All its changes are one step to undo. When `cancel` ends, it stops and the model goes back to
+/// what it was. It fails only if the agent is already working or the engine stopped.
 pub async fn run_request(
     client: &Client,
     queue: &SceneQueue,
     text: &str,
     limits: Limits,
-    mut on_step: impl FnMut(Step),
-) -> Run {
-    let tools = definitions();
-    // As data, so the name of a part cannot pass for an order of the user.
-    let request = json!({ "text": text, "open_model": summarize_scene(&queue.scene()) });
-    let mut run = Run {
-        ending: Ending::StepLimit,
-        reply: String::new(),
-        messages: vec![
-            json!({ "role": "system", "content": GUIDE }),
-            json!({ "role": "user", "content": request.to_string() }),
-        ],
-        usage: Usage::default(),
-        steps: 0,
-        problems: Vec::new(),
+    cancel: impl Future<Output = ()>,
+    on_step: impl FnMut(Step),
+) -> Result<Run, SceneError> {
+    let (start, started) = oneshot::channel();
+    let work = queue.start_work(move |scene| {
+        // Nobody waits if it was cancelled.
+        let _ = start.send(scene);
+    })?;
+    let mut conversation = Conversation::default();
+    let ending = {
+        let talk = async {
+            let scene = started.await.map_err(|_| SceneError::engine_stopped())?;
+            conversation.start(text, &scene);
+            Ok(converse(client, &work, &mut conversation, limits, on_step).await)
+        };
+        stop_when(cancel, talk).await.transpose()?
     };
+    let (reply, outcome) = oneshot::channel();
+    let reply = move |result| {
+        // Nobody waits if the request was dropped.
+        let _ = reply.send(result);
+    };
+    match ending {
+        Some(_) => work.finish(reply),
+        None => work.cancel(reply),
+    }
+    let result = outcome.await.map_err(|_| SceneError::engine_stopped())??;
+    Ok(Run {
+        ending: ending.unwrap_or(Ending::Cancelled),
+        conversation,
+        result,
+    })
+}
+
+/// Runs something until it ends or `cancel` does. In the second case there is no result.
+async fn stop_when<T>(
+    cancel: impl Future<Output = ()>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
+    let (mut cancel, mut work) = (pin!(cancel), pin!(work));
+    poll_fn(|context| {
+        if cancel.as_mut().poll(context).is_ready() {
+            return Poll::Ready(None);
+        }
+        work.as_mut().poll(context).map(Some)
+    })
+    .await
+}
+
+async fn converse(
+    client: &Client,
+    work: &Work,
+    run: &mut Conversation,
+    limits: Limits,
+    mut on_step: impl FnMut(Step),
+) -> Ending {
+    let tools = definitions();
     let mut next_input = estimate_tokens(&tools.to_string())
         + run.messages.iter().map(estimate_message).sum::<u64>();
     let mut failures = 0;
@@ -93,15 +163,13 @@ pub async fn run_request(
             .saturating_sub(run.usage.total())
             .saturating_sub(next_input);
         if left == 0 {
-            run.ending = Ending::TokenLimit;
-            return run;
+            return Ending::TokenLimit;
         }
         let max_tokens = (left < LONG_ANSWER).then_some(left);
         let answer = match client.complete(&run.messages, &tools, max_tokens).await {
             Ok(answer) => answer,
             Err(error) => {
-                run.ending = Ending::Provider(error);
-                return run;
+                return Ending::Provider(error);
             }
         };
         run.steps += 1;
@@ -111,12 +179,11 @@ pub async fn run_request(
             run.reply.clone_from(&answer.text);
         }
         if let Some(ending) = find_ending(&answer, max_tokens.is_some()) {
-            run.ending = ending;
-            return run;
+            return ending;
         }
         next_input = answer.usage.total();
         for call in &answer.tool_calls {
-            let result = run_tool(queue, &call.name, &call.arguments).await;
+            let result = run_tool(work, &call.name, &call.arguments).await;
             on_step(Step {
                 number: run.steps,
                 tool: &call.name,
@@ -137,12 +204,11 @@ pub async fn run_request(
                 run.problems.push(format!("{}: {problem}", call.name));
             }
             if failures >= limits.failures {
-                run.ending = Ending::FailureLimit;
-                return run;
+                return Ending::FailureLimit;
             }
         }
     }
-    run
+    Ending::StepLimit
 }
 
 fn find_ending(answer: &Answer, was_limited: bool) -> Option<Ending> {

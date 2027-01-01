@@ -507,7 +507,7 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo. Ocultar o mostrar una pieza también es un paso.
 - Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
-- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Se puede mover la cámara y seleccionar piezas.
+- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Tampoco se puede abrir otro modelo: primero hay que cancelar el pedido. Se puede mover la cámara y seleccionar piezas.
 - El proyecto se guarda una vez, al terminar el pedido, y no después de cada herramienta.
 - Un pedido que falla, se cancela o no cambia nada no agrega un paso, ni borra lo que se podía rehacer.
 - Deshacer una eliminación devuelve la pieza con su ID, su material y su lugar en el grupo, y las que la seguían la vuelven a seguir.

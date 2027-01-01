@@ -35,6 +35,8 @@ pub enum ErrorCode {
     InvalidProject,
     /// Something else was asked before opening another model, and it would be lost.
     ModelChanged,
+    /// The agent is changing the model, and nobody else can until it ends.
+    AgentWorking,
     Cancelled,
     EngineStopped,
 }
@@ -67,6 +69,17 @@ impl SceneError {
             part: String::new(),
             problem,
         }
+    }
+
+    /// For when the thread that calculates is gone.
+    pub fn engine_stopped() -> Self {
+        let problem = "the engine stopped. Restart the app".to_owned();
+        Self::of_model(ErrorCode::EngineStopped, problem)
+    }
+
+    pub(crate) fn agent_working() -> Self {
+        let problem = "the agent is working. Wait until it ends, or cancel it".to_owned();
+        Self::of_model(ErrorCode::AgentWorking, problem)
     }
 
     pub(crate) fn cancelled() -> Self {
