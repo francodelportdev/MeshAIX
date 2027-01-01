@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { BufferGeometry, Texture } from "three";
+import type { BufferGeometry } from "three";
 import { reflectNearLights } from "./nearStudio";
 
 /** How the surface of a part looks. Goes inside its mesh. */
@@ -12,7 +12,6 @@ export function PartMaterial({
   color: string;
   metalness: number;
   roughness: number;
-  map?: Texture;
 }) {
   const prepareShader = useMemo(() => reflectNearLights(geometry), [geometry]);
   // The size of the part is read only when its material is new.

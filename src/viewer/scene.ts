@@ -28,34 +28,11 @@ export interface Extent {
   bounds: { min: Vector; max: Vector };
 }
 
-/** A possible mistake in the model, which does not block a change. */
-export interface Warning {
-  type: "floating" | "overlap" | "incomplete";
-  part_ids: string[];
-  message: string;
-}
-
 /** What a request changed in the model. */
 export interface ChangedParts {
   parts: PartSummary[];
   /** The IDs of all the parts in the model. The ones that are not here were deleted. */
   order: string[];
-  /** Parts that follow one with a new size and kept their own, so they may not fit. */
-  followers: Follower[];
-  model: Extent;
-  /** Up to 10, with the parts that changed first. */
-  warnings: Warning[];
-  /** How many more there are. */
-  warnings_left_out: number;
-}
-
-/** A part to review because the one it follows has another size. */
-export interface Follower {
-  part_id: string;
-  alias: string;
-  /** The alias of the part it is placed on. */
-  follows: string;
-  size: Vector;
 }
 
 /** A part named in a response. */
@@ -113,8 +90,6 @@ export interface PartPose {
 export interface PartUpdate extends Omit<ScenePart, "geometry"> {
   /** Missing if a later request already replaced the mesh. Its response brings the new one. */
   geometry: BufferGeometry | null;
-  /** Tells whether the mesh did not have to be sent for this part. */
-  isReused: boolean;
 }
 
 /** Gives each part its mesh, asking the engine only once for each one not on screen. */
@@ -134,9 +109,6 @@ export async function loadUpdates(
       }),
     ),
   );
-  const firstWithMesh = new Map(
-    parts.map((part) => [part.mesh_id, part.part_id] as const).reverse(),
-  );
   return parts.map(({ part_id, visible, mesh_id, ...part }) => ({
     id: part_id,
     name: part.name,
@@ -153,7 +125,6 @@ export async function loadUpdates(
     mirror: part.mirror,
     meshId: mesh_id,
     geometry: onScreen.get(mesh_id) ?? loaded.get(mesh_id) ?? null,
-    isReused: onScreen.has(mesh_id) || firstWithMesh.get(mesh_id) !== part_id,
   }));
 }
 
@@ -175,12 +146,6 @@ export function mergeParts(
 export function meshScale(scale: number, mirror: Axis[]): Vector {
   const along = (axis: Axis) => (mirror.includes(axis) ? -scale : scale);
   return [along("x"), along("y"), along("z")];
-}
-
-/** How many times the texture repeats, reflected again so it does not read mirrored. */
-export function textureRepeat(scale: number, mirror: Axis[]): [u: number, v: number] {
-  const isTurnedAround = mirror.includes("x") !== mirror.includes("y");
-  return [isTurnedAround ? -scale : scale, mirror.includes("z") ? -scale : scale];
 }
 
 /** How many triangles the mesh of a part has. */

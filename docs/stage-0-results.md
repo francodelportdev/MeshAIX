@@ -66,6 +66,8 @@ One condition changed: VS Code and Firefox were open in the first measurement an
 
 ## How to repeat it
 
+The code was temporary and was removed when stage 1b ended. In a commit from before that, such as `31a60ea`:
+
 ```bash
 VITE_BENCHMARK=fps bun run tauri build --no-bundle
 ./target/release/meshaix
@@ -74,4 +76,4 @@ VITE_BENCHMARK=load bun run tauri build --no-bundle
 ./target/release/meshaix
 ```
 
-Each one starts by itself and prints its results in the terminal. The code is temporary and is removed when stage 1b ends.
+Each one starts by itself and prints its results in the terminal.

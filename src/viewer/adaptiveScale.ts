@@ -12,6 +12,10 @@ const STEP = 0.9;
 const STILL_AFTER_MS = 250;
 /** With less difference than this, the resolution does not change the speed. */
 const USEFUL_GAIN = 0.9;
+/** How many smooth windows to wait before trying more pixels. About 2 s at 60 FPS. */
+const SHORTEST_WAIT = 6;
+/** Each failed try doubles the wait up to this, so a slow machine does not keep changing. */
+const LONGEST_WAIT = 48;
 
 /** Decides how much of the full resolution to draw with. */
 export interface AdaptiveScale {
@@ -31,13 +35,20 @@ function typicalDuration(durations: number[]): number {
   return kept.reduce((sum, duration) => sum + duration, 0) / kept.length;
 }
 
-/** Lowers the resolution little by little while moving is slow, and brings it back when still. */
+/**
+ * Lowers the resolution little by little while moving is slow, and brings it back when still.
+ *
+ * While moving, it tries from time to time whether the machine can draw more pixels again.
+ */
 export function createAdaptiveScale(): AdaptiveScale {
   let scale = 1;
   let lastMove = -Infinity;
   let previous: number | null = null;
   let durations: number[] = [];
   let slowWindows = 0;
+  let smoothWindows = 0;
+  let wait = SHORTEST_WAIT;
+  let isTrying = false;
   let fullDuration = 0;
   let lowestDuration = 0;
   let isUseless = false;
@@ -45,6 +56,17 @@ export function createAdaptiveScale(): AdaptiveScale {
 
   const raise = () => {
     scale = Math.min(1, scale / STEP);
+  };
+
+  /** The screen limits the speed, so only drawing more pixels tells whether there is room. */
+  const tryMore = () => {
+    if (isTrying) wait = SHORTEST_WAIT;
+    smoothWindows += 1;
+    if (scale === 1) isTrying = false;
+    if (scale === 1 || (!isTrying && smoothWindows < wait)) return;
+    isTrying = true;
+    smoothWindows = 0;
+    raise();
   };
 
   const judgeWindow = (duration: number, lowest: number) => {
@@ -57,12 +79,18 @@ export function createAdaptiveScale(): AdaptiveScale {
     }
     if (duration <= (scale === 1 ? START_FRAME_MS : GOAL_FRAME_MS)) {
       slowWindows = 0;
+      tryMore();
       return;
     }
     slowWindows += 1;
+    smoothWindows = 0;
     if (scale === 1) {
       if (slowWindows < WINDOWS_TO_START) return;
       fullDuration = duration;
+    }
+    if (isTrying) {
+      isTrying = false;
+      wait = Math.min(LONGEST_WAIT, wait * 2);
     }
     if (scale <= lowest) {
       lowestDuration = duration;
@@ -79,6 +107,9 @@ export function createAdaptiveScale(): AdaptiveScale {
         previous = null;
         durations = [];
         slowWindows = 0;
+        smoothWindows = 0;
+        wait = SHORTEST_WAIT;
+        isTrying = false;
         raise();
         return { scale, needsAnother: scale < 1 };
       }

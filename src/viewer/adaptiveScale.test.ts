@@ -35,12 +35,12 @@ describe("adaptive scale", () => {
   });
 
   it("goes down in small steps until moving is smooth", () => {
-    const { scales } = move(createAdaptiveScale(), 600, (scale) => 30 * scale ** 2);
+    const { scales } = move(createAdaptiveScale(), 200, (scale) => 30 * scale ** 2);
     const steps = scales.slice(1).map((scale, index) => scale / scales[index]);
     expect(Math.min(...steps)).toBeGreaterThan(0.89);
     expect(Math.max(...steps)).toBe(1);
-    expect(30 * scales[599] ** 2).toBeLessThanOrEqual(20);
-    expect(scales[599]).toBeGreaterThan(LOWEST);
+    expect(30 * scales[199] ** 2).toBeLessThanOrEqual(20);
+    expect(scales[199]).toBeGreaterThan(LOWEST);
   });
 
   it("goes back to the full resolution in steps when the view is still, and then rests", () => {
@@ -57,6 +57,24 @@ describe("adaptive scale", () => {
       previous = plan.scale;
     }
     expect(plan.scale).toBe(1);
+  });
+
+  it("recovers while moving once the machine is free again", () => {
+    const control = createAdaptiveScale();
+    const busy = move(control, 6000, (scale) => 45 * scale ** 2);
+    expect(Math.min(...busy.scales.slice(-1000))).toBeLessThan(0.7);
+    const free = move(control, 1500, () => 17, busy.end);
+    expect(free.scales[1499]).toBe(1);
+  });
+
+  it("tries more pixels less and less often while the machine stays slow", () => {
+    const { scales } = move(createAdaptiveScale(), 12000, (scale) =>
+      Math.max(16.7, 45 * scale ** 2),
+    );
+    const triesIn = (part: number[]) =>
+      part.filter((scale, index) => index > 0 && scale > part[index - 1]).length;
+    expect(triesIn(scales.slice(0, 1000))).toBeGreaterThan(1);
+    expect(triesIn(scales.slice(2000))).toBeLessThanOrEqual(11);
   });
 
   it("keeps drawing during a short pause, to measure the machine and not the hand", () => {

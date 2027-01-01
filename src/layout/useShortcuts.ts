@@ -56,6 +56,8 @@ export function useShortcuts({
       if (event.altKey || event.isComposing) return;
       const key = event.key.toLowerCase();
       const hasModifier = isMac() ? event.metaKey : event.ctrlKey;
+      // The web view would select the texts of the whole app.
+      if (hasModifier && key === "a" && !isField(event.target)) event.preventDefault();
       const fileAction = { s: save, o: open }[key];
       if (hasModifier && !event.shiftKey && fileAction) {
         // Also when it does nothing, because the web view may have its own shortcut.

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::replace::replace_file;
+use crate::replace::{remove_leftovers, replace_file};
 
 const MAX_RECENT: usize = 5;
 
@@ -44,7 +44,8 @@ impl RecentFiles {
         if let Some(folder) = self.list.parent() {
             fs::create_dir_all(folder)?;
         }
-        replace_file(&self.list, &serde_json::to_vec(&self.paths)?)
+        replace_file(&self.list, &serde_json::to_vec(&self.paths)?)?;
+        remove_leftovers(&self.list)
     }
 
     /// Lists the projects as the menu shows them.

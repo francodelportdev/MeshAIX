@@ -16,7 +16,6 @@
 | `src/layout` | The main screen: header, side panels and viewport |
 | `src/theme` | Color tokens, fonts and the picked theme |
 | `src/viewer` | Reads engine meshes and shows them with Three.js |
-| `src/benchmark`, `src-tauri/src/benchmark.rs` | Temporary benchmarks, see [stage 0 results](stage-0-results.md) |
 
 The root `Cargo.toml` is a workspace, so Rust commands run from the repository root and build into `target/`.
 
@@ -72,9 +71,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `cancel_opening` stops the model that is opening. It has its own `Cancellation`, so the changes of the model on screen stay in the queue. `SceneQueue::cancel` stops everything, for the agent of stage 2.
 - `open_parts` cancels everything and starts a new model. It empties the history. It takes the materials as `set_material` requests, and can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
 
-These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the parts that changed or moved: their pose in the model, material, name and visibility. `order` lists every part, so the viewer knows which ones were deleted and where a restored one goes. `Scene::report_changes` compares two models, so undoing answers the same as any change. An error has a code, which the interface explains in plain words, and its detail in English. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale, and repeats its texture backwards so it does not read mirrored.
-
-`testGrid.ts` draws a numbered grid over the parts to check the UVs, only when the app starts with `VITE_TEST_GRID=1`.
+These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the parts that changed or moved: their pose in the model, material, name and visibility. `order` lists every part, so the viewer knows which ones were deleted and where a restored one goes. `Scene::report_changes` compares two models, so undoing answers the same as any change. An error has a code, which the interface explains in plain words, and its detail in English. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale. Once parts have textures, those of a copy must repeat backwards, or they would read mirrored.
 
 ### Viewer
 
@@ -84,7 +81,7 @@ These commands only add to the queue, because Tauri may start async commands out
 - **Framing:** `framing.ts` finds the distance from the corners of the box of each part. `openedModels` of `useScene` changes when another model opens, and only then the viewer frames it. A new window size frames it again only if the user has not moved the view. The parts list frames one part through the same `Navigation`.
 - **Selection:** `useScene` keeps the ID of the selected part. When the open example is translated, its parts get new IDs, so the selection moves to the part in the same position and the camera stays.
 - **Outline:** `edges.ts` finds the edges of a mesh once, when it is selected. It uses arrays of numbers instead of objects, so 50,000 triangles take about one frame. The shader of `SelectionOutline` always draws the sharp ones, and the others only where the surface turns away from the camera.
-- **Light:** `ModelStage` puts the lights, the floor grid and the shadows around the model, with sizes that suit it. `studio.ts` draws the room that lights it and is reflected in it, `nearStudio.ts` the lights that flat metals reflect, and `contactShadow.ts` the shadow on the floor. The shadows are drawn again only when the parts change. `AdaptiveResolution` lowers the resolution while moving is slow. See [decision 0003](decisions/0003-studio-light.md).
+- **Light:** `ModelStage` puts the lights, the floor grid and the shadows around the model, with sizes that suit it. `studio.ts` draws the room that lights it and is reflected in it, `nearStudio.ts` the lights that flat metals reflect, and `contactShadow.ts` the shadow on the floor. The shadows are drawn again only when the parts change. Seen from below, the grid goes behind the model. An empty project shows the grid for a model of one meter. `AdaptiveResolution` lowers the resolution while moving is slow. See [decision 0003](decisions/0003-studio-light.md).
 - **Colors:** `useToken` gives the color of a token to the 3D view, and follows the theme.
 
 ## Interface
@@ -110,7 +107,7 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are
 - Numbers must come back bit by bit, so `serde_json` uses `float_roundtrip`.
 - `format.rs` reads the version before anything else, because a newer file may have other fields. An unknown field or file is an error: ignoring it would lose it when saving. That is why anything new needs another version.
 - `archive.rs` packs and unpacks in memory, with a limit on the unpacked size. The ZIP has checksums, so a damaged file is noticed.
-- `replace.rs` writes a temporary file in the same folder, waits until it is on the disk and renames it over the old one. If the app is killed in the middle, a `.meshaix-*.tmp` file may stay in the folder.
+- `replace.rs` writes a temporary file in the same folder, waits until it is on the disk and renames it over the old one. If the app is killed in the middle, a `.meshaix-*.tmp` file may stay in the folder. Opening or saving a project there deletes the ones that are over an hour old, because a newer one may belong to another window.
 - `Scene::from_saved` checks everything as in a request, and also circles, sizes and limits. It returns another `Scene`, so an error cannot change the open one. It has no time limit, not even for each part, because the computer may be slower than the one that made the project. The user can cancel instead.
 - `tests/fixtures/version-1.meshaix` must open in every later version. Add one for each new version.
 

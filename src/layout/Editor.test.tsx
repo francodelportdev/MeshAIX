@@ -648,6 +648,17 @@ describe("editor", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("selects with Ctrl+A only what is in a field", async () => {
+    openEditor();
+    await screen.findByText("Tapa");
+    fireEvent.click(screen.getByText("Tapa"));
+    // It gives false when the web view does not do anything else with the key.
+    const selectAll = (target: Element) => fireEvent.keyDown(target, { key: "a", ctrlKey: true });
+    expect(selectAll(document.body)).toBe(false);
+    expect(selectAll(screen.getByRole("slider", { name: "Rugosidad" }))).toBe(false);
+    expect(selectAll(screen.getByRole("textbox", { name: "Nombre" }))).toBe(true);
+  });
+
   it("explains why it could not save as another file", async () => {
     openEditor();
     await screen.findByText("Tapa");

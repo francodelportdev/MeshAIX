@@ -50,6 +50,7 @@ When moving the view or a part is slow, the viewer lowers its resolution little 
 - **Start:** three windows of 20 frames in a row above 22 ms, about 45 FPS. The two slowest frames of each window do not count. A machine around the goal of 50 FPS is left alone.
 - **Down:** 10% per window until reaching 20 ms per frame, never below half of the full resolution nor 0.75 pixels per point.
 - **Back:** 250 ms after the last movement, one step per frame.
+- **Back while moving:** after 6 smooth windows, about 2 s, it tries one step more. The screen limits the speed, so this is the only way to know whether there is room. If it is still smooth, it goes on up to the full resolution. If not, it goes back down, and each failed try doubles the wait, up to 48 windows. That is how the auto-rotation recovers when another program stops using the GPU.
 - **When it does not help,** as on a screen of 30 Hz, it goes back to the full resolution. If that makes the frames slower, it lowers it again.
 - While something moves, the viewer draws every frame. Otherwise, a slow hand on the mouse would look like a slow machine.
 

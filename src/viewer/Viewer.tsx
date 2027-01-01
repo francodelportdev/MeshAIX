@@ -1,8 +1,8 @@
 import type { TriedMaterial } from "../inspector/useMaterialPreview";
 import type { TransformPreview } from "../inspector/useTransformPreview";
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useMemo, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
-import { type BufferGeometry, MathUtils, type Texture } from "three";
+import { MathUtils } from "three";
 import { AdaptiveResolution } from "./AdaptiveResolution";
 import { DragReadout, type Readout } from "./DragReadout";
 import { HandleModeButtons } from "./HandleModeButtons";
@@ -12,16 +12,8 @@ import { PartHandles } from "./PartHandles";
 import { PartMaterial } from "./PartMaterial";
 import { ModelSummary } from "./ModelSummary";
 import type { Navigation } from "./navigation";
-import {
-  meshScale,
-  textureRepeat,
-  type Axis,
-  type Material,
-  type Pose,
-  type ScenePart,
-} from "./scene";
+import { meshScale, type Material, type Pose, type ScenePart } from "./scene";
 import { SelectionOutline } from "./SelectionOutline";
-import { createTestGrid } from "./testGrid";
 import { faithfulToneMapping } from "./toneMapping";
 import { useHandleMode } from "./useHandleMode";
 import { ViewButtons } from "./ViewButtons";
@@ -32,47 +24,16 @@ const FIELD_OF_VIEW = 40;
 
 const RENDERING = { toneMapping: faithfulToneMapping() };
 
-type MaterialValues = {
-  geometry: BufferGeometry;
-  color: string;
-  metalness: number;
-  roughness: number;
-};
-
-/** Repeats the texture more on a larger part, so it keeps its real size. */
-function TexturedMaterial({
-  texture,
-  scale,
-  mirror,
-  material,
-}: {
-  texture: Texture;
-  scale: number;
-  mirror: Axis[];
-  material: MaterialValues;
-}) {
-  const map = useMemo(() => {
-    const copy = texture.clone();
-    copy.repeat.set(...textureRepeat(scale, mirror));
-    return copy;
-  }, [texture, scale, mirror]);
-  useEffect(() => () => map.dispose(), [map]);
-  return <PartMaterial {...material} map={map} />;
-}
-
 function PartMesh({
   part: { id, geometry, pose, mirror, material },
   tried,
-  texture,
   isSelected,
 }: {
   part: ScenePart;
   tried?: Partial<Material>;
-  texture: Texture | null;
   isSelected: boolean;
 }) {
   const { color, metallic, roughness } = { ...material, ...tried };
-  const values = { geometry, color, metalness: metallic, roughness };
   return (
     <mesh
       name={id}
@@ -83,11 +44,7 @@ function PartMesh({
       castShadow
       receiveShadow
     >
-      {texture ? (
-        <TexturedMaterial texture={texture} scale={pose.scale} mirror={mirror} material={values} />
-      ) : (
-        <PartMaterial {...values} />
-      )}
+      <PartMaterial geometry={geometry} color={color} metalness={metallic} roughness={roughness} />
       {isSelected && <SelectionOutline geometry={geometry} />}
     </mesh>
   );
@@ -113,7 +70,6 @@ export function Viewer({
   selectedId: string | null;
   onSelect: (partId: string | null) => void;
 }) {
-  const [testGrid] = useState(() => (import.meta.env.VITE_TEST_GRID ? createTestGrid() : null));
   const [isRotating, setIsRotating] = useState(false);
   const [handleMode, setHandleMode] = useHandleMode();
   const [isDragging, setIsDragging] = useState(false);
@@ -136,21 +92,20 @@ export function Viewer({
         gl={RENDERING}
         camera={{ fov: FIELD_OF_VIEW }}
       >
-        <ModelStage parts={parts} />
+        {openedModels > 0 && <ModelStage parts={parts} />}
         <group rotation={Z_UP_TO_Y_UP}>
           {visibleParts.map((part) => (
             <PartMesh
               key={part.id}
               part={part}
               tried={triedMaterial?.partId === part.id ? triedMaterial.change : undefined}
-              texture={testGrid}
               isSelected={part.id === selectedId}
             />
           ))}
         </group>
         <ViewNavigation
           navigationRef={navigationRef}
-          parts={visibleParts}
+          parts={visibleParts.length > 0 ? visibleParts : parts}
           openedModels={openedModels}
           isRotating={isRotating && !isDragging}
           onPick={onSelect}
