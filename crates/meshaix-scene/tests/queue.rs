@@ -2,7 +2,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use meshaix_scene::{
-    ChangedParts, Checkpoint, Edit, ErrorCode, OpenRequest, SceneError, SceneQueue,
+    ChangedParts, Checkpoint, Edit, ErrorCode, OpenRequest, Opening, Progress, SavedModel, Scene,
+    SceneError, SceneQueue,
 };
 use serde_json::{Value, json};
 
@@ -65,6 +66,41 @@ fn open_since(queue: &SceneQueue, request: String, since: Checkpoint) -> Receive
         reply.send(changed).expect("reply");
     });
     outcome
+}
+
+/// Opens a saved model. The second one receives how much is built.
+fn open_saved(
+    queue: &SceneQueue,
+    saved: SavedModel,
+    opening: Opening,
+) -> (Receiver<Outcome>, Receiver<Progress>) {
+    let (reply, outcome) = channel();
+    let (tell, progress) = channel();
+    queue.open_saved(
+        saved,
+        opening,
+        move |built| tell.send(built).expect("progress"),
+        move |result| {
+            let changed = result.map(|response| response.changed);
+            reply.send(changed).expect("reply");
+        },
+    );
+    (outcome, progress)
+}
+
+/// A quick part, two that copy it, and one that takes longer than the time limit of a part.
+fn slow_project() -> SavedModel {
+    let mut scene = Scene::default();
+    let parts = json!({ "parts": [
+        { "name": "Box", "shape": cube(1.0) },
+        { "name": "Copy", "same_as": "box" },
+        { "name": "Other copy", "same_as": "box" },
+        { "name": "Slow", "shape": cube(2.0) }
+    ] });
+    scene.set_parts(&parts.to_string()).expect("parts");
+    let mut saved = scene.to_saved();
+    saved.shapes[3].shape = Some(endless());
+    saved
 }
 
 fn wait(outcome: &Receiver<Outcome>) -> Outcome {
@@ -167,4 +203,57 @@ fn does_not_open_over_a_change_that_nobody_asked_about() {
 
     assert!(wait(&open_parts(&queue, create("New", &cube(1.0)))).is_ok());
     assert_eq!(aliases(&queue), ["new"]);
+}
+
+#[test]
+fn tells_how_much_of_a_saved_model_is_built() {
+    let queue = queue();
+    let mut saved = slow_project();
+    saved.shapes[3].shape = Some(cube(2.0));
+    let (outcome, progress) = open_saved(&queue, saved, queue.start_opening(queue.checkpoint()));
+    assert!(wait(&outcome).is_ok());
+    let progress: Vec<Progress> = progress.try_iter().collect();
+    let total = 2;
+    let expected = [0, 1, 2].map(|built| Progress { built, total });
+    assert_eq!(progress, expected, "the copies are not built");
+}
+
+#[test]
+fn cancels_a_model_that_is_opening_and_keeps_the_changes() {
+    let queue = queue();
+    assert!(wait(&set_parts(&queue, create("Old", &cube(1.0)))).is_ok());
+    let opening = queue.start_opening(queue.checkpoint());
+    let (opened, progress) = open_saved(&queue, slow_project(), opening);
+    let after = set_parts(&queue, create("Change", &cube(1.0)));
+    // By then, the slow part is being built.
+    while progress.recv_timeout(PATIENCE).expect("progress").built < 1 {}
+
+    let start = Instant::now();
+    queue.cancel_opening();
+    let (done, pending) = channel();
+    queue.after_pending(move || done.send(()).expect("done"));
+    pending.recv_timeout(PATIENCE).expect("nothing pending");
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(error(&opened), CANCELLED);
+    assert!(wait(&after).is_ok());
+    assert_eq!(aliases(&queue), ["old", "change"]);
+}
+
+#[test]
+fn cancels_a_model_before_its_file_is_read() {
+    let queue = queue();
+    let opening = queue.start_opening(queue.checkpoint());
+    queue.cancel_opening();
+    let change = set_parts(&queue, create("Slow", &slow()));
+    let (opened, _) = open_saved(&queue, SavedModel::default(), opening);
+    assert_eq!(error(&opened), CANCELLED);
+    assert!(wait(&change).is_ok(), "the change was not cancelled");
+
+    let first = queue.start_opening(queue.checkpoint());
+    let second = queue.start_opening(queue.checkpoint());
+    assert_eq!(
+        error(&open_saved(&queue, slow_project(), first).0),
+        CANCELLED
+    );
+    assert!(wait(&open_saved(&queue, SavedModel::default(), second).0).is_ok());
 }

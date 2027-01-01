@@ -229,7 +229,7 @@ fn stops_when_it_is_cancelled() {
     let cancellation = Cancellation::default();
     cancellation.cancel();
     let (saved, _) = read_project(&path).expect("saved");
-    let error = Scene::from_saved(&saved, &cancellation).expect_err("cancelled");
+    let error = Scene::from_saved(&saved, &cancellation, &|_| {}).expect_err("cancelled");
     assert_eq!(error.code, ErrorCode::Cancelled);
 }
 

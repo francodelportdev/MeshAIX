@@ -11,9 +11,7 @@ use crate::alias::alias_of;
 use crate::checks::{Warning, check_parts, join_bounds, limit_warnings};
 use crate::form::{CopyOf, Form, Mirror};
 use crate::id::new_id;
-use crate::layout::{
-    find_bases, find_circle, find_group, find_part_bases, place_parts, sort_bases_first,
-};
+use crate::layout::{Groups, find_bases, find_circle, place_parts};
 use crate::limits::{check_count, check_model, check_triangles};
 use crate::material::Material;
 use crate::names::{PartNames, translate_names};
@@ -363,18 +361,22 @@ impl Scene {
                 newly_placed.push(index);
             }
         }
-        place_parts(&mut parts);
+        let groups = Groups::of(&parts);
+        place_parts(&mut parts, &groups);
         // A part takes its turn and size from its base, so bases must be ready before.
-        sort_bases_first(&parts, &mut newly_placed);
+        groups.sort_bases_first(&mut newly_placed);
         for index in newly_placed {
+            if cancellation.is_cancelled() {
+                return Err(SceneError::cancelled());
+            }
             let old = &self.parts[index];
             if base_of(&parts[index]) != base_of(old) {
-                keep_look(&mut parts, index, &old.frame);
+                keep_look(&mut parts, &groups, index, &old.frame);
             }
-            rescale_from_full_size(&mut parts, index);
+            rescale_from_full_size(&mut parts, &groups, index);
         }
 
-        let followers = self.find_followers(&parts, &targets);
+        let followers = self.find_followers(&parts, &groups, &targets);
         self.replace_parts(parts, &targets, followers, cancellation)
     }
 
@@ -492,24 +494,24 @@ impl Scene {
     }
 
     /// Lists the parts that follow one with a new size, except the ones in the request.
-    fn find_followers(&self, parts: &[Part], targets: &[usize]) -> Vec<Follower> {
+    fn find_followers(&self, parts: &[Part], groups: &Groups, targets: &[usize]) -> Vec<Follower> {
         let size = |part: &Part| Extent::from(part.recipe_bounds).size;
         let mut found: Vec<usize> = (0..self.parts.len())
             .filter(|&index| size(&parts[index]) != size(&self.parts[index]))
-            .flat_map(|index| find_group(parts, index).into_iter().skip(1))
-            .filter(|&index| !targets.contains(&index))
-            .filter(|&index| size(&parts[index]) == size(&self.parts[index]))
+            .flat_map(|index| groups.members(index).into_iter().skip(1))
             .collect();
         found.sort_unstable();
         found.dedup();
-        let bases = find_part_bases(parts);
+        found.retain(|&index| {
+            !targets.contains(&index) && size(&parts[index]) == size(&self.parts[index])
+        });
         found
             .into_iter()
             .filter_map(|index| {
                 Some(Follower {
                     part_id: parts[index].id.clone(),
                     alias: parts[index].alias.clone(),
-                    follows: parts[bases[index]?].alias.clone(),
+                    follows: parts[groups.base(index)?].alias.clone(),
                     size: Extent::from(parts[index].bounds()).size,
                 })
             })
@@ -530,7 +532,7 @@ impl Scene {
         let request = read_transform(json)?;
         let index = self.find_index(&request.part)?;
         let mut parts = self.parts.clone();
-        transform(&mut parts, index, &request);
+        transform(&mut parts, &Groups::of(&self.parts), index, &request);
         self.replace_parts(parts, &[index], Vec::new(), cancellation)
     }
 
@@ -541,7 +543,7 @@ impl Scene {
         let request = read_transform(json)?;
         let index = self.find_index(&request.part)?;
         let mut parts = self.parts.clone();
-        transform(&mut parts, index, &request);
+        transform(&mut parts, &Groups::of(&self.parts), index, &request);
         Ok(parts
             .iter()
             .zip(&self.parts)
@@ -677,7 +679,8 @@ impl Scene {
             }
         }
         // The turn went through degrees, so the last digit of a position may be another one.
-        place_parts(&mut parts);
+        let groups = Groups::of(&parts);
+        place_parts(&mut parts, &groups);
         self.replace_parts(parts, &[], Vec::new(), cancellation)
     }
 

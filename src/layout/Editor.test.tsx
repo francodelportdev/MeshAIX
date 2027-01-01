@@ -94,6 +94,7 @@ function answerAboutProject(command: string, payload?: Payload): Promise<unknown
     case "save_project":
     case "discard_draft":
     case "close_without_saving":
+    case "cancel_opening":
       return Promise.resolve();
     default:
       return null;
@@ -465,6 +466,54 @@ describe("editor", () => {
     expect(requests("close_without_saving")).toHaveLength(0);
     pick("No guardar");
     await waitFor(() => expect(requests("close_without_saving")).toHaveLength(1));
+  });
+
+  /** Starts opening a project that does not answer until it is told to. */
+  async function openSlowly(): Promise<(code: string) => void> {
+    openEditor();
+    await screen.findByText("Tapa");
+    fireEvent.click(screen.getByTestId("viewer"));
+    let fail: (code: string) => void = () => {};
+    const answerNow = engine.invoke.getMockImplementation();
+    engine.invoke.mockImplementation((command, payload) => {
+      if (command !== "open_project") return answerNow?.(command, payload) ?? Promise.resolve();
+      fail = (code) => payload.outcome.answer({ Err: { code, detail: code } });
+      return Promise.resolve();
+    });
+    await pickInMenu("Cofre del tesoro", "Nuevo");
+    await waitFor(() => expect(requests("open_project")).toHaveLength(1));
+    return (code) => act(() => fail(code));
+  }
+
+  it("lets the user stop a project that is opening, and keeps the one on screen", async () => {
+    const fail = await openSlowly();
+    expect(screen.queryByText("Abriendo…")).toBeNull();
+    await screen.findByText("Abriendo…");
+    pick("Cancelar");
+    expect(requests("cancel_opening")).toHaveLength(1);
+    fail("cancelled");
+    await waitFor(() => expect(screen.queryByText("Abriendo…")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByDisplayValue("Tapa")).toBeDefined();
+  });
+
+  it("does not let the user change a model that is about to go", async () => {
+    const fail = await openSlowly();
+    const isInert = (element: HTMLElement) => element.closest("[inert]") !== null;
+    const controls = [
+      screen.getByTitle("Tapa"),
+      screen.getByTestId("viewer"),
+      screen.getByRole("textbox", { name: "Nombre" }),
+    ];
+    expect(controls.map(isInert)).toEqual([true, true, true]);
+    fireEvent.keyDown(document.body, { key: "Delete" });
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(requests("edit_scene")).toHaveLength(0);
+    expect(requests("undo")).toHaveLength(0);
+    fail("cancelled");
+    await waitFor(() => expect(controls.map(isInert)).toEqual([false, false, false]));
+    fireEvent.keyDown(document.body, { key: "Delete" });
+    expect(requests("edit_scene")).toHaveLength(1);
   });
 
   it("saves with the keyboard, in a new file only if there is none", async () => {

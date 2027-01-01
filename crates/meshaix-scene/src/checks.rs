@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use meshaix_geometry::{
@@ -6,7 +7,7 @@ use meshaix_geometry::{
 use serde::Serialize;
 
 use crate::Part;
-use crate::layout::{find_group, find_part_bases};
+use crate::layout::Groups;
 use crate::pose::{Point, subtract};
 use crate::suggestion::{Move, describe_move, describe_way, suggest};
 
@@ -93,6 +94,7 @@ fn check_parts_within(parts: &[Part], cancellation: &Cancellation, time: Duratio
 
 struct Checker<'a> {
     parts: &'a [Part],
+    groups: Groups,
     bounds: Vec<Bounds>,
     contact_gap: f64,
     cancellation: &'a Cancellation,
@@ -116,6 +118,7 @@ impl<'a> Checker<'a> {
             .fold(0.0, f64::max);
         Self {
             parts,
+            groups: Groups::of(parts),
             bounds,
             contact_gap: (largest * CONTACT_SHARE).clamp(MIN_CONTACT_GAP, MAX_CONTACT_GAP),
             cancellation,
@@ -197,24 +200,19 @@ impl<'a> Checker<'a> {
     }
 
     fn find_floating(&self, warnings: &mut Vec<Warning>) -> Result<(), String> {
-        let clusters = self.find_clusters()?;
-        let mut numbers = clusters.clone();
-        numbers.sort_unstable();
-        numbers.dedup();
-        if numbers.len() < 2 {
+        let mut clusters: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (part, number) in self.find_clusters()?.into_iter().enumerate() {
+            clusters.entry(number).or_default().push(part);
+        }
+        if clusters.len() < 2 {
             return Ok(());
         }
-        let members = |number: usize| -> Vec<usize> {
-            (0..clusters.len())
-                .filter(|part| clusters[*part] == number)
-                .collect()
-        };
-        let main = self.main_cluster(numbers.iter().map(|number| members(*number)));
-        for number in numbers {
-            let cluster = members(number);
+        let main = self.main_cluster(clusters.values());
+        for cluster in clusters.into_values() {
             if cluster[0] == main {
                 continue;
             }
+            self.check_time()?;
             let warning = match self.broken_link(&cluster) {
                 Some((part, base)) => {
                     let gap = self.gap(part, base)?;
@@ -236,17 +234,16 @@ impl<'a> Checker<'a> {
     }
 
     /// Chooses which touching parts are the model, and gives the first one. The others float.
-    fn main_cluster(&self, clusters: impl Iterator<Item = Vec<usize>>) -> usize {
+    fn main_cluster<'b>(&self, clusters: impl Iterator<Item = &'b Vec<usize>>) -> usize {
+        let group_sizes = self.groups.sizes();
         // A lid that follows a chest floats over it, and not the chest under the lid.
         let weight = |cluster: &[usize]| {
-            let followers = cluster
-                .iter()
-                .map(|part| find_group(self.parts, *part).len());
+            let followers = cluster.iter().map(|part| group_sizes[*part]);
             let volume: f64 = cluster.iter().map(|part| self.volume(*part)).sum();
             (followers.max().unwrap_or(0), cluster.len(), volume)
         };
         clusters
-            .map(|cluster| (weight(&cluster), cluster[0]))
+            .map(|cluster| (weight(cluster), cluster[0]))
             .reduce(|best, next| {
                 let ((followers, count, volume), _) = &best;
                 let ((next_followers, next_count, next_volume), _) = &next;
@@ -261,16 +258,15 @@ impl<'a> Checker<'a> {
 
     /// Finds a part that follows one outside its cluster, which is the one it should touch.
     fn broken_link(&self, cluster: &[usize]) -> Option<(usize, usize)> {
-        let bases = find_part_bases(self.parts);
         cluster.iter().find_map(|&part| {
-            let base = bases[part].filter(|base| !cluster.contains(base))?;
+            let base = self.groups.base(part).filter(|base| !has(cluster, *base))?;
             Some((part, base))
         })
     }
 
     fn nearest_outside(&self, cluster: &[usize]) -> Result<Nearest, String> {
         let mut pairs: Vec<(f64, usize, usize)> = (0..self.parts.len())
-            .filter(|other| !cluster.contains(other))
+            .filter(|other| !has(cluster, *other))
             .flat_map(|other| cluster.iter().map(move |&part| (part, other)))
             .map(|(part, other)| {
                 let distance = box_distance(&self.bounds[part], &self.bounds[other]);
@@ -316,13 +312,13 @@ impl<'a> Checker<'a> {
                 link.to_lowercase()
             )
         };
-        let bases = find_part_bases(self.parts);
         // Moving the first base brings along the parts that follow it.
-        let root = std::iter::successors(Some(*part), |part| {
-            bases[*part].filter(|base| cluster.contains(base))
-        })
-        .last()
-        .unwrap_or(*part);
+        let root = self
+            .groups
+            .with_bases(*part)
+            .take_while(|base| has(cluster, *base))
+            .last()
+            .unwrap_or(*part);
         let back = way.map(|value| -value);
         let moves = [
             Move::new(root, *other, way),
@@ -414,7 +410,10 @@ impl<'a> Checker<'a> {
     fn fix(&self, moves: &[Move]) -> String {
         moves
             .iter()
-            .find(|option| !find_group(self.parts, option.part).contains(&option.base))
+            .find(|option| {
+                let mut bases = self.groups.with_bases(option.base);
+                bases.all(|base| base != option.part)
+            })
             .map_or_else(String::new, |option| {
                 describe_move(self.parts, option, &suggest(self.parts, option))
             })
@@ -430,6 +429,11 @@ impl<'a> Checker<'a> {
     fn quoted(&self, part: usize) -> String {
         format!("'{}'", self.parts[part].alias)
     }
+}
+
+/// Tells whether a part is in a cluster, which is always in order.
+fn has(cluster: &[usize], part: usize) -> bool {
+    cluster.binary_search(&part).is_ok()
 }
 
 /// The limits around some limits. Without any, a model with no size at the origin.

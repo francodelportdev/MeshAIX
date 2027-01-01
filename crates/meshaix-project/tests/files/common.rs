@@ -48,7 +48,7 @@ impl Drop for Folder {
 
 pub fn open(path: &Path) -> Result<Scene, ProjectError> {
     let (saved, _) = read_project(path)?;
-    Scene::from_saved(&saved, &Cancellation::default()).map_err(|error| match error.code {
+    Scene::from_saved(&saved, &Cancellation::default(), &|_| {}).map_err(|error| match error.code {
         ErrorCode::TooLarge => ProjectError::TooLarge(error.problem),
         _ => ProjectError::Invalid(error.problem),
     })

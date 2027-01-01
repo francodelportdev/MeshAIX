@@ -102,6 +102,8 @@
   "save.replace": "Reemplazar el archivo",
   "save.recreate": "Volver a crear el archivo",
   "save.close": "Cerrar este aviso",
+  "opening.title": "Abriendo…",
+  "opening.cancel": "Cancelar",
   "leave.title": "¿Guardar los cambios?",
   "leave.text": "«{name}» tiene cambios que no están en su archivo. Si sigues sin guardar, se pierden.",
   "leave.textNoFile": "«{name}» todavía no tiene un archivo. Si sigues sin guardar, sus cambios se pierden.",

@@ -1,5 +1,7 @@
+use std::time::{Duration, Instant};
+
 use meshaix_geometry::Cancellation;
-use meshaix_scene::{Edit, ErrorCode, Scene, SceneError};
+use meshaix_scene::{Edit, ErrorCode, Scene, SceneError, WarningKind};
 use serde_json::{Value, json};
 
 fn cubes(count: usize) -> Vec<Value> {
@@ -28,7 +30,43 @@ fn rejects_a_part_over_the_limit() {
     set_parts(&mut scene, &cubes(2_000)).expect("as many as it takes");
     let another = json!({ "name": "Another", "same_as": "box-0" });
     assert_too_large(&mut scene, &[another], "2001 parts");
-    Scene::from_saved(&scene.to_saved(), &Cancellation::default()).expect("the biggest one opens");
+    Scene::from_saved(&scene.to_saved(), &Cancellation::default(), &|_| {})
+        .expect("the biggest one opens");
+}
+
+#[test]
+fn changes_the_tallest_tower_without_freezing() {
+    let mut tower = cubes(1_999);
+    for (index, part) in tower.iter_mut().enumerate().skip(1) {
+        part["place"] = json!({ "on": format!("box-{}", index - 1) });
+    }
+    tower.push(json!({
+        "name": "Far", "shape": { "op": "box", "size": [1, 1, 1], "position": [50, 0, 0] }
+    }));
+    let start = Instant::now();
+    let mut scene = Scene::default();
+    set_parts(&mut scene, &tower).expect("a tower");
+    let places: Vec<Value> = (1..1_999)
+        .map(|index| {
+            let base = format!("box-{}", index - 1);
+            json!({ "part_id": format!("box-{index}"), "place": { "on": base, "offset": [0.001, 0, 0] } })
+        })
+        .collect();
+    let request = json!({ "parts": places }).to_string();
+    let changed = scene.set_parts(&request).expect("another tower");
+    // Looking for the group of each part again and again took minutes without optimizations.
+    assert!(
+        start.elapsed() < Duration::from_secs(40),
+        "{:?}",
+        start.elapsed()
+    );
+    let is_known = |kind| [WarningKind::Floating, WarningKind::Incomplete].contains(&kind);
+    assert!(
+        changed
+            .warnings
+            .iter()
+            .all(|warning| is_known(warning.kind))
+    );
 }
 
 #[test]

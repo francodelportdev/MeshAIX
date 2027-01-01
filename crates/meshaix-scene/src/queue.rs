@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::names::translate_references;
-use crate::{ChangedParts, Edit, ErrorCode, PartNames, SavedModel, Scene, SceneError};
+use crate::{ChangedParts, Edit, ErrorCode, PartNames, Progress, SavedModel, Scene, SceneError};
 
 type Outcome = Result<Response, SceneError>;
 
@@ -39,7 +39,15 @@ pub struct Checkpoint(u64);
 struct Entry {
     jobs: Sender<Job>,
     arrived: Checkpoint,
-    /// Shared by every request since the last cancellation.
+    /// Shared by every change since the last cancellation.
+    cancellation: Cancellation,
+    /// The one of the last model to open. Apart, so cancelling it keeps the changes.
+    opening: Cancellation,
+}
+
+/// A model that is going to open. It can be cancelled before it reaches the queue.
+pub struct Opening {
+    since: Checkpoint,
     cancellation: Cancellation,
 }
 
@@ -58,7 +66,7 @@ struct Request {
 /// What a request does.
 enum Action {
     Open(OpenRequest),
-    OpenSaved(SavedModel),
+    OpenSaved(SavedModel, Box<dyn Fn(Progress) + Send>),
     /// Applies a JSON request.
     Edit(Edit, String),
     Undo,
@@ -91,6 +99,7 @@ impl SceneQueue {
                 jobs,
                 arrived: Checkpoint::default(),
                 cancellation: Cancellation::default(),
+                opening: Cancellation::default(),
             }),
         })
     }
@@ -119,17 +128,35 @@ impl SceneQueue {
     ///
     /// It is one step to undo, unless it fails, is cancelled or leaves the model as it was.
     pub fn edit(&self, edit: Edit, request: String, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).add(Action::Edit(edit, request), reply);
+        lock(&self.entry).change(Action::Edit(edit, request), reply);
     }
 
     /// Queues going back one step. Without steps, nothing changes.
     pub fn undo(&self, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).add(Action::Undo, reply);
+        lock(&self.entry).change(Action::Undo, reply);
     }
 
     /// Queues repeating the last step that was undone. Without steps, nothing changes.
     pub fn redo(&self, reply: impl FnOnce(Outcome) + Send + 'static) {
-        lock(&self.entry).add(Action::Redo, reply);
+        lock(&self.entry).change(Action::Redo, reply);
+    }
+
+    /// Starts opening a model, and cancels the one that was opening before.
+    ///
+    /// It fails to open if another request arrived after `since`.
+    pub fn start_opening(&self, since: Checkpoint) -> Opening {
+        let mut entry = lock(&self.entry);
+        entry.opening.cancel();
+        entry.opening = Cancellation::default();
+        Opening {
+            since,
+            cancellation: entry.opening.clone(),
+        }
+    }
+
+    /// Stops the model that is opening, if any. The changes of the open one stay in the queue.
+    pub fn cancel_opening(&self) {
+        lock(&self.entry).opening.cancel();
     }
 
     /// Cancels everything and queues a request that replaces the whole model and its history.
@@ -141,48 +168,66 @@ impl SceneQueue {
         since: Checkpoint,
         reply: impl FnOnce(Outcome) + Send + 'static,
     ) {
-        self.replace(Action::Open(request), since, reply);
+        self.replace(Action::Open(request), self.start_opening(since), reply);
     }
 
-    /// Like `open`, for a model that was saved.
+    /// Like `open`, for a model that was saved. Calls `on_progress` from the thread that builds it.
     pub fn open_saved(
         &self,
         saved: SavedModel,
-        since: Checkpoint,
+        opening: Opening,
+        on_progress: impl Fn(Progress) + Send + 'static,
         reply: impl FnOnce(Outcome) + Send + 'static,
     ) {
-        self.replace(Action::OpenSaved(saved), since, reply);
+        let action = Action::OpenSaved(saved, Box::new(on_progress));
+        self.replace(action, opening, reply);
     }
 
     fn replace(
         &self,
         action: Action,
-        since: Checkpoint,
+        opening: Opening,
         reply: impl FnOnce(Outcome) + Send + 'static,
     ) {
         let mut entry = lock(&self.entry);
-        if entry.arrived != since {
+        if opening.cancellation.is_cancelled() {
+            drop(entry);
+            reply(Err(SceneError::cancelled()));
+            return;
+        }
+        if entry.arrived != opening.since {
             drop(entry);
             let problem = "the open model got another request before this one".to_owned();
             reply(Err(SceneError::of_model(ErrorCode::ModelChanged, problem)));
             return;
         }
-        entry.cancel();
-        entry.add(action, reply);
+        entry.cancel_changes();
+        entry.add(action, opening.cancellation, reply);
     }
 
     /// Stops the current request and empties the queue. Requests already applied stay.
     pub fn cancel(&self) {
-        lock(&self.entry).cancel();
+        let mut entry = lock(&self.entry);
+        entry.opening.cancel();
+        entry.cancel_changes();
     }
 }
 
 impl Entry {
-    fn add(&mut self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+    fn change(&mut self, action: Action, reply: impl FnOnce(Outcome) + Send + 'static) {
+        self.add(action, self.cancellation.clone(), reply);
+    }
+
+    fn add(
+        &mut self,
+        action: Action,
+        cancellation: Cancellation,
+        reply: impl FnOnce(Outcome) + Send + 'static,
+    ) {
         self.arrived.0 += 1;
         let request = Request {
             action,
-            cancellation: self.cancellation.clone(),
+            cancellation,
             reply: Box::new(reply),
         };
         if let Err(SendError(Job::Request(unsent))) = self.jobs.send(Job::Request(request)) {
@@ -194,7 +239,7 @@ impl Entry {
         }
     }
 
-    fn cancel(&mut self) {
+    fn cancel_changes(&mut self) {
         self.cancellation.cancel();
         self.cancellation = Cancellation::default();
     }
@@ -237,7 +282,10 @@ fn run_request(
     let current = lock(scene).clone();
     let (next, changed) = match action {
         Action::Open(request) => open(build_parts(request, cancellation)?, history),
-        Action::OpenSaved(saved) => open(Scene::from_saved(saved, cancellation)?, history),
+        Action::OpenSaved(saved, on_progress) => open(
+            Scene::from_saved(saved, cancellation, on_progress)?,
+            history,
+        ),
         Action::Edit(edit, request) => {
             let mut next = current.clone();
             let changed = next.edit_unless(*edit, request, cancellation)?;

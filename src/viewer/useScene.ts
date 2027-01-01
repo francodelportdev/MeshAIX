@@ -79,6 +79,20 @@ export interface Model {
 /** Where a project comes from. `picked` is the file that the user just chose in the dialog. */
 export type Origin = { from: "new" | "picked" | "draft" } | { from: "recent"; path: string };
 
+/** How much of a project is built, as Rust sends it. */
+interface Progress {
+  built: number;
+  total: number;
+}
+
+/** A model that is not on screen yet. */
+export interface Opening {
+  /** From 0 to 1. Null until it is known. */
+  share: number | null;
+  /** False once the engine has the new model, and only its meshes are missing. */
+  canCancel: boolean;
+}
+
 /** The steps that the user can go back and forth. */
 export interface EditHistory {
   canUndo: boolean;
@@ -100,6 +114,8 @@ export interface SceneView {
   report: Omit<ChangedParts, "parts"> | null;
   error: SceneError | null;
   isBusy: boolean;
+  /** Null while nothing is opening. */
+  opening: Opening | null;
   history: EditHistory;
   /** Tells whether the open model was changed, or is about to be. */
   isEdited: boolean;
@@ -117,8 +133,8 @@ export interface SceneView {
   previewTransform: (request: object) => Promise<PartPose[] | null>;
   /** Waits until every request sent so far is done, whether it worked or not. */
   settle: () => Promise<void>;
-  /** Stops the current request and empties the queue. */
-  cancel: () => void;
+  /** Stops the model that is opening. The one on screen stays. */
+  cancelOpening: () => void;
 }
 
 const NO_STEPS = { canUndo: false, canRedo: false };
@@ -168,6 +184,7 @@ export function useScene(): SceneView {
   const [report, setReport] = useState<SceneView["report"]>(null);
   const [error, setError] = useState<SceneError | null>(null);
   const [steps, setSteps] = useState(NO_STEPS);
+  const [opening, setOpening] = useState<Opening | null>(null);
   const [pending, setPending] = useState(0);
   const [pendingEdits, setPendingEdits] = useState(0);
   const model = useRef(0);
@@ -218,11 +235,15 @@ export function useScene(): SceneView {
 
     const isEdit = command === "edit_scene";
     setError(null);
+    if (isOpening) setOpening({ share: null, canCancel: true });
     setPending((count) => count + 1);
     if (isEdit) setPendingEdits((count) => count + 1);
     const answer = sendRequest(command, payload).then((outcome) => {
       // Until it opens, the answers about the model before it still have to show.
-      if (isOpening && "Ok" in outcome) ownModel = model.current += 1;
+      if (isOpening && "Ok" in outcome) {
+        ownModel = model.current += 1;
+        setOpening({ share: 1, canCancel: false });
+      }
       return outcome;
     });
     // Shown one by one, or an older mesh of the same part could arrive last.
@@ -235,6 +256,7 @@ export function useScene(): SceneView {
       .finally(() => {
         setPending((count) => count - 1);
         if (isEdit) setPendingEdits((count) => count - 1);
+        if (isOpening) setOpening(null);
       });
     lastShown.current = isShown;
     return isShown;
@@ -253,7 +275,14 @@ export function useScene(): SceneView {
     [send],
   );
   const openProject = useCallback(
-    (origin: Origin, since: number) => send("open_project", { origin, since }, false),
+    (origin: Origin, since: number) => {
+      const progress = new Channel<Progress>(({ built, total }) => {
+        const share = total > 0 ? built / total : 1;
+        // Only while it can be cancelled, because this could arrive after the answer.
+        setOpening((current) => (current?.canCancel ? { ...current, share } : current));
+      });
+      return send("open_project", { origin, since, progress }, false);
+    },
     [send],
   );
   const edit = useCallback(
@@ -275,8 +304,8 @@ export function useScene(): SceneView {
   const settle = useCallback(async () => {
     await lastShown.current;
   }, []);
-  const cancel = useCallback(() => {
-    invoke("cancel_parts").catch((cause: unknown) => setError(engineFailure(cause)));
+  const cancelOpening = useCallback(() => {
+    invoke("cancel_opening").catch((cause: unknown) => setError(engineFailure(cause)));
   }, []);
   return {
     parts,
@@ -287,6 +316,7 @@ export function useScene(): SceneView {
     report,
     error,
     isBusy: pending > 0,
+    opening,
     history,
     isEdited: steps.canUndo || steps.canRedo || pendingEdits > 0,
     openModel,
@@ -294,6 +324,6 @@ export function useScene(): SceneView {
     edit,
     previewTransform,
     settle,
-    cancel,
+    cancelOpening,
   };
 }

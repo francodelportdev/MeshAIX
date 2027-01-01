@@ -98,10 +98,10 @@ pub fn send(channel: &Channel<Outcome>, result: Outcome) {
     }
 }
 
-/// Stops the current request and empties the queue.
+/// Stops the model that is opening. The one on screen stays, with its changes.
 #[tauri::command]
-pub fn cancel_parts(queue: State<'_, SceneQueue>) {
-    queue.cancel();
+pub fn cancel_opening(queue: State<'_, SceneQueue>) {
+    queue.cancel_opening();
 }
 
 /// Tells where a move, turn or scale would leave the parts, while the user drags a control.
