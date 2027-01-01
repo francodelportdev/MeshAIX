@@ -30,6 +30,14 @@ pub fn alias_of(name: &str) -> Result<String, String> {
     Ok(alias)
 }
 
+/// Tells whether a text has the form of an alias. What counts as an accent may change with Unicode.
+pub fn is_alias(text: &str) -> bool {
+    text != FLOOR
+        && text
+            .split('-')
+            .all(|word| !word.is_empty() && word.chars().all(char::is_alphanumeric))
+}
+
 /// Adds a number to an alias if it is taken, such as `chest-2`.
 pub fn free_alias(alias: String, is_taken: impl Fn(&str) -> bool) -> String {
     if !is_taken(&alias) {

@@ -43,6 +43,11 @@ impl Mirror {
         Self(std::array::from_fn(|axis| self.0[axis] != other.0[axis]))
     }
 
+    /// Tells whether nothing is reflected.
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+
     fn axes(self) -> impl Iterator<Item = (&'static str, Axis)> {
         AXES.into_iter()
             .zip(self.0)

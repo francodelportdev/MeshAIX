@@ -14,6 +14,7 @@ mod place;
 mod pose;
 mod queue;
 mod request;
+mod saved;
 mod scene;
 mod suggestion;
 mod transform;
@@ -27,6 +28,7 @@ pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
 pub use queue::{OpenRequest, Response, SceneQueue};
 pub use request::{ErrorCode, SceneError};
+pub use saved::{RestoreError, SavedModel, SavedPart, SavedShape, SavedTransform};
 pub use scene::{
     Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartPose, PartSummary, Scene,
 };
