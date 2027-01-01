@@ -13,6 +13,8 @@ const VERTEX_SHADER = /* glsl */ `
     fromCenter = position.xz / reach;
     toCamera = cameraPosition - world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
+    // From below, the floor would cross in front of the model, so it goes behind everything.
+    if (cameraPosition.y < 0.0) gl_Position.z = gl_Position.w;
   }
 `;
 

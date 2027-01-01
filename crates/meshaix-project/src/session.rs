@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::draft::{About, Draft, DraftSummary, take_abandoned};
 use crate::file::{Stamp, check_unchanged, read_project, save_project};
 use crate::recent::{RecentFile, RecentFiles, name_of};
+use crate::replace::remove_leftovers;
 use crate::{FileErrorCode, ProjectError};
 
 /// Keeps the changes of the open project in its file, or in a draft while there is none.
@@ -188,7 +189,7 @@ impl Session {
             kept,
             problem: None,
         };
-        let listed = path.map_or(Ok(()), |path| self.recent.add(&path));
+        let listed = path.map_or(Ok(()), |path| self.remember(&path));
         removed.and(listed)
     }
 
@@ -229,7 +230,7 @@ impl Session {
         let stamp = save_project(&self.project.current, path, None)?;
         self.project.source.name = Some(name_of(path));
         let cleaned = self.finish_saving(path.to_owned(), stamp);
-        Ok(cleaned.and(self.recent.add(path)))
+        Ok(cleaned.and(self.remember(path)))
     }
 
     /// Tells whether closing the project now would lose something, after trying to store it.
@@ -284,6 +285,12 @@ impl Session {
             problem: problem.clone(),
             recent: self.recent.files(),
         }
+    }
+
+    /// Lists the file of the project, and cleans its folder.
+    fn remember(&mut self, path: &Path) -> io::Result<()> {
+        let listed = self.recent.add(path);
+        listed.and(remove_leftovers(path))
     }
 
     fn write(&mut self) -> io::Result<()> {

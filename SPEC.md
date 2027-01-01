@@ -676,7 +676,7 @@ Cada etapa termina cuando se cumple su criterio. Un control aparece recién en l
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
 Estado: criterios cumplidos en Linux y se sigue con Tauri. Windows se mide en la etapa 5. Ver `docs/stage-0-results.md` y `docs/decisions/0001-keep-tauri.md`.
-Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo se usaron en las mediciones de esta etapa y se quitan al terminar la etapa 1b.
+Temporal: `src/benchmark/`, `src-tauri/src/benchmark.rs` y el canvas de tamaño fijo se usaron en las mediciones de esta etapa y se quitaron al terminar la etapa 1b.
 
 **1. Motor de geometría.** Recetas, operaciones de v0.1, UV, validación y pruebas. Normales suaves en superficies curvas, conservando filosos los bordes de los cortes. UV con escala en metros. Ubicación relativa entre piezas. `set_parts`, todavía sin agente, con medidas, límites y avisos de piezas flotantes o superpuestas.
 Listo cuando: un cofre, una mesa y una espada escritos a mano en JSON generan mallas cerradas y correctas; al cambiar el alto del cofre, la tapa queda apoyada; al ensanchar el tablero de la mesa, las patas siguen a la misma distancia de los bordes; al girar la base, gira todo el grupo; y una pieza separada o superpuesta a propósito genera su aviso sin bloquear.
@@ -684,8 +684,8 @@ Estado: criterios cumplidos. Ver `docs/stage-1-results.md`, con las medidas y lo
 
 **1b. Visor e inspector, sin agente.** Cargar una receta fija, seleccionar piezas, cambiar color, deshacer.
 Del diseño: temas, distribución de la pantalla, encabezado como barra de la ventana, con deshacer y rehacer, lista de piezas, visor con sus botones y los controles para mover, girar y escalar, e inspector sin texturas (con acabados rápidos, ocultar, eliminar, apoyar en el piso y ayuda).
-Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar, quitar `src/benchmark/`, `src-tauri/src/benchmark.rs`, el canvas de tamaño fijo y la cuadrícula numerada de prueba. La cuadrícula del piso queda.
-Para `chore/finish-stage-1b`: al mirar desde abajo del piso, la cuadrícula no debe cruzar por delante del modelo; y con el giro automático, la resolución tiene que recuperarse sola cuando termina la carga.
+Luz de entorno, reflejos y sombras suaves. El benchmark suma las mismas luces para medir la meta. Guardar y abrir el proyecto con el formato de la sección 11. Al terminar se quitaron `src/benchmark/`, `src-tauri/src/benchmark.rs`, el canvas de tamaño fijo y la cuadrícula numerada de prueba. La cuadrícula del piso queda, también en un proyecto vacío.
+Al mirar desde abajo del piso, la cuadrícula no cruza por delante del modelo. Con el giro automático, la resolución se recupera sola cuando termina la carga.
 Sin agente, el menú Ejemplos abre los modelos de `examples/`, con sus materiales. Que cada pieza conserve su `part_id` al cambiar la receta se comprueba con pruebas automáticas.
 Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al cambiar la receta, un proyecto guardado se abre igual, y con luces y sombras se cumple la meta de rendimiento de la sección 8.
 

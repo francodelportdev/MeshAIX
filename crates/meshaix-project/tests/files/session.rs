@@ -1,11 +1,11 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use meshaix_project::{FileErrorCode, Kept, Session, Source, read_project, save_project};
 use meshaix_scene::SavedModel;
 
-use crate::common::{Folder, scene_of};
+use crate::common::{Folder, save, scene_of};
 
 /// A model with a box of that height.
 fn model(height: u32) -> SavedModel {
@@ -371,4 +371,54 @@ fn keeps_a_draft_if_the_folder_does_not_let_it_save() {
         assert_eq!(drafts(&folder), 0);
     }
     allow(0o700);
+}
+
+#[test]
+fn deletes_what_an_app_left_when_it_was_killed_while_saving() {
+    let folder = Folder::new();
+    let path = folder.file("work/boat.meshaix");
+    fs::create_dir(folder.file("work")).expect("folder");
+    save(
+        &scene_of(
+            r#"{ "parts": [{ "name": "Box", "shape": { "op": "box", "size": [1, 1, 1] } }] }"#,
+        ),
+        &path,
+    );
+    let old = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+    let leave = |name: &str, time: SystemTime| {
+        let file = File::create(folder.file(name)).expect("file");
+        file.set_modified(time).expect("time");
+    };
+    fs::create_dir(folder.file("app")).expect("folder");
+    let leave_all = || {
+        leave("app/.meshaix-0123456789abcdef.tmp", old);
+        leave("work/.meshaix-0123456789abcdef.tmp", old);
+        leave("work/.meshaix-aaaaaaaaaaaaaaaa.tmp", SystemTime::now());
+        leave("work/.meshaix-notes.tmp", old);
+        leave("work/other.tmp", old);
+    };
+    let names = |name: &str| {
+        let entries = fs::read_dir(folder.file(name)).expect("folder");
+        let mut names: Vec<_> = entries
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let kept = [
+        ".meshaix-aaaaaaaaaaaaaaaa.tmp",
+        ".meshaix-notes.tmp",
+        "boat.meshaix",
+        "other.tmp",
+    ];
+
+    leave_all();
+    let mut session = start(&folder);
+    open_file(&mut session, &path);
+    assert_eq!(names("work"), kept);
+    assert_eq!(names("app"), ["recent.json"]);
+
+    leave_all();
+    session.save_as(&path).expect("save").expect("clean");
+    assert_eq!(names("work"), kept);
 }

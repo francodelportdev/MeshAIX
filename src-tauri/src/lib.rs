@@ -1,4 +1,3 @@
-mod benchmark;
 mod failure;
 mod keeper;
 mod project;
@@ -13,7 +12,7 @@ use project::PickedFile;
 use tauri::{Manager, WindowEvent};
 use window::PageReady;
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Opens the app, and returns when it closes.
 pub fn run() {
     let queue = SceneQueue::start().expect("error while starting the geometry engine");
     tauri::Builder::default()
@@ -32,8 +31,6 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            benchmark::print_benchmark_result,
-            benchmark::benchmark_mesh,
             project::watch_project,
             project::open_project,
             project::pick_project,

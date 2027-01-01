@@ -1,6 +1,6 @@
 import { BoxGeometry, PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { fitDistance, floorGrid, modelCorners, sphereAround } from "./framing";
+import { fitDistance, floorGrid, modelCorners, sphereAround, viewCorners } from "./framing";
 import type { ScenePart } from "./scene";
 
 function boxPart(size: [number, number, number], position: [number, number, number]): ScenePart {
@@ -60,6 +60,13 @@ describe("framing", () => {
       return Math.max(Math.abs(x), Math.abs(y));
     });
     expect(Math.max(...reach)).toBeCloseTo(1);
+  });
+
+  it("leaves room for a model of one meter in an empty project", () => {
+    const { step, center } = floorGrid(viewCorners([]));
+    expect(step).toBeCloseTo(0.1);
+    expect(center.toArray()).toEqual([0, 0, 0]);
+    expect(viewCorners([MODELS.house])).toEqual(modelCorners([MODELS.house]));
   });
 
   it("draws squares that suit the size of the model", () => {

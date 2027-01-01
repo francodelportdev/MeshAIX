@@ -8,7 +8,7 @@ import {
   type Scene,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { fitDistance, modelCorners, sphereAround } from "./framing";
+import { fitDistance, sphereAround, viewCorners } from "./framing";
 import type { ScenePart } from "./scene";
 
 const OPENING_DIRECTION = new Vector3(0.6, 0.5, 1).normalize();
@@ -119,8 +119,8 @@ export function createNavigation(options: NavigationOptions): Navigation {
   };
 
   const frame = (direction: Vector3, shown = parts) => {
-    const corners = modelCorners(shown);
-    if (corners.length === 0 || canvas.clientHeight === 0) return;
+    if (canvas.clientHeight === 0) return;
+    const corners = viewCorners(shown);
     const { clientWidth: width, clientHeight: height } = canvas;
     const tangent = Math.tan((camera.fov * Math.PI) / 360);
     const lens = {
@@ -142,9 +142,7 @@ export function createNavigation(options: NavigationOptions): Navigation {
 
   const setParts = (current: ScenePart[]) => {
     parts = current;
-    const corners = modelCorners(parts);
-    if (corners.length === 0) return;
-    radius = sphereAround(corners).radius;
+    radius = sphereAround(viewCorners(parts)).radius;
   };
 
   const handleWheel = (event: WheelEvent) => {

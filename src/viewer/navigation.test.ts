@@ -2,7 +2,7 @@
 import { BoxGeometry, Mesh, PerspectiveCamera, Scene, Vector3 } from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createNavigation, wheelScale, zoomToward, type Navigation } from "./navigation";
-import type { ScenePart } from "./scene";
+import type { ScenePart, Vector } from "./scene";
 
 const WIDTH = 800;
 const HEIGHT = 600;
@@ -105,6 +105,16 @@ describe("navigation", () => {
     const framed = camera.position.clone();
     navigation.handleResize();
     expect(camera.position).toEqual(framed);
+  });
+
+  it("shows the floor of an empty project, wherever the camera was", () => {
+    const house = { ...PART, pose: { ...PART.pose, position: [90, 0, 0] as Vector } };
+    navigation.openView([house]);
+    navigation.openView([]);
+    expect(camera.position.length()).toBeLessThan(5);
+    const middle = new Vector3(0, 0.5, 0).project(camera);
+    expect(middle.x).toBeCloseTo(0);
+    expect(middle.y).toBeCloseTo(0);
   });
 
   it("does not move the camera when a part changes", () => {

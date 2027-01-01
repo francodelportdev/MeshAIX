@@ -1,14 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { MaterialRequest, PartNames } from "../examples/examples";
-import {
-  loadUpdates,
-  mergeParts,
-  type ChangedParts,
-  type PartPose,
-  type PartUpdate,
-  type ScenePart,
-} from "./scene";
+import { loadUpdates, mergeParts, type ChangedParts, type PartPose, type ScenePart } from "./scene";
 
 /** The changes of the model that the engine knows. */
 export type Edit =
@@ -108,12 +101,7 @@ export interface SceneView {
   selectedId: string | null;
   /** Selects a part, or none with null. */
   selectPart: (partId: string | null) => void;
-  /** What the last request changed. */
-  updates: PartUpdate[];
-  /** The rest of the last response: the size of the model and its warnings. */
-  report: Omit<ChangedParts, "parts"> | null;
   error: SceneError | null;
-  isBusy: boolean;
   /** Null while nothing is opening. */
   opening: Opening | null;
   history: EditHistory;
@@ -180,12 +168,9 @@ export function useScene(): SceneView {
   const [parts, setPartList] = useState<ScenePart[]>([]);
   const [openedModels, setOpenedModels] = useState(0);
   const [selectedId, selectPart] = useState<string | null>(null);
-  const [updates, setUpdates] = useState<PartUpdate[]>([]);
-  const [report, setReport] = useState<SceneView["report"]>(null);
   const [error, setError] = useState<SceneError | null>(null);
   const [steps, setSteps] = useState(NO_STEPS);
   const [opening, setOpening] = useState<Opening | null>(null);
-  const [pending, setPending] = useState(0);
   const [pendingEdits, setPendingEdits] = useState(0);
   const model = useRef(0);
   const shown = useRef<ScenePart[]>([]);
@@ -228,15 +213,12 @@ export function useScene(): SceneView {
         const after = keepsView ? shown.current : [];
         return after[before.findIndex((part) => part.id === id)]?.id ?? null;
       });
-      setUpdates(loaded);
-      setReport(outcome.Ok);
       return "shown";
     };
 
     const isEdit = command === "edit_scene";
     setError(null);
     if (isOpening) setOpening({ share: null, canCancel: true });
-    setPending((count) => count + 1);
     if (isEdit) setPendingEdits((count) => count + 1);
     const answer = sendRequest(command, payload).then((outcome) => {
       // Until it opens, the answers about the model before it still have to show.
@@ -254,7 +236,6 @@ export function useScene(): SceneView {
         return "failed";
       })
       .finally(() => {
-        setPending((count) => count - 1);
         if (isEdit) setPendingEdits((count) => count - 1);
         if (isOpening) setOpening(null);
       });
@@ -312,10 +293,7 @@ export function useScene(): SceneView {
     openedModels,
     selectedId,
     selectPart,
-    updates,
-    report,
     error,
-    isBusy: pending > 0,
     opening,
     history,
     isEdited: steps.canUndo || steps.canRedo || pendingEdits > 0,

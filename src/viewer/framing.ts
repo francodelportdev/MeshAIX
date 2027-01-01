@@ -45,6 +45,15 @@ export function modelCorners(parts: ScenePart[]): Vector3[] {
   return parts.flatMap(partCorners);
 }
 
+/** What an empty project shows: the space of a model of one meter, on the floor. */
+const EMPTY_SPACE = [new Vector3(-0.5, 0, -0.5), new Vector3(0.5, 1, 0.5)];
+
+/** The corners of what the view shows: the model, or the space for one. */
+export function viewCorners(parts: ScenePart[]): Vector3[] {
+  const corners = modelCorners(parts);
+  return corners.length > 0 ? corners : EMPTY_SPACE;
+}
+
 /** The sphere around some corners, with its center in the middle of their box. */
 export function sphereAround(corners: Vector3[]): Sphere {
   const center = new Box3().setFromPoints(corners).getCenter(new Vector3());

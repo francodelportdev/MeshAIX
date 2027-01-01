@@ -129,7 +129,7 @@ Parts on top, Library below.
   - Holding Ctrl, or Cmd on macOS, moves in steps of 5 cm and turns in steps of 15°, both from where the part was. The scale goes to multiples of 10%.
 - Environment light, reflections and soft shadows. The light is neutral, like a photo studio, and the same in both themes: the theme changes the background, not the color of the model.
 - Flat metals show a gradient that changes while the view turns.
-- The floor grid fades with the distance and at low angles, without an edge at the horizon.
+- The floor grid fades with the distance and at low angles, without an edge at the horizon. Seen from below, it never crosses in front of the model. An empty project shows it too.
 - Moving, rotating or scaling a part also moves the parts placed on it, as one group.
 - Render on demand, not in a constant loop, except while auto-rotate is on.
 

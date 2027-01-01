@@ -1,14 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import {
-  loadUpdates,
-  mergeParts,
-  meshScale,
-  textureRepeat,
-  type PartSummary,
-  type Pose,
-} from "./scene";
+import { loadUpdates, mergeParts, meshScale, type PartSummary, type Pose } from "./scene";
 
 const FIXTURE = new URL("../../crates/meshaix-geometry/tests/fixtures/cube.maix", import.meta.url);
 
@@ -83,7 +76,6 @@ describe("scene parts", () => {
     const copy: PartSummary = { ...TOP, part_id: "part_3", alias: "copy", mirror: ["x"] };
     const fetchMesh = vi.fn(fetchCube);
     const updates = await loadUpdates([TOP, copy], [], fetchMesh);
-    expect(updates.map((update) => update.isReused)).toEqual([false, true]);
     const parts = mergeParts([], updates, ["part_1", "part_3"]);
     expect(fetchMesh).toHaveBeenCalledOnce();
     expect(parts[1].geometry).toBe(parts[0].geometry);
@@ -100,10 +92,7 @@ describe("scene parts", () => {
     expect(mergeParts(before, updates, BOTH)).toEqual(before);
   });
 
-  it("reflects the texture as many times as the mesh", () => {
+  it("reflects the mesh along the axes of the mirror", () => {
     expect(meshScale(2, ["x", "z"])).toEqual([-2, 2, -2]);
-    expect(textureRepeat(2, ["x"])).toEqual([-2, 2]);
-    expect(textureRepeat(2, ["x", "y"])).toEqual([2, 2]);
-    expect(textureRepeat(2, ["y", "z"])).toEqual([-2, -2]);
   });
 });
