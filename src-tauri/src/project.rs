@@ -1,0 +1,312 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use meshaix_project::{DraftSummary, Session, Source, Status};
+use meshaix_scene::{SavedModel, SceneQueue};
+use serde::Deserialize;
+use tauri::ipc::Channel;
+use tauri::{
+    AppHandle, CloseRequestApi, Emitter, Manager, State, WebviewWindow, Window, async_runtime,
+};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+
+use crate::failure::Failure;
+use crate::keeper::{Keeper, report};
+use crate::scene::{Outcome, send};
+use crate::window::PageReady;
+
+const EXTENSION: &str = "meshaix";
+/// Tells the page that the user wants to close the window, and that something would be lost.
+const CLOSE_BLOCKED: &str = "close-blocked";
+
+/// The file that the user picked to open. The page cannot name any other, only recent ones.
+#[derive(Default)]
+pub struct PickedFile(Mutex<Option<PathBuf>>);
+
+/// What to open.
+#[derive(Deserialize)]
+#[serde(tag = "from", rename_all = "snake_case")]
+pub enum Origin {
+    New,
+    Picked,
+    Recent { path: String },
+    Draft,
+}
+
+/// The words of a file dialog in the language of the app.
+#[derive(Deserialize)]
+pub struct DialogTexts {
+    title: String,
+    file_type: String,
+    /// The name to suggest for a new file.
+    file_name: String,
+}
+
+/// Sends the status of the project now and every time that it changes.
+#[tauri::command]
+pub fn watch_project(keeper: State<'_, Keeper>, updates: Channel<Status>) {
+    keeper.watch(updates);
+}
+
+/// Opens another project in place of the one on screen, unless it fails.
+#[tauri::command]
+pub fn open_project(
+    app: AppHandle,
+    keeper: State<'_, Keeper>,
+    origin: Origin,
+    outcome: Channel<Outcome>,
+) {
+    keeper.run(move |session| match read(&app, session, origin) {
+        Ok((saved, source)) => show(&app, saved, source, outcome),
+        Err(failure) => send(&outcome, Err(failure)),
+    });
+}
+
+fn read(
+    app: &AppHandle,
+    session: &mut Session,
+    origin: Origin,
+) -> Result<(SavedModel, Source), Failure> {
+    let path = match origin {
+        Origin::New => return Ok((SavedModel::default(), Source::named(None))),
+        Origin::Draft => {
+            return session
+                .recover()?
+                .ok_or_else(|| Failure::not_found("there is no draft to recover"));
+        }
+        Origin::Picked => {
+            let picked = app.state::<PickedFile>();
+            let mut path = picked.0.lock().unwrap_or_else(PoisonError::into_inner);
+            path.take()
+                .ok_or_else(|| Failure::not_found("no file was picked"))?
+        }
+        Origin::Recent { path } if session.is_recent(&path) => path.into(),
+        Origin::Recent { path } => {
+            return Err(Failure::not_found(&format!("{path} is not a recent file")));
+        }
+    };
+    Ok(Session::read(&path)?)
+}
+
+fn show(app: &AppHandle, saved: SavedModel, source: Source, outcome: Channel<Outcome>) {
+    let keeper = app.state::<Keeper>().inner().clone();
+    app.state::<SceneQueue>()
+        .open_saved(saved, move |result| match result {
+            Ok(response) => {
+                keeper.open(source, response.scene.clone());
+                send(&outcome, Ok(response));
+            }
+            Err(error) => {
+                keeper.run(move |session| session.give_back(source));
+                send(&outcome, Err(error.into()));
+            }
+        });
+}
+
+/// Lets the user pick a file to open. Tells whether there is one.
+#[tauri::command]
+pub async fn pick_project(
+    window: WebviewWindow,
+    keeper: State<'_, Keeper>,
+    picked: State<'_, PickedFile>,
+    texts: DialogTexts,
+) -> Result<bool, Failure> {
+    let folder = keeper.ask(open_folder).await?;
+    let dialog = file_dialog(&window, &texts, folder);
+    let path = wait_for(|done| dialog.pick_file(done)).await;
+    let has_path = path.is_some();
+    *picked.0.lock().unwrap_or_else(PoisonError::into_inner) = path;
+    Ok(has_path)
+}
+
+/// Writes the project in its file now. The status tells whether it worked.
+#[tauri::command]
+pub async fn save_project(keeper: State<'_, Keeper>, replaces: bool) -> Result<(), Failure> {
+    keeper
+        .ask(move |session| report(session.save(replaces)))
+        .await
+}
+
+/// Lets the user pick where to save the project. Tells whether it was saved there.
+#[tauri::command]
+pub async fn save_project_as(
+    window: WebviewWindow,
+    keeper: State<'_, Keeper>,
+    texts: DialogTexts,
+) -> Result<bool, Failure> {
+    let mut folder = keeper.ask(open_folder).await?;
+    let mut name = format!("{}.{EXTENSION}", file_name(&texts.file_name));
+    let path = loop {
+        let dialog = file_dialog(&window, &texts, folder).set_file_name(&name);
+        let Some(path) = wait_for(|done| dialog.save_file(done)).await else {
+            return Ok(false);
+        };
+        let Some(complete) = add_extension(&path) else {
+            break path;
+        };
+        if !complete.exists() {
+            break complete;
+        }
+        // The dialog asked about replacing another name, so it has to ask again about this one.
+        folder = complete.parent().map(Path::to_owned);
+        name = complete
+            .file_name()
+            .map_or(name, |name| name.to_string_lossy().into_owned());
+    };
+    let cleaned = keeper.ask(move |session| session.save_as(&path)).await??;
+    report(cleaned);
+    Ok(true)
+}
+
+/// Tells whether opening another project would lose something, when every change is done.
+#[tauri::command]
+pub async fn would_lose_changes(
+    queue: State<'_, SceneQueue>,
+    keeper: State<'_, Keeper>,
+) -> Result<bool, Failure> {
+    let (done, mut pending) = async_runtime::channel::<()>(1);
+    // Dropping the sender is what wakes the one who waits.
+    queue.after_pending(move || drop(done));
+    pending.recv().await;
+    keeper.ask(would_lose).await
+}
+
+/// Describes what the app was doing when it closed without warning, if it can be recovered.
+#[tauri::command]
+pub async fn abandoned_draft(keeper: State<'_, Keeper>) -> Result<Option<DraftSummary>, Failure> {
+    let draft = keeper.ask(|session| session.abandoned_draft()).await?;
+    Ok(draft.unwrap_or_else(|error| {
+        report(Err(error));
+        None
+    }))
+}
+
+/// Deletes the draft that `abandoned_draft` describes.
+#[tauri::command]
+pub async fn discard_draft(keeper: State<'_, Keeper>) -> Result<(), Failure> {
+    keeper
+        .ask(|session| report(session.discard_abandoned()))
+        .await
+}
+
+/// Closes the app without the changes that are not in a file.
+#[tauri::command]
+pub async fn close_without_saving(
+    window: WebviewWindow,
+    keeper: State<'_, Keeper>,
+) -> Result<(), Failure> {
+    keeper.ask(|session| report(session.end())).await?;
+    close(&window.as_ref().window());
+    Ok(())
+}
+
+/// Closes the window only if nothing would be lost. If not, the page asks.
+pub fn check_before_closing(window: &Window, api: &CloseRequestApi) {
+    // Without the page nobody could answer. The draft stays, and the app offers it next time.
+    if !window.state::<PageReady>().is_ready() {
+        return;
+    }
+    api.prevent_close();
+    let window = window.clone();
+    let keeper = window.state::<Keeper>().inner().clone();
+    window.state::<SceneQueue>().after_pending({
+        let window = window.clone();
+        move || {
+            keeper.run(move |session| {
+                if !would_lose(session) {
+                    close(&window);
+                } else if let Err(error) = window.emit(CLOSE_BLOCKED, ()) {
+                    eprintln!("could not ask before closing: {error}");
+                }
+            });
+        }
+    });
+}
+
+fn close(window: &Window) {
+    if let Err(error) = window.destroy() {
+        eprintln!("could not close the window: {error}");
+    }
+}
+
+fn would_lose(session: &mut Session) -> bool {
+    let (is_lost, cleaned) = session.would_lose();
+    report(cleaned);
+    is_lost
+}
+
+fn open_folder(session: &mut Session) -> Option<PathBuf> {
+    session.path()?.parent().map(Path::to_owned)
+}
+
+fn file_dialog(
+    window: &WebviewWindow,
+    texts: &DialogTexts,
+    folder: Option<PathBuf>,
+) -> FileDialogBuilder<tauri::Wry> {
+    let dialog = window
+        .dialog()
+        .file()
+        .set_parent(window)
+        .set_title(&texts.title)
+        .add_filter(&texts.file_type, &[EXTENSION]);
+    let paths = window.path();
+    let usual = || paths.document_dir().or_else(|_| paths.home_dir()).ok();
+    match folder.or_else(usual) {
+        Some(folder) => dialog.set_directory(folder),
+        None => dialog,
+    }
+}
+
+async fn wait_for(ask: impl FnOnce(Box<dyn FnOnce(Option<FilePath>) + Send>)) -> Option<PathBuf> {
+    let (reply, mut answer) = async_runtime::channel(1);
+    ask(Box::new(move |path| {
+        if reply.try_send(path).is_err() {
+            eprintln!("nobody waits for the file that was picked");
+        }
+    }));
+    answer.recv().await.flatten()?.into_path().ok()
+}
+
+/// The path with the extension of a project, if it was missing.
+fn add_extension(path: &Path) -> Option<PathBuf> {
+    let has_it = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
+    if has_it {
+        return None;
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".");
+    name.push(EXTENSION);
+    Some(name.into())
+}
+
+/// A name that every system accepts for a file.
+fn file_name(name: &str) -> String {
+    let is_forbidden = |letter: char| letter.is_control() || r#"/\:*?"<>|"#.contains(letter);
+    name.replace(is_forbidden, "-").trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adds_the_extension_only_if_it_is_missing() {
+        let complete = |path| add_extension(Path::new(path));
+        assert_eq!(complete("/a/boat"), Some("/a/boat.meshaix".into()));
+        assert_eq!(
+            complete("/a/boat v1.2"),
+            Some("/a/boat v1.2.meshaix".into())
+        );
+        assert_eq!(complete("/a/boat.meshaix"), None);
+        assert_eq!(complete("/a/boat.MESHAIX"), None);
+    }
+
+    #[test]
+    fn suggests_names_that_every_system_accepts() {
+        assert_eq!(file_name("Cofre del tesoro"), "Cofre del tesoro");
+        assert_eq!(file_name("a/b: \"c\"?"), "a-b- -c--");
+    }
+}

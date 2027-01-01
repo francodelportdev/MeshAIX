@@ -10,7 +10,7 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         _ => Path::new("."),
     };
     // In the same folder, because a file cannot jump to another disk in one step.
-    let temporary = folder.join(temporary_name()?);
+    let temporary = folder.join(format!(".meshaix-{}.tmp", random_name()?));
     let result =
         write_whole(&temporary, bytes, permissions).and_then(|()| fs::rename(&temporary, &target));
     if let Err(error) = result {
@@ -38,9 +38,10 @@ fn find_target(path: &Path) -> io::Result<(PathBuf, Option<Permissions>)> {
     Ok((target, Some(details.permissions())))
 }
 
-fn temporary_name() -> io::Result<String> {
+/// A name that no other file has.
+pub fn random_name() -> io::Result<String> {
     let number = getrandom::u64().map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(format!(".meshaix-{number:016x}.tmp"))
+    Ok(format!("{number:016x}"))
 }
 
 fn write_whole(path: &Path, bytes: &[u8], permissions: Option<Permissions>) -> io::Result<()> {

@@ -512,7 +512,8 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Deshacer una eliminación devuelve la pieza con su ID, su material y su lugar en el grupo, y las que la seguían la vuelven a seguir.
 - Deshacer y rehacer no mueven la cámara. La selección se conserva si la pieza todavía existe.
 - El historial guarda hasta 100 pasos y se vacía al abrir otro proyecto.
-- Atajos: `Ctrl+Z` deshace, `Ctrl+Shift+Z` rehace, `Ctrl+S` guarda, `Ctrl+O` abre y `Supr` elimina la pieza seleccionada. En macOS, con `Cmd`. `W`, `E` y `R` eligen mover, girar o escalar con los controles de la pieza. No actúan mientras se escribe en un campo.
+- Atajos: `Ctrl+Z` deshace, `Ctrl+Shift+Z` rehace, `Ctrl+S` guarda, `Ctrl+O` abre y `Supr` elimina la pieza seleccionada. En macOS, con `Cmd`. `W`, `E` y `R` eligen mover, girar o escalar con los controles de la pieza.
+- Mientras se escribe en un campo, solo actúan `Ctrl+S` y `Ctrl+O`; `Ctrl+Z`, `Supr` y las letras son del campo. Antes de guardar o abrir se confirma lo escrito. Si no es válido, se guarda el resto y el campo sigue mostrando su aviso.
 
 ## 7. Proveedores de IA
 
@@ -586,7 +587,7 @@ El aspecto y el comportamiento en pantalla están en [`docs/design/README.md`](d
 
 Además:
 
-- **Menú del proyecto:** en el nombre del proyecto, con Ejemplos, Nuevo, Abrir, Guardar como e idioma.
+- **Menú del proyecto:** en el nombre del proyecto, con Ejemplos, Nuevo, Abrir, Abrir reciente, Guardar, Guardar como e idioma. Al lado del nombre se ve si está guardado, guardando o si falló.
 - **Ventana:** sin la barra del sistema. El encabezado la reemplaza: se arrastra desde sus zonas vacías, y doble clic maximiza o restaura. A la derecha van minimizar, maximizar o restaurar y cerrar; en macOS se usan los botones nativos. La ventana se achica desde los bordes y se acomoda a los costados. Si la página no carga, vuelve la barra del sistema, para poder cerrarla.
 - **Vista:** arrastrar la gira y arrastrar con el botón derecho la desplaza. La ruedita acerca hacia donde está el cursor. Hay botones para acercar, alejar y centrar. El giro automático empieza apagado, con un botón para prenderlo y frenarlo.
 - **Controles en la pieza:** la pieza elegida muestra controles para moverla, girarla y escalarla con el mouse, con X, Y y Z en los colores del diseño. La escala es uniforme. Actúan sobre todo el grupo, se ve en vivo y cada arrastre es un solo paso de deshacer. Con Ctrl, se ajustan de a 5 cm, 15° y 10 %. Escape cancela el arrastre. Usan los mismos comandos que el inspector.
@@ -658,10 +659,13 @@ mi-barco.meshaix
 
 - **Se guarda lo necesario para rearmar el modelo**, no las mallas: abrirlo vuelve a construir las recetas y da exactamente el mismo modelo, con los mismos IDs. El historial de deshacer no se guarda.
 - **Versión:** `project.json` lleva un número de versión desde el primer día. Todo lo nuevo que se agregue al formato usa otro número. Uno más nuevo que la app no se abre, y explica que hay que actualizarla. Los más viejos se abren siempre.
-- **Escritura segura:** se escribe entero en un archivo temporal, en la misma carpeta, y después reemplaza al anterior en un solo paso. Un corte deja el proyecto anterior o el nuevo, nunca uno a medias. Antes de escribir se controla que se pueda volver a abrir.
+- **Escritura segura:** se escribe entero en un archivo temporal, en la misma carpeta, y después reemplaza al anterior en un solo paso. Un corte deja el proyecto anterior o el nuevo, nunca uno a medias.
 - **El archivo puede venir de otra persona:** se lee en memoria y nunca se extrae al disco. Se rechaza si tiene adentro algo que no sea de la estructura, y todo lo que dice se controla como un pedido del agente. Si está dañado, el error lo explica y el modelo abierto no cambia.
-- **Límites:** 64 MB el archivo, 16 MB cada texto, 2.000 piezas y 2.000.000 de triángulos contando las copias. El del archivo hay que revisarlo cuando lleguen las texturas.
-- **Guardado automático:** antes de elegir un archivo, usa un borrador interno, que se recupera al volver a abrir la app.
+- **Límites del modelo:** 2.000 piezas y 2.000.000 de triángulos contando las copias. Se aplican al crear o cambiar, con un error claro, así que todo modelo abierto se puede guardar.
+- **Límites del archivo:** 64 MB en total y 16 MB cada texto. El total hay que revisarlo cuando lleguen las texturas.
+- **Guardado automático:** después de cada cambio, si el proyecto ya tiene archivo. Si no tiene, o si no se pudo guardar, los cambios van a un borrador interno. Si la app se cierra de golpe, al volver ofrece recuperarlo.
+- **Nunca se pisa en silencio:** si otro programa borró o cambió el archivo, la app no lo toca, explica qué pasó y ofrece "Guardar como" o reemplazarlo. Lo mismo si el disco está lleno o no hay permiso: los cambios siguen abiertos y se puede reintentar.
+- **Avisar solo si se pierde algo:** Nuevo, Abrir, un ejemplo y cerrar la ventana preguntan solo si hay cambios que no están en un archivo.
 
 El formato completo está en `docs/architecture.md`, y el motivo del archivo único en `docs/decisions/0004-single-file-project.md`.
 

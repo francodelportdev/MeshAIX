@@ -27,20 +27,37 @@ export type ErrorCode =
   | "invalid_name"
   | "invalid_shape"
   | "unknown_part"
+  | "too_large"
+  | "invalid_project"
   | "cancelled"
   | "engine_stopped";
 
+/** Why a project file could not be opened or saved. */
+export type FileErrorCode =
+  | "not_a_project"
+  | "newer_version"
+  | "damaged_file"
+  | "invalid_project"
+  | "too_large_file"
+  | "missing_file"
+  | "changed_file"
+  | "missing_folder"
+  | "no_permission"
+  | "disk_full"
+  | "not_read"
+  | "not_written";
+
 export interface SceneError {
-  /** `not_opened` is for any failure while opening a model. */
-  code: ErrorCode | "not_opened";
+  /** `not_opened` is for a failure while opening a model that does not come from a file. */
+  code: ErrorCode | FileErrorCode | "not_opened";
   /** The technical message, in English. */
   detail: string;
 }
 
-type Command = "open_parts" | "edit_scene" | "undo" | "redo";
+type Command = "open_parts" | "open_project" | "edit_scene" | "undo" | "redo";
 type Payload = Record<string, unknown>;
 type Answer = ChangedParts & { can_undo: boolean; can_redo: boolean };
-type Outcome = { Ok: Answer } | { Err: { code: ErrorCode; detail: string } };
+type Outcome = { Ok: Answer } | { Err: { code: ErrorCode | FileErrorCode; detail: string } };
 
 /** A model to open. */
 export interface Model {
@@ -48,7 +65,12 @@ export interface Model {
   content: object;
   materials: MaterialRequest[];
   names: PartNames;
+  /** What to call the project. */
+  projectName: string;
 }
+
+/** Where a project comes from. `picked` is the file that the user just chose in the dialog. */
+export type Origin = { from: "new" | "picked" | "draft" } | { from: "recent"; path: string };
 
 /** The steps that the user can go back and forth. */
 export interface EditHistory {
@@ -80,10 +102,14 @@ export interface SceneView {
    * `keepsView` is for the same model with other names: the camera and the selection stay.
    */
   openModel: (model: Model, keepsView: boolean) => Promise<boolean>;
+  /** Cancels everything and opens another project. Tells whether it is on screen. */
+  openProject: (origin: Origin) => Promise<boolean>;
   /** Queues a change of the model. Tells whether it is on screen. */
   edit: (edit: Edit, request: object) => Promise<boolean>;
   /** Asks where `transform_part` would leave the parts, without changing them. Null if it fails. */
   previewTransform: (request: object) => Promise<PartPose[] | null>;
+  /** Waits until every request sent so far is done, whether it worked or not. */
+  settle: () => Promise<void>;
   /** Stops the current request and empties the queue. */
   cancel: () => void;
 }
@@ -92,6 +118,18 @@ const NO_STEPS = { canUndo: false, canRedo: false };
 
 function fetchMesh(meshId: number): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("part_mesh", { meshId });
+}
+
+/** The code to explain why a model did not open. A file explains it better than the engine. */
+function openingCode(command: Command, code: SceneError["code"]): SceneError["code"] {
+  if (command === "open_parts") return "not_opened";
+  return code === "too_large" ? "too_large_file" : code;
+}
+
+/** Describes a failure of a command, or of the connection with the engine. */
+export function readFailure(cause: unknown): SceneError {
+  const isFailure = typeof cause === "object" && cause !== null && "code" in cause;
+  return isFailure ? (cause as SceneError) : engineFailure(cause);
 }
 
 function engineFailure(cause: unknown): SceneError & { code: ErrorCode } {
@@ -130,14 +168,14 @@ export function useScene(): SceneView {
   const lastShown = useRef<Promise<unknown>>(Promise.resolve());
 
   const send = useCallback((command: Command, payload: Payload, keepsView = true) => {
-    const isOpening = command === "open_parts";
+    const isOpening = command === "open_parts" || command === "open_project";
     if (isOpening) model.current += 1;
     const ownModel = model.current;
     const isStale = () => ownModel !== model.current;
     const fail = ({ code, detail }: SceneError) => {
       // The user asked for it, so there is nothing to explain.
       if (isStale() || code === "cancelled") return;
-      setError({ code: isOpening ? "not_opened" : code, detail });
+      setError({ code: isOpening ? openingCode(command, code) : code, detail });
     };
 
     const show = async (answer: Promise<Outcome>) => {
@@ -191,8 +229,16 @@ export function useScene(): SceneView {
   }, []);
 
   const openModel = useCallback(
-    ({ content, materials, names }: Model, keepsView: boolean) =>
-      send("open_parts", { request: JSON.stringify(content), materials, names }, keepsView),
+    ({ content, materials, names, projectName }: Model, keepsView: boolean) =>
+      send(
+        "open_parts",
+        { name: projectName, request: JSON.stringify(content), materials, names },
+        keepsView,
+      ),
+    [send],
+  );
+  const openProject = useCallback(
+    (origin: Origin) => send("open_project", { origin }, false),
     [send],
   );
   const edit = useCallback(
@@ -204,14 +250,16 @@ export function useScene(): SceneView {
     try {
       return await invoke<PartPose[]>("preview_transform", { request: JSON.stringify(request) });
     } catch (cause) {
-      const isFailure = typeof cause === "object" && cause !== null && "code" in cause;
-      setError(isFailure ? (cause as SceneError) : engineFailure(cause));
+      setError(readFailure(cause));
       return null;
     }
   }, []);
   const undo = useCallback(() => void send("undo", {}), [send]);
   const redo = useCallback(() => void send("redo", {}), [send]);
   const history = useMemo(() => ({ ...steps, undo, redo }), [steps, undo, redo]);
+  const settle = useCallback(async () => {
+    await lastShown.current;
+  }, []);
   const cancel = useCallback(() => {
     invoke("cancel_parts").catch((cause: unknown) => setError(engineFailure(cause)));
   }, []);
@@ -227,8 +275,10 @@ export function useScene(): SceneView {
     history,
     isEdited: steps.canUndo || steps.canRedo || pendingEdits > 0,
     openModel,
+    openProject,
     edit,
     previewTransform,
+    settle,
     cancel,
   };
 }

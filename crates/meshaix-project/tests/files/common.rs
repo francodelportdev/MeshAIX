@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use meshaix_geometry::{Cancellation, encode_maix};
-use meshaix_project::{ProjectError, open_project, save_project};
-use meshaix_scene::{Edit, Scene};
+use meshaix_project::{ProjectError, read_project, save_project};
+use meshaix_scene::{Edit, ErrorCode, Scene};
 use serde_json::{Value, json};
 
 /// A folder that is deleted at the end of the test.
@@ -47,11 +47,15 @@ impl Drop for Folder {
 }
 
 pub fn open(path: &Path) -> Result<Scene, ProjectError> {
-    open_project(path, &Cancellation::default())
+    let (saved, _) = read_project(path)?;
+    Scene::from_saved(&saved, &Cancellation::default()).map_err(|error| match error.code {
+        ErrorCode::TooLarge => ProjectError::TooLarge(error.problem),
+        _ => ProjectError::Invalid(error.problem),
+    })
 }
 
 pub fn save(scene: &Scene, path: &Path) {
-    save_project(scene, path).expect("save");
+    save_project(&scene.to_saved(), path, None).expect("save");
 }
 
 pub fn scene_of(parts: &str) -> Scene {

@@ -4,8 +4,8 @@ use std::io::{Cursor, Write};
 use crate::common::{Folder, open, save, scene_of};
 use crate::dice::Dice;
 use meshaix_geometry::Cancellation;
-use meshaix_project::{ProjectError, VERSION, open_project, save_project};
-use meshaix_scene::Scene;
+use meshaix_project::{ProjectError, VERSION, read_project};
+use meshaix_scene::{ErrorCode, Scene};
 use serde_json::{Value, json};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -40,7 +40,7 @@ fn bytes_of(scene: &Scene) -> Vec<u8> {
 
 /// The two texts of a project, to change them.
 fn texts_of(scene: &Scene) -> (Value, Value) {
-    let saved = scene.to_saved().expect("saved");
+    let saved = scene.to_saved();
     (
         json!({ "version": VERSION, "parts": json!(saved.parts) }),
         json!({ "parts": json!(saved.shapes) }),
@@ -202,21 +202,7 @@ fn stops_before_a_small_file_fills_the_memory() {
 }
 
 #[test]
-fn rejects_too_many_parts_and_triangles() {
-    let part = json!({ "op": "box", "size": [1, 1, 1] });
-    let parts: Vec<Value> = (0..2_001)
-        .map(|index| json!({ "name": format!("Box {index}"), "shape": part }))
-        .collect();
-    let mut scene = Scene::default();
-    // One request each would be slow, and the checks of overlaps stop on their own.
-    scene
-        .set_parts(&json!({ "parts": parts }).to_string())
-        .expect("parts");
-    let folder = Folder::new();
-    let error = save_project(&scene, &folder.file("many.meshaix")).expect_err("too many");
-    assert!(error.to_string().contains("2001 parts"), "{error}");
-    assert!(folder.names().is_empty());
-
+fn rejects_too_many_triangles() {
     let ball = json!({ "op": "sphere", "radius": 1, "segments": 128 });
     let (mut project, mut model) = texts_of(&scene_of(
         &json!({ "parts": [{ "name": "Ball", "shape": ball }] }).to_string(),
@@ -242,8 +228,9 @@ fn stops_when_it_is_cancelled() {
     save(&scene_of(CHEST), &path);
     let cancellation = Cancellation::default();
     cancellation.cancel();
-    let error = open_project(&path, &cancellation).expect_err("cancelled");
-    assert!(matches!(error, ProjectError::Cancelled), "{error:?}");
+    let (saved, _) = read_project(&path).expect("saved");
+    let error = Scene::from_saved(&saved, &cancellation).expect_err("cancelled");
+    assert_eq!(error.code, ErrorCode::Cancelled);
 }
 
 #[test]
@@ -301,7 +288,7 @@ fn explains_what_is_wrong_in_an_altered_project() {
             "project",
             "/parts/0/transform/shift",
             json!([1e300, 0, 0]),
-            "not valid",
+            "too big",
         ),
         (
             "project",
@@ -374,7 +361,10 @@ fn explains_what_is_wrong_in_an_altered_project() {
         *text.pointer_mut(place).expect(&what) = value;
         let result = open_texts(&project, &model);
         assert!(
-            matches!(result, Err(ProjectError::Invalid(_))),
+            matches!(
+                result,
+                Err(ProjectError::Invalid(_) | ProjectError::TooLarge(_))
+            ),
             "{what}: {result:?}"
         );
         let problem = problem_of(result, &what);

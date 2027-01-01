@@ -6,11 +6,12 @@
 |---|---|
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
 | `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
-| `crates/meshaix-project` | Saves and opens `.meshaix` files. Does not depend on Tauri or the interface |
+| `crates/meshaix-project` | Saves and opens `.meshaix` files, and keeps the drafts and the recent files. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
 | `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages, and `materials.json` their materials. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
 | `src/examples` | The models of the Examples menu |
 | `src/header` | Top bar of the app, with the project menu |
+| `src/project` | Opens, saves and recovers projects, with their dialogs and notices |
 | `src/i18n` | Texts in each language, one JSON file per language |
 | `src/layout` | The main screen: header, side panels and viewport |
 | `src/theme` | Color tokens, fonts and the picked theme |
@@ -96,7 +97,7 @@ These commands only add to the queue, because Tauri may start async commands out
 
 ## Project file, version 1
 
-A `.meshaix` file is a ZIP with two texts. `save_project` and `open_project` are the only ways in and out.
+A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are the only ways in and out.
 
 | File | Content |
 |---|---|
@@ -110,6 +111,17 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `open_project` are
 - `replace.rs` writes a temporary file in the same folder, waits until it is on the disk and renames it over the old one. If the app is killed in the middle, a `.meshaix-*.tmp` file may stay in the folder.
 - `Scene::from_saved` checks everything as in a request, and also circles, sizes and limits. It returns another `Scene`, so an error cannot change the open one. A part has more time to build than when it was made, because the computer may be slower.
 - `tests/fixtures/version-1.meshaix` must open in every later version. Add one for each new version.
+
+## Saving and recovering
+
+- `Session`, in `meshaix-project`, knows the open project: its file, its draft and the model that is already safe. It decides what to write, and `Status` tells the interface.
+- `keeper.rs` runs the session in its own thread, so a slow disk never stops the interface. Every answer of the queue that changes the model goes there, and only the last of several in a row is written.
+- **Drafts:** each one is a folder in `drafts/`, inside the data folder of the app. Its lock file is held while the app runs and the system frees it if the app dies, so a free lock means a draft to recover. Two open apps do not take the drafts of each other.
+- **Changes from outside:** a `Stamp` identifies the content that the app last read or wrote. Before replacing the file, it is compared with the one on the disk. Only `replaces` skips that, when the user asks for it.
+- **Limits:** `limits.rs`, in `meshaix-scene`, checks the whole model on every change. Its limits are below the ones of the file, so an open model can always be saved.
+- **Dialogs:** Rust opens the file dialogs. The page cannot name a path, only ask for the file that was picked or a recent one.
+- **Closing:** `check_before_closing` stops the window from closing, waits for the changes and closes it if nothing would be lost. If not, it sends `close-blocked` and the page asks. Before the page is ready the window just closes, and the draft stays.
+- `useProject` runs one action at a time, because each one may wait for the user.
 
 ## MAIX format, version 1
 

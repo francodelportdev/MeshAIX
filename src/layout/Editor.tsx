@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { EXAMPLES, PART_NAMES, type Example } from "../examples/examples";
+import { useCallback, useRef } from "react";
 import { Header } from "../header/Header";
-import { useI18n } from "../i18n/I18nContext";
-import type { Language } from "../i18n/languages";
 import { InspectorPanel } from "../inspector/InspectorPanel";
 import { useMaterialPreview } from "../inspector/useMaterialPreview";
 import { useTransformPreview } from "../inspector/useTransformPreview";
+import { ProjectDialogs } from "../project/ProjectDialogs";
+import { SaveNotice } from "../project/SaveNotice";
+import { useProject } from "../project/useProject";
 import type { Navigation } from "../viewer/navigation";
 import { useScene } from "../viewer/useScene";
 import { Viewer } from "../viewer/Viewer";
@@ -17,10 +17,9 @@ import { useShortcuts } from "./useShortcuts";
 
 /** The main screen: the model in the center and its panels around it. */
 export function Editor() {
-  const { language, t } = useI18n();
   const scene = useScene();
-  const { parts, openedModels, selectedId, selectPart, error, history, isEdited, openModel, edit } =
-    scene;
+  const { parts, openedModels, selectedId, selectPart, history, edit } = scene;
+  const project = useProject(scene);
   const transform = useTransformPreview(parts, scene);
   const material = useMaterialPreview(transform.parts, edit);
   const deletePart = useCallback(
@@ -30,50 +29,25 @@ export function Editor() {
   const deleteSelected = useCallback(() => {
     if (selectedId) deletePart(selectedId);
   }, [deletePart, selectedId]);
-  useShortcuts({ undo: history.undo, redo: history.redo, deleteSelected });
+  useShortcuts({
+    undo: history.undo,
+    redo: history.redo,
+    deleteSelected,
+    save: project.save,
+    open: project.open,
+  });
   const setVisibility = (partId: string, isVisible: boolean) =>
     void edit("set_visibility", { part_id: partId, visible: isVisible });
   const navigationRef = useRef<Navigation>(null);
-  const [projectName, setProjectName] = useState("");
   const isMaximized = useIsMaximized();
-
-  const latestExample = useRef(EXAMPLES[0]);
-  const shownExample = useRef<Example | null>(null);
-  const openLanguage = useRef<Language | null>(null);
-
-  const openExample = useCallback(
-    async (example: Example, isTranslation = false) => {
-      latestExample.current = example;
-      openLanguage.current = language;
-      const name = t(example.label);
-      const { content, materials } = example;
-      if (await openModel({ content, materials, names: PART_NAMES[language] }, isTranslation)) {
-        shownExample.current = example;
-        setProjectName(name);
-      }
-    },
-    [language, openModel, t],
-  );
-
-  useEffect(() => {
-    // React runs effects twice in development, and the engine must get only one request.
-    if (openLanguage.current === language) return;
-    const isOpen = latestExample.current === shownExample.current;
-    // Names that the user may have changed stay as they are.
-    if (isOpen && isEdited) return;
-    void openExample(latestExample.current, isOpen);
-  }, [language, openExample, isEdited]);
+  const { problem, has_file } = project.status;
+  const error = project.error ?? scene.error;
 
   // Without the bar of the system, nothing else separates the window from the ones behind.
   const hasBorder = !isMaximized && !hasNativeButtons();
   return (
     <div className={`flex h-screen flex-col ${hasBorder ? "border border-line" : ""}`}>
-      <Header
-        projectName={projectName}
-        history={history}
-        isMaximized={isMaximized}
-        onOpenExample={(example) => void openExample(example)}
-      />
+      <Header project={project} history={history} isMaximized={isMaximized} />
       <div className="grid min-h-0 flex-1 grid-cols-[316px_1fr] grid-rows-2 lg:grid-cols-[232px_1fr_316px] lg:grid-rows-1">
         <PartsPanel
           parts={material.parts}
@@ -91,7 +65,18 @@ export function Editor() {
             selectedId={selectedId}
             onSelect={selectPart}
           />
-          {error && <ErrorNotice error={error} />}
+          <div className="absolute inset-x-4 top-4 mx-auto grid max-w-lg gap-2 empty:hidden">
+            {problem && project.isProblemShown && (
+              <SaveNotice
+                problem={problem}
+                hasFile={has_file}
+                onSaveAs={project.saveAs}
+                onReplace={project.replaceFile}
+                onClose={() => project.showProblem(false)}
+              />
+            )}
+            {error && <ErrorNotice error={error} />}
+          </div>
         </main>
         <InspectorPanel
           part={material.parts.find((part) => part.id === selectedId)}
@@ -110,6 +95,7 @@ export function Editor() {
           }
         />
       </div>
+      <ProjectDialogs project={project} />
     </div>
   );
 }

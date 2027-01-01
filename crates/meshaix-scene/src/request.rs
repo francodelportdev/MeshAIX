@@ -30,6 +30,10 @@ pub enum ErrorCode {
     /// The recipe is wrong, or takes too long to build.
     InvalidShape,
     UnknownPart,
+    /// The whole model would pass a limit, and then it could not be saved.
+    TooLarge,
+    /// A saved model says something that a model cannot have.
+    InvalidProject,
     Cancelled,
     EngineStopped,
 }
@@ -55,6 +59,15 @@ impl fmt::Display for SceneError {
 impl Error for SceneError {}
 
 impl SceneError {
+    /// For a problem of the whole model and not of a part.
+    pub(crate) fn of_model(code: ErrorCode, problem: String) -> Self {
+        Self {
+            code,
+            part: String::new(),
+            problem,
+        }
+    }
+
     pub(crate) fn cancelled() -> Self {
         Self {
             code: ErrorCode::Cancelled,

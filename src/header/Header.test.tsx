@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
+import { fakeProject } from "../project/fakeProject";
 import { Header } from "./Header";
 
 /** Imitates the theme of the system, which jsdom does not have. */
@@ -20,7 +21,7 @@ function open(): void {
   cleanup();
   render(
     <I18nProvider>
-      <Header projectName="Boat" history={HISTORY} isMaximized={false} onOpenExample={vi.fn()} />
+      <Header project={fakeProject()} history={HISTORY} isMaximized={false} />
     </I18nProvider>,
   );
 }

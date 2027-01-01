@@ -1,12 +1,28 @@
 import { useEffect } from "react";
 import { isMac } from "../window/platform";
 
-/** Tells whether the keys are for a field, and not for shortcuts. */
-export function isTyping(target: EventTarget | null): boolean {
+function isField(target: EventTarget | null): target is HTMLElement {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || target.matches("input:not([type=range]), textarea, select"))
   );
+}
+
+function isDialogOpen(): boolean {
+  return document.querySelector("dialog[open]") !== null;
+}
+
+/** Tells whether the keys are for a field or a dialog, and not for shortcuts. */
+export function isTyping(target: EventTarget | null): boolean {
+  return isDialogOpen() || isField(target);
+}
+
+/** Makes a field change the model with what it has, as when the user leaves it. */
+function confirmField(target: EventTarget | null): void {
+  if (!isField(target)) return;
+  target.blur();
+  // The user was typing there, and may go on.
+  target.focus({ preventScroll: true });
 }
 
 function isDeleteKey({ key, metaKey }: KeyboardEvent): boolean {
@@ -14,33 +30,52 @@ function isDeleteKey({ key, metaKey }: KeyboardEvent): boolean {
   return key === "Delete" || (isMac() && metaKey && key === "Backspace");
 }
 
-/** Undoes with Ctrl+Z, redoes with Ctrl+Shift+Z and deletes with Delete. On macOS, with Cmd. */
+/**
+ * Undoes with Ctrl+Z, redoes with Ctrl+Shift+Z, saves with Ctrl+S, opens with Ctrl+O and deletes
+ * with Delete. On macOS, with Cmd. While the user types in a field, only saving and opening work.
+ */
 export function useShortcuts({
   undo,
   redo,
   deleteSelected,
+  save,
+  open,
 }: {
   undo: () => void;
   redo: () => void;
   deleteSelected: () => void;
+  save: () => void;
+  open: () => void;
 }): void {
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.altKey || isTyping(event.target)) return;
+      // This key belongs to an input method, such as a Japanese one.
+      if (event.altKey || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      const hasModifier = isMac() ? event.metaKey : event.ctrlKey;
+      const fileAction = { s: save, o: open }[key];
+      if (hasModifier && !event.shiftKey && fileAction) {
+        // Also when it does nothing, because the web view may have its own shortcut.
+        event.preventDefault();
+        // A held key would ask for the same file many times.
+        if (event.repeat || isDialogOpen()) return;
+        confirmField(event.target);
+        fileAction();
+        return;
+      }
+      if (isTyping(event.target)) return;
       if (isDeleteKey(event)) {
         event.preventDefault();
         // Holding the key would delete the whole model.
         if (!event.repeat) deleteSelected();
         return;
       }
-      const hasModifier = isMac() ? event.metaKey : event.ctrlKey;
-      if (!hasModifier) return;
-      if (event.key.toLowerCase() !== "z") return;
+      if (!hasModifier || key !== "z") return;
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [undo, redo, deleteSelected]);
+  }, [undo, redo, deleteSelected, save, open]);
 }
