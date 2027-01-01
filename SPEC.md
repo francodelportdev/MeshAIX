@@ -4,7 +4,7 @@ Mesh (malla 3D) + AI (inteligencia artificial) + X (xtreme). App para crear mode
 
 - Nombre visible: `MeshAIX`.
 - Repositorio, paquetes y servidor MCP: `meshaix`, en minúsculas.
-- Carpeta de proyecto: `.meshaix`.
+- Archivo de proyecto: `.meshaix`.
 - MeshAIX tiene motor de geometría propio. No usa el binario ni el código de Sculta, que solo sirvió de inspiración.
 
 ## 1. Objetivo
@@ -24,7 +24,7 @@ App de escritorio de código abierto para que alguien que no sabe modelar cree m
 | Exportar GLB, OBJ, STL | FBX, USDZ, STEP |
 | Deshacer y rehacer | Personajes, esqueleto y animación |
 | Linux (plataforma principal), Windows y macOS | Conexión con Blender y otros programas |
-| | Editor de recetas y modelo en un solo archivo editable (sección 12) |
+| | Editor de recetas (sección 12) |
 | | Parámetros del modelo, en la v0.2 (sección 12) |
 
 ## 3. Tecnología
@@ -646,20 +646,24 @@ El motor genera las UV junto con la forma. En v0.1:
 
 ## 11. Formato del proyecto
 
+El proyecto es un solo archivo `.meshaix`: un ZIP con esta estructura adentro. Así se copia, se manda y se guarda como cualquier documento.
+
 ```
-mi-barco.meshaix/
-  project.json        # version, parts, materials, assignments, transforms, visibility
-  model.json          # part recipes and placement
-  assets/textures/
-  assets/meshes/
-  cache/              # generated binary geometry, safe to delete
+mi-barco.meshaix
+  project.json        # version, parts (ID, name, alias), visibility, materials, assignments, transforms
+  model.json          # part recipes, copies and placement
+  assets/textures/    # from stage 3
+  assets/meshes/      # from stage 4
 ```
 
-`project.json` lleva un número de versión desde el primer día. Guardado automático y escritura atómica (archivo temporal y después renombrar).
+- **Se guarda lo necesario para rearmar el modelo**, no las mallas: abrirlo vuelve a construir las recetas y da exactamente el mismo modelo, con los mismos IDs. El historial de deshacer no se guarda.
+- **Versión:** `project.json` lleva un número de versión desde el primer día. Todo lo nuevo que se agregue al formato usa otro número. Uno más nuevo que la app no se abre, y explica que hay que actualizarla. Los más viejos se abren siempre.
+- **Escritura segura:** se escribe entero en un archivo temporal, en la misma carpeta, y después reemplaza al anterior en un solo paso. Un corte deja el proyecto anterior o el nuevo, nunca uno a medias. Antes de escribir se controla que se pueda volver a abrir.
+- **El archivo puede venir de otra persona:** se lee en memoria y nunca se extrae al disco. Se rechaza si tiene adentro algo que no sea de la estructura, y todo lo que dice se controla como un pedido del agente. Si está dañado, el error lo explica y el modelo abierto no cambia.
+- **Límites:** 64 MB el archivo, 16 MB cada texto, 2.000 piezas y 2.000.000 de triángulos contando las copias. El del archivo hay que revisarlo cuando lleguen las texturas.
+- **Guardado automático:** antes de elegir un archivo, usa un borrador interno, que se recupera al volver a abrir la app.
 
-- **Dos archivos a la vez:** `project.json` y `model.json` llevan el mismo número de guardado. La versión anterior se conserva hasta que los dos están completos; si un corte los deja distintos, se abre la anterior.
-- **Antes de elegir una carpeta:** el guardado automático usa un borrador interno, que se recupera al volver a abrir la app.
-- **`cache/`:** no se hace en la etapa 1b, porque los modelos se arman rápido a partir de sus recetas.
+El formato completo está en `docs/architecture.md`, y el motivo del archivo único en `docs/decisions/0004-single-file-project.md`.
 
 ## 12. Etapas
 
@@ -712,7 +716,6 @@ Listo cuando: alguien sin conocimientos técnicos lo instala y hace su primer mo
 **Después de la v0.1**
 
 - **Editor de recetas:** al lado del visor, con cambios en vivo en los dos sentidos: editar el texto cambia el modelo, y cambiar el modelo actualiza el texto. Un texto inválido conserva la última figura y marca el error.
-- **Un solo archivo:** el modelo se importa y se exporta como un único archivo editable, con sus texturas.
 - **Parámetros del modelo, en la v0.2:** medidas con nombre, como "alto del cofre", que varias piezas comparten en sus recetas. El usuario las mueve con un control y todas las piezas que las usan se ajustan juntas, sin pasar por el agente.
 
 ## 13. Reglas para el código

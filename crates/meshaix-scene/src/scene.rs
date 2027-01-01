@@ -56,7 +56,7 @@ pub struct Part {
     /// Where the part ends up in the model. Calculated from the rest.
     pub frame: Frame,
     /// Kept until the part moves or changes its shape, because it is slow to build.
-    surface: Arc<OnceLock<SurfaceTree>>,
+    pub(crate) surface: Arc<OnceLock<SurfaceTree>>,
 }
 
 /// How a part was moved, turned and scaled apart from its recipe and its place.
@@ -188,9 +188,9 @@ impl Part {
 /// Every part of a model.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
-    parts: Vec<Part>,
+    pub(crate) parts: Vec<Part>,
     /// Every warning about the parts, kept because looking for them is slow.
-    warnings: Vec<Warning>,
+    pub(crate) warnings: Vec<Warning>,
 }
 
 /// The parts of a request, and then the ones that moved because they follow them.
@@ -661,6 +661,8 @@ impl Scene {
                 part.detach();
             }
         }
+        // The turn went through degrees, so the last digit of a position may be another one.
+        place_parts(&mut parts);
         self.replace_parts(parts, &[], Vec::new(), cancellation)
     }
 

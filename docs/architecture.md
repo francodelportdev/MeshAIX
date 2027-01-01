@@ -6,6 +6,7 @@
 |---|---|
 | `crates/meshaix-geometry` | Geometry engine. Does not depend on Tauri or the interface |
 | `crates/meshaix-scene` | Parts of a model, with their names, aliases and IDs. Uses the engine to build them. Does not depend on Tauri or the interface |
+| `crates/meshaix-project` | Saves and opens `.meshaix` files. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
 | `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages, and `materials.json` their materials. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
 | `src/examples` | The models of the Examples menu |
@@ -92,6 +93,23 @@ These commands only add to the queue, because Tauri may start async commands out
 - **Inspector:** `src/inspector/` has the right panel. `useMaterialPreview` keeps the material that the user is trying apart from the model, so a drag shows at once and sends one `set_material` at the end. The viewer gets it apart from the parts too, so the shadows are not drawn again. `useTransformPreview` does the same for moves, turns and scales, and moves the whole group. `DraftField` keeps what is typed until it is confirmed.
 - **Texts:** `useI18n` gives `t("theme.light")`. To add a text, write it in `en.json` and `es.json`. TypeScript rejects unknown keys, and a test fails if one is missing in a language.
 - **Preferences:** `preferences.ts` keeps them in the local storage of the app, not in the project.
+
+## Project file, version 1
+
+A `.meshaix` file is a ZIP with two texts. `save_project` and `open_project` are the only ways in and out.
+
+| File | Content |
+|---|---|
+| `project.json` | `version`, and for each part its `id`, `name`, `alias`, `visible`, `material` and `transform` |
+| `model.json` | For each part, in the same order, its `id`, its `shape` or the `same_as` of a copy, `mirror` and `place` |
+
+- `saved.rs`, in `meshaix-scene`, turns a model into a `SavedModel` and back. Only what cannot be calculated is stored. `transform` is the `Adjustment` of the part. References are always IDs, and `place` is always written with `to`.
+- Numbers must come back bit by bit, so `serde_json` uses `float_roundtrip`.
+- `format.rs` reads the version before anything else, because a newer file may have other fields. An unknown field or file is an error: ignoring it would lose it when saving. That is why anything new needs another version.
+- `archive.rs` packs and unpacks in memory, with a limit on the unpacked size. The ZIP has checksums, so a damaged file is noticed.
+- `replace.rs` writes a temporary file in the same folder, waits until it is on the disk and renames it over the old one. If the app is killed in the middle, a `.meshaix-*.tmp` file may stay in the folder.
+- `Scene::from_saved` checks everything as in a request, and also circles, sizes and limits. It returns another `Scene`, so an error cannot change the open one. A part has more time to build than when it was made, because the computer may be slower.
+- `tests/fixtures/version-1.meshaix` must open in every later version. Add one for each new version.
 
 ## MAIX format, version 1
 
