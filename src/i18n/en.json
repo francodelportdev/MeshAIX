@@ -102,6 +102,8 @@
   "save.replace": "Replace the file",
   "save.recreate": "Create the file again",
   "save.close": "Close this notice",
+  "opening.title": "Opening…",
+  "opening.cancel": "Cancel",
   "leave.title": "Save the changes?",
   "leave.text": "“{name}” has changes that are not in its file. If you go on without saving, they are lost.",
   "leave.textNoFile": "“{name}” does not have a file yet. If you go on without saving, its changes are lost.",

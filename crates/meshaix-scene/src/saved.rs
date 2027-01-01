@@ -11,15 +11,20 @@ use crate::alias::{FLOOR, alias_of, is_alias};
 use crate::checks::check_parts;
 use crate::form::Form;
 use crate::id::is_id;
-use crate::layout::{find_bases, find_circle, place_parts};
+use crate::layout::{Groups, find_bases, find_circle, place_parts};
 use crate::limits::{check_count, check_model, check_triangles};
 use crate::place::{Base, read_place};
 use crate::pose::{Frame, Point};
 use crate::{Adjustment, CopyOf, ErrorCode, Material, Mirror, Part, Place, Scene, SceneError};
 
-/// Longer than when a part is made, because this computer may be slower than the one that made it.
-const MAX_BUILD_TIME: Duration = Duration::from_secs(30);
 const AXES: [&str; 3] = ["x", "y", "z"];
+
+/// How many shapes of a saved model are built, without counting the copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    pub built: usize,
+    pub total: usize,
+}
 
 /// What has to be stored to get the same model back. The rest is calculated from it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -78,7 +83,13 @@ impl Scene {
     }
 
     /// Builds a model again from what was stored. Another thread can cancel it.
-    pub fn from_saved(saved: &SavedModel, cancellation: &Cancellation) -> Result<Self, SceneError> {
+    ///
+    /// It has no time limit, so what was made on a faster computer opens on a slower one.
+    pub fn from_saved(
+        saved: &SavedModel,
+        cancellation: &Cancellation,
+        on_progress: &dyn Fn(Progress),
+    ) -> Result<Self, SceneError> {
         check_count(saved.parts.len())?;
         check_each(&saved.parts)?;
         let ids: Vec<&str> = saved.parts.iter().map(|part| &*part.id).collect();
@@ -90,7 +101,7 @@ impl Scene {
         let materials = read_each(&saved.parts, read_material)?;
         let copies = read_copies(saved, &ids)?;
         let places = read_places(saved, &ids)?;
-        let forms = build_forms(saved, &copies, cancellation)?;
+        let forms = build_forms(saved, &copies, cancellation, on_progress)?;
 
         let mut parts: Vec<Part> = saved
             .parts
@@ -121,7 +132,8 @@ impl Scene {
                 surface: Arc::default(),
             })
             .collect();
-        place_parts(&mut parts);
+        let groups = Groups::of(&parts);
+        place_parts(&mut parts, &groups);
         check_model(&parts)?;
         let warnings = check_parts(&parts, cancellation);
         if cancellation.is_cancelled() {
@@ -317,6 +329,7 @@ fn build_forms(
     saved: &SavedModel,
     sources: &[Source],
     cancellation: &Cancellation,
+    on_progress: &dyn Fn(Progress),
 ) -> Result<Vec<Form>, SceneError> {
     // Reading every recipe is fast, so a wrong one is found before building any.
     let shapes = read_each(&saved.shapes, |saved| {
@@ -328,8 +341,12 @@ fn build_forms(
         Ok(Some((recipe, shape)))
     })?;
     let limits = BuildLimits {
-        time: MAX_BUILD_TIME,
+        time: Duration::MAX,
         cancellation: cancellation.clone(),
+    };
+    let mut progress = Progress {
+        built: 0,
+        total: shapes.iter().flatten().count(),
     };
     let mut forms: Vec<Option<Form>> = vec![None; shapes.len()];
     let mut triangles = 0;
@@ -340,6 +357,7 @@ fn build_forms(
         if cancellation.is_cancelled() {
             return Err(SceneError::cancelled());
         }
+        on_progress(progress);
         let solid = build_solid_within(&shape, &limits).map_err(|error| {
             if cancellation.is_cancelled() {
                 return SceneError::cancelled();
@@ -350,14 +368,20 @@ fn build_forms(
         check_triangles(triangles)?;
         let form = Form::new(recipe.clone(), solid);
         forms[index] = Some(form.reflected(sources[index].mirror));
+        progress.built += 1;
     }
-    copy_forms(sources, &mut forms)?;
+    on_progress(progress);
+    copy_forms(sources, &mut forms, cancellation)?;
     let forms: Option<Vec<Form>> = forms.into_iter().collect();
     forms.ok_or_else(|| invalid_model("a copy has no original".to_owned()))
 }
 
 /// Gives every copy the form of its original.
-fn copy_forms(sources: &[Source], forms: &mut [Option<Form>]) -> Result<(), SceneError> {
+fn copy_forms(
+    sources: &[Source],
+    forms: &mut [Option<Form>],
+    cancellation: &Cancellation,
+) -> Result<(), SceneError> {
     let chain = |index: usize| {
         std::iter::successors(Some(index), |&current| sources[current].original)
             .collect::<Vec<usize>>()
@@ -375,6 +399,9 @@ fn copy_forms(sources: &[Source], forms: &mut [Option<Form>]) -> Result<(), Scen
         .map(|form| form.solid.triangles.len())
         .sum();
     for (_, index) in copies {
+        if cancellation.is_cancelled() {
+            return Err(SceneError::cancelled());
+        }
         let Some(form) = sources[index]
             .original
             .and_then(|original| forms[original].as_ref())

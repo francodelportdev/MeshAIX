@@ -3,6 +3,7 @@ import { Header } from "../header/Header";
 import { InspectorPanel } from "../inspector/InspectorPanel";
 import { useMaterialPreview } from "../inspector/useMaterialPreview";
 import { useTransformPreview } from "../inspector/useTransformPreview";
+import { OpeningNotice } from "../project/OpeningNotice";
 import { ProjectDialogs } from "../project/ProjectDialogs";
 import { SaveNotice } from "../project/SaveNotice";
 import { useProject } from "../project/useProject";
@@ -15,10 +16,15 @@ import { ErrorNotice } from "./ErrorNotice";
 import { PartsPanel } from "./PartsPanel";
 import { useShortcuts } from "./useShortcuts";
 
+const NO_STEPS = { canUndo: false, canRedo: false };
+
 /** The main screen: the model in the center and its panels around it. */
 export function Editor() {
   const scene = useScene();
-  const { parts, openedModels, selectedId, selectPart, history, edit } = scene;
+  const { parts, openedModels, selectedId, selectPart, opening, edit } = scene;
+  // What is changed while another model opens would be lost when it appears.
+  const isOpening = opening !== null;
+  const history = isOpening ? { ...scene.history, ...NO_STEPS } : scene.history;
   const project = useProject(scene);
   const transform = useTransformPreview(parts, scene);
   const material = useMaterialPreview(transform.parts, edit);
@@ -30,6 +36,7 @@ export function Editor() {
     if (selectedId) deletePart(selectedId);
   }, [deletePart, selectedId]);
   useShortcuts({
+    canEdit: !isOpening,
     undo: history.undo,
     redo: history.redo,
     deleteSelected,
@@ -49,23 +56,28 @@ export function Editor() {
     <div className={`flex h-screen flex-col ${hasBorder ? "border border-line" : ""}`}>
       <Header project={project} history={history} isMaximized={isMaximized} />
       <div className="grid min-h-0 flex-1 grid-cols-[316px_1fr] grid-rows-2 lg:grid-cols-[232px_1fr_316px] lg:grid-rows-1">
-        <PartsPanel
-          parts={material.parts}
-          selectedId={selectedId}
-          onSelect={selectPart}
-          onFrame={(part) => navigationRef.current?.framePart(part)}
-          onSetVisibility={setVisibility}
-        />
-        <main className="relative col-start-2 row-span-2 row-start-1 min-w-0 bg-viewport lg:row-span-1">
-          <Viewer
-            navigationRef={navigationRef}
-            transform={transform}
-            triedMaterial={material.tried}
-            openedModels={openedModels}
+        <div className="contents" inert={isOpening}>
+          <PartsPanel
+            parts={material.parts}
             selectedId={selectedId}
             onSelect={selectPart}
+            onFrame={(part) => navigationRef.current?.framePart(part)}
+            onSetVisibility={setVisibility}
           />
+        </div>
+        <main className="relative col-start-2 row-span-2 row-start-1 min-w-0 bg-viewport lg:row-span-1">
+          <div className="contents" inert={isOpening}>
+            <Viewer
+              navigationRef={navigationRef}
+              transform={transform}
+              triedMaterial={material.tried}
+              openedModels={openedModels}
+              selectedId={selectedId}
+              onSelect={selectPart}
+            />
+          </div>
           <div className="absolute inset-x-4 top-4 mx-auto grid max-w-lg gap-2 empty:hidden">
+            {opening && <OpeningNotice opening={opening} onCancel={scene.cancelOpening} />}
             {problem && project.isProblemShown && (
               <SaveNotice
                 problem={problem}
@@ -78,22 +90,24 @@ export function Editor() {
             {error && <ErrorNotice error={error} />}
           </div>
         </main>
-        <InspectorPanel
-          part={material.parts.find((part) => part.id === selectedId)}
-          parts={parts}
-          onRename={(partId, name) => edit("rename_part", { part_id: partId, name })}
-          onSetVisibility={setVisibility}
-          onDelete={deletePart}
-          onPreviewMaterial={material.preview}
-          onCommitMaterial={material.commit}
-          transform={transform}
-          onPlaceOnFloor={(partId) => void edit("place_on_floor", { part_id: partId })}
-          onReset={(partId) => void edit("reset_part", { part_id: partId })}
-          onSelect={selectPart}
-          onChangeMaterial={(partId, change) =>
-            edit("set_material", { part_id: partId, ...change })
-          }
-        />
+        <div className="contents" inert={isOpening}>
+          <InspectorPanel
+            part={material.parts.find((part) => part.id === selectedId)}
+            parts={parts}
+            onRename={(partId, name) => edit("rename_part", { part_id: partId, name })}
+            onSetVisibility={setVisibility}
+            onDelete={deletePart}
+            onPreviewMaterial={material.preview}
+            onCommitMaterial={material.commit}
+            transform={transform}
+            onPlaceOnFloor={(partId) => void edit("place_on_floor", { part_id: partId })}
+            onReset={(partId) => void edit("reset_part", { part_id: partId })}
+            onSelect={selectPart}
+            onChangeMaterial={(partId, change) =>
+              edit("set_material", { part_id: partId, ...change })
+            }
+          />
+        </div>
       </div>
       <ProjectDialogs project={project} />
     </div>

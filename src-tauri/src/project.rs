@@ -1,8 +1,10 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use meshaix_project::{DraftSummary, Session, Source, Status};
-use meshaix_scene::{Checkpoint, ErrorCode, SavedModel, SceneQueue};
+use meshaix_scene::{Checkpoint, ErrorCode, Opening, Progress, SavedModel, SceneQueue};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{
@@ -18,6 +20,8 @@ use crate::window::PageReady;
 const EXTENSION: &str = "meshaix";
 /// Tells the page that the user wants to close the window, and that something would be lost.
 const CLOSE_BLOCKED: &str = "close-blocked";
+/// A model with many quick parts would send thousands of messages.
+const PROGRESS_PAUSE: Duration = Duration::from_millis(100);
 
 /// The file that the user picked to open. The page cannot name any other, only recent ones.
 #[derive(Default)]
@@ -65,10 +69,13 @@ pub fn open_project(
     keeper: State<'_, Keeper>,
     origin: Origin,
     since: Checkpoint,
+    progress: Channel<Progress>,
     outcome: Channel<Outcome>,
 ) {
+    // Before reading the file, so it can be cancelled from now on.
+    let opening = app.state::<SceneQueue>().start_opening(since);
     keeper.run(move |session| match read(&app, session, origin) {
-        Ok((saved, source)) => show(&app, saved, source, since, outcome),
+        Ok((saved, source)) => show(&app, saved, source, opening, progress, outcome),
         Err(failure) => send(&outcome, Err(failure)),
     });
 }
@@ -104,12 +111,16 @@ fn show(
     app: &AppHandle,
     saved: SavedModel,
     source: Source,
-    since: Checkpoint,
+    opening: Opening,
+    progress: Channel<Progress>,
     outcome: Channel<Outcome>,
 ) {
     let keeper = app.state::<Keeper>().inner().clone();
-    app.state::<SceneQueue>()
-        .open_saved(saved, since, move |result| match result {
+    app.state::<SceneQueue>().open_saved(
+        saved,
+        opening,
+        report_progress(progress),
+        move |result| match result {
             Ok(response) => {
                 keeper.open(source, response.scene.clone());
                 send(&outcome, Ok(response));
@@ -128,7 +139,25 @@ fn show(
                 });
                 send(&outcome, Err(error.into()));
             }
-        });
+        },
+    );
+}
+
+/// Tells the page how much is built, at first, at the end and a few times per second.
+fn report_progress(updates: Channel<Progress>) -> impl Fn(Progress) + Send + 'static {
+    let last_sent = Cell::new(None);
+    move |progress| {
+        let is_recent = last_sent
+            .get()
+            .is_some_and(|sent: Instant| sent.elapsed() < PROGRESS_PAUSE);
+        if is_recent && progress.built < progress.total {
+            return;
+        }
+        last_sent.set(Some(Instant::now()));
+        if let Err(error) = updates.send(progress) {
+            eprintln!("could not show how much is built: {error}");
+        }
+    }
 }
 
 /// Lets the user pick a file to open. Tells whether there is one.
@@ -232,6 +261,8 @@ pub async fn close_without_saving(
 }
 
 /// Closes the window only if nothing would be lost. If not, the page asks.
+///
+/// It does not wait for a project that is opening: it cancels it.
 pub fn check_before_closing(window: &Window, api: &CloseRequestApi) {
     // Without the page nobody could answer. The draft stays, and the app offers it next time.
     if !window.state::<PageReady>().is_ready() {
@@ -240,7 +271,9 @@ pub fn check_before_closing(window: &Window, api: &CloseRequestApi) {
     api.prevent_close();
     let window = window.clone();
     let keeper = window.state::<Keeper>().inner().clone();
-    window.state::<SceneQueue>().after_pending({
+    let queue = window.state::<SceneQueue>();
+    queue.cancel_opening();
+    queue.after_pending({
         let window = window.clone();
         move || {
             keeper.run(move |session| {
@@ -321,7 +354,30 @@ fn file_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+
+    #[test]
+    fn tells_the_start_and_the_end_of_an_opening_but_not_every_part() {
+        let sent = Arc::new(Mutex::new(0));
+        let updates = Channel::new({
+            let sent = sent.clone();
+            move |_| {
+                *sent.lock().expect("sent") += 1;
+                Ok(())
+            }
+        });
+        let report = report_progress(updates);
+        for built in 0..=2_000 {
+            report(Progress {
+                built,
+                total: 2_000,
+            });
+        }
+        let sent = *sent.lock().expect("sent");
+        assert!((2..100).contains(&sent), "{sent} messages");
+    }
 
     #[test]
     fn adds_the_extension_only_if_it_is_missing() {

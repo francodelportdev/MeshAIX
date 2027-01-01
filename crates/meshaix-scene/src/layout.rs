@@ -30,9 +30,69 @@ pub fn find_circle(bases: &[Option<usize>], starts: &[usize]) -> Option<Vec<usiz
     })
 }
 
-/// Places every part again, each one after its base. There must be no circles.
-pub fn place_parts(parts: &mut [Part]) {
-    let bases = find_part_bases(parts);
+/// Which parts follow which. Valid while no part is added, deleted or placed on another one.
+///
+/// Found once for each change, because a large model asks for many groups.
+pub struct Groups {
+    bases: Vec<Option<usize>>,
+    followers: Vec<Vec<usize>>,
+}
+
+impl Groups {
+    /// Finds the groups of a model. There must be no circles.
+    pub fn of(parts: &[Part]) -> Self {
+        let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
+        let places: Vec<Option<&Place>> = parts.iter().map(|part| part.place.as_ref()).collect();
+        let bases = find_bases(&ids, &places);
+        let mut followers = vec![Vec::new(); parts.len()];
+        for (part, base) in bases.iter().enumerate() {
+            if let Some(base) = base {
+                followers[*base].push(part);
+            }
+        }
+        Self { bases, followers }
+    }
+
+    /// The part that another one follows, if any.
+    pub fn base(&self, part: usize) -> Option<usize> {
+        self.bases[part]
+    }
+
+    /// A part, then the one it follows, and so on up to one that follows none.
+    pub fn with_bases(&self, part: usize) -> impl Iterator<Item = usize> {
+        std::iter::successors(Some(part), |&part| self.bases[part])
+    }
+
+    /// A part and all the ones that follow it, directly or through others.
+    pub fn members(&self, part: usize) -> Vec<usize> {
+        let mut members = vec![part];
+        let mut next = 0;
+        while let Some(&base) = members.get(next) {
+            members.extend(&self.followers[base]);
+            next += 1;
+        }
+        members
+    }
+
+    /// How many parts the group of each one has, counting itself.
+    pub fn sizes(&self) -> Vec<usize> {
+        let mut sizes = vec![0; self.bases.len()];
+        for part in 0..self.bases.len() {
+            for base in self.with_bases(part) {
+                sizes[base] += 1;
+            }
+        }
+        sizes
+    }
+
+    /// Sorts parts so each one comes after the ones it follows.
+    pub fn sort_bases_first(&self, parts: &mut [usize]) {
+        parts.sort_by_cached_key(|&part| self.with_bases(part).count());
+    }
+}
+
+/// Places every part again, each one after its base.
+pub fn place_parts(parts: &mut [Part], groups: &Groups) {
     let mut is_placed = vec![false; parts.len()];
     for start in 0..parts.len() {
         let mut waiting = Vec::new();
@@ -40,10 +100,10 @@ pub fn place_parts(parts: &mut [Part]) {
         while let Some(part) = current.filter(|part| !is_placed[*part]) {
             is_placed[part] = true;
             waiting.push(part);
-            current = bases[part];
+            current = groups.base(part);
         }
         for part in waiting.into_iter().rev() {
-            parts[part].frame = match bases[part].map(|base| &parts[base]) {
+            parts[part].frame = match groups.base(part).map(|base| &parts[base]) {
                 None => frame_in_base(&parts[part], &FLOOR_BOUNDS),
                 Some(base) => base
                     .frame
@@ -88,36 +148,13 @@ pub fn place_origin(
 }
 
 /// The frame a part is placed in, which is the model if it does not follow another part.
-pub fn base_frame(parts: &[Part], index: usize) -> Frame {
-    find_part_bases(parts)[index].map_or_else(Frame::model, |base| parts[base].frame.clone())
+pub fn base_frame(parts: &[Part], groups: &Groups, index: usize) -> Frame {
+    groups
+        .base(index)
+        .map_or_else(Frame::model, |base| parts[base].frame.clone())
 }
 
-/// Sorts parts so each one comes after the ones it follows.
-pub fn sort_bases_first(parts: &[Part], indices: &mut [usize]) {
-    let bases = find_part_bases(parts);
-    indices.sort_by_key(|&index| std::iter::successors(bases[index], |&base| bases[base]).count());
-}
-
-/// Lists a part and all the ones that follow it, directly or through others.
-pub fn find_group(parts: &[Part], index: usize) -> Vec<usize> {
-    let bases = find_part_bases(parts);
-    let mut group = vec![index];
-    let mut next = 0;
-    while let Some(&base) = group.get(next) {
-        group.extend((0..parts.len()).filter(|&part| bases[part] == Some(base)));
-        next += 1;
-    }
-    group
-}
-
-/// Finds which part each one follows, if any.
-pub fn find_part_bases(parts: &[Part]) -> Vec<Option<usize>> {
-    let ids: Vec<&str> = parts.iter().map(|part| part.id.as_str()).collect();
-    let places: Vec<Option<&Place>> = parts.iter().map(|part| part.place.as_ref()).collect();
-    find_bases(&ids, &places)
-}
-
-/// Like `find_part_bases`, for parts that are not in the scene yet.
+/// Finds which part each one follows, if any. The parts may not be in the scene yet.
 pub fn find_bases(ids: &[&str], places: &[Option<&Place>]) -> Vec<Option<usize>> {
     let indices: HashMap<&str, usize> = ids.iter().copied().zip(0..).collect();
     places
@@ -127,4 +164,34 @@ pub fn find_bases(ids: &[&str], places: &[Option<&Place>]) -> Vec<Option<usize>>
             Base::Part(id) => indices.get(id.as_str()).copied(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Groups;
+    use crate::Scene;
+
+    #[test]
+    fn finds_the_group_of_each_part() {
+        let mut scene = Scene::default();
+        let cube = r#""shape": { "op": "box", "size": [1, 1, 1] }"#;
+        let parts = [
+            format!(r#"{{ "name": "Lid", {cube}, "place": {{ "on": "chest" }} }}"#),
+            format!(r#"{{ "name": "Chest", {cube} }}"#),
+            format!(r#"{{ "name": "Knob", {cube}, "place": {{ "on": "lid" }} }}"#),
+            format!(r#"{{ "name": "Lamp", {cube} }}"#),
+            format!(r#"{{ "name": "Foot", {cube}, "place": {{ "to": "chest" }} }}"#),
+        ];
+        let request = format!(r#"{{ "parts": [{}] }}"#, parts.join(", "));
+        scene.set_parts(&request).expect("parts");
+
+        let groups = Groups::of(scene.parts());
+        assert_eq!(groups.members(1), [1, 0, 4, 2]);
+        assert_eq!(groups.members(3), [3]);
+        assert_eq!(groups.sizes(), [2, 4, 1, 1, 1]);
+        assert_eq!(groups.with_bases(2).collect::<Vec<_>>(), [2, 0, 1]);
+        let mut order = vec![2, 0, 1, 3];
+        groups.sort_bases_first(&mut order);
+        assert_eq!(order, [1, 3, 0, 2]);
+    }
 }

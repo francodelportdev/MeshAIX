@@ -28,4 +28,21 @@ describe("edges", () => {
   it("shows every wall of a low poly cylinder", () => {
     expect(countEdges(new CylinderGeometry(1, 1, 2, 8))).toEqual({ sharp: 24, smooth: 0 });
   });
+
+  it("joins the points that are in the same place, also with -0", () => {
+    const split = new BoxGeometry(1, 2, 3).translate(0.5, 1, 1.5).toNonIndexed();
+    const positions = split.getAttribute("position").array as Float32Array;
+    positions.forEach((value, at) => {
+      if (value === 0 && at % 2) positions[at] = -0;
+    });
+    const indices = new Uint32Array(positions.length / 3).map((_, vertex) => vertex);
+    expect(findEdges(positions, indices).ends).toHaveLength(12 * 6);
+  });
+
+  it("gives both ends of an edge and the way its sides look, without the triangles with no area", () => {
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const { ends, sides } = findEdges(positions, new Uint32Array([0, 1, 1, 0, 1, 2, 1, 0, 3]));
+    expect([...ends]).toEqual([1, 0, 0, 0, 0, 0]);
+    expect([...sides].map((side) => side + 0)).toEqual([0, 1, 0, 0, -1, 0]);
+  });
 });

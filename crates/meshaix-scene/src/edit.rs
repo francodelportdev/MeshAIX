@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::alias::{alias_of, free_alias};
-use crate::layout::place_parts;
+use crate::layout::{Groups, place_parts};
 use crate::request::{ErrorCode, PartRequest, SceneError, read_part_request};
 use crate::scene::{Adjustment, ChangedParts, Scene};
 use crate::transform::move_to_floor;
@@ -120,7 +120,7 @@ impl Scene {
     ) -> Result<ChangedParts, SceneError> {
         let index = self.find_requested(json)?;
         let mut parts = self.parts().to_vec();
-        move_to_floor(&mut parts, index);
+        move_to_floor(&mut parts, &Groups::of(self.parts()), index);
         self.replace_parts(parts, &[index], Vec::new(), cancellation)
     }
 
@@ -132,7 +132,7 @@ impl Scene {
         let index = self.find_requested(json)?;
         let mut parts = self.parts().to_vec();
         parts[index].adjustment = Adjustment::default();
-        place_parts(&mut parts);
+        place_parts(&mut parts, &Groups::of(self.parts()));
         self.replace_parts(parts, &[index], Vec::new(), cancellation)
     }
 

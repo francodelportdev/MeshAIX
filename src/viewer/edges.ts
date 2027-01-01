@@ -6,33 +6,64 @@ export interface Edges {
   sides: Float32Array;
 }
 
-type Vector = [x: number, y: number, z: number];
-
 // The engine makes a turn smooth up to that of a circle with 16 sides, 22.5 degrees.
 const SMOOTH_COSINE = Math.cos((23 * Math.PI) / 180);
 const FLAT_COSINE = 1 - 1e-6;
+const NONE = -1;
+
+// Everything here uses plain arrays of numbers, because a part can have 150,000 edges and this runs
+// while the user waits for the selection.
 
 /** Numbers the points, so the vertices split by their normals or UVs count as one. */
-function numberPoints(positions: Float32Array): Uint32Array {
-  const known = new Map<string, number>();
-  const points = new Uint32Array(positions.length / 3);
+function numberPoints(positions: Float32Array): Int32Array {
+  const points = new Int32Array(positions.length / 3);
+  const mask = 2 ** Math.ceil(Math.log2(points.length * 2 + 1)) - 1;
+  const table = new Int32Array(mask + 1).fill(NONE);
+  const values = new Float32Array(3);
+  const bits = new Uint32Array(values.buffer);
   for (let vertex = 0; vertex < points.length; vertex++) {
-    const key = positions.subarray(vertex * 3, vertex * 3 + 3).join();
-    const point = known.get(key) ?? vertex;
-    known.set(key, point);
-    points[vertex] = point;
+    const at = vertex * 3;
+    // Adding 0 turns -0 into 0, which is the same place with other bits.
+    for (let axis = 0; axis < 3; axis++) values[axis] = positions[at + axis] + 0;
+    let hash = Math.imul(bits[0], 0x9e3779b1) ^ Math.imul(bits[1], 0x85ebca77);
+    hash = Math.imul(hash ^ (hash >>> 15) ^ bits[2], 0xc2b2ae3d);
+    let slot = (hash ^ (hash >>> 16)) & mask;
+    while (table[slot] !== NONE && !isSamePlace(positions, table[slot] * 3, at)) {
+      slot = (slot + 1) & mask;
+    }
+    if (table[slot] === NONE) table[slot] = vertex;
+    points[vertex] = table[slot];
   }
   return points;
 }
 
-function faceNormal(positions: Float32Array, a: number, b: number, c: number): Vector | null {
-  const along = (from: number, to: number, axis: number) =>
-    positions[to * 3 + axis] - positions[from * 3 + axis];
-  const [ux, uy, uz] = [along(a, b, 0), along(a, b, 1), along(a, b, 2)];
-  const [vx, vy, vz] = [along(a, c, 0), along(a, c, 1), along(a, c, 2)];
-  const normal: Vector = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-  const length = Math.hypot(...normal);
-  return length > 0 ? (normal.map((value) => value / length) as Vector) : null;
+function isSamePlace(positions: Float32Array, a: number, b: number): boolean {
+  return (
+    positions[a] === positions[b] &&
+    positions[a + 1] === positions[b + 1] &&
+    positions[a + 2] === positions[b + 2]
+  );
+}
+
+/** Finds which way each triangle looks. One without area gives zeros. */
+function findNormals(positions: Float32Array, indices: Uint32Array): Float64Array {
+  const normals = new Float64Array(indices.length);
+  for (let index = 0; index < indices.length; index += 3) {
+    const [a, b, c] = [indices[index] * 3, indices[index + 1] * 3, indices[index + 2] * 3];
+    const ux = positions[b] - positions[a];
+    const uy = positions[b + 1] - positions[a + 1];
+    const uz = positions[b + 2] - positions[a + 2];
+    const vx = positions[c] - positions[a];
+    const vy = positions[c + 1] - positions[a + 1];
+    const vz = positions[c + 2] - positions[a + 2];
+    const [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const length = Math.sqrt(x * x + y * y + z * z);
+    if (length === 0) continue;
+    normals[index] = x / length;
+    normals[index + 1] = y / length;
+    normals[index + 2] = z / length;
+  }
+  return normals;
 }
 
 /**
@@ -43,33 +74,49 @@ function faceNormal(positions: Float32Array, a: number, b: number, c: number): V
  */
 export function findEdges(positions: Float32Array, indices: Uint32Array): Edges {
   const points = numberPoints(positions);
-  const open = new Map<number, Vector>();
-  const ends: number[] = [];
-  const sides: number[] = [];
-  const add = (from: number, to: number, side: Vector, other: Vector) => {
-    ends.push(...positions.subarray(from * 3, from * 3 + 3));
-    ends.push(...positions.subarray(to * 3, to * 3 + 3));
-    sides.push(...side, ...other);
-  };
+  const normals = findNormals(positions, indices);
+  // The edges that start at each point, as a list: the first one, and the one after each.
+  const first = new Int32Array(points.length).fill(NONE);
+  const next = new Int32Array(indices.length);
+  const farEnd = new Int32Array(indices.length);
+  /** The triangle of each edge that still waits for the one at its other side. */
+  const waiting = new Int32Array(indices.length);
+  let known = 0;
+  // Each edge takes two corners.
+  const ends = new Float32Array(indices.length * 3);
+  const sides = new Float32Array(indices.length * 3);
+  let length = 0;
 
-  for (let index = 0; index < indices.length; index += 3) {
-    const corners = [0, 1, 2].map((corner) => points[indices[index + corner]]);
-    const normal = faceNormal(positions, corners[0], corners[1], corners[2]);
-    if (!normal) continue;
-    const opposite = normal.map((value) => -value) as Vector;
-    corners.forEach((from, corner) => {
-      const to = corners[(corner + 1) % 3];
-      const key = Math.min(from, to) * points.length + Math.max(from, to);
-      const other = open.get(key);
-      if (!other) {
-        open.set(key, normal);
-        return;
-      }
-      open.delete(key);
-      const cosine = normal[0] * other[0] + normal[1] * other[1] + normal[2] * other[2];
-      if (cosine > FLAT_COSINE) return;
-      add(from, to, normal, cosine < SMOOTH_COSINE ? opposite : other);
-    });
+  for (let corner = 0; corner < indices.length; corner++) {
+    const face = corner - (corner % 3);
+    if (normals[face] === 0 && normals[face + 1] === 0 && normals[face + 2] === 0) continue;
+    const from = points[indices[corner]];
+    const to = points[indices[corner === face + 2 ? face : corner + 1]];
+    const [start, end] = from < to ? [from, to] : [to, from];
+    let edge = first[start];
+    while (edge !== NONE && farEnd[edge] !== end) edge = next[edge];
+    if (edge === NONE) {
+      edge = known++;
+      farEnd[edge] = end;
+      next[edge] = first[start];
+      first[start] = edge;
+      waiting[edge] = face;
+      continue;
+    }
+    const other = waiting[edge];
+    waiting[edge] = other === NONE ? face : NONE;
+    if (other === NONE) continue;
+    let cosine = 0;
+    for (let axis = 0; axis < 3; axis++) cosine += normals[face + axis] * normals[other + axis];
+    if (cosine > FLAT_COSINE) continue;
+    const isSharp = cosine < SMOOTH_COSINE;
+    for (let axis = 0; axis < 3; axis++) {
+      ends[length + axis] = positions[from * 3 + axis];
+      ends[length + 3 + axis] = positions[to * 3 + axis];
+      sides[length + axis] = normals[face + axis];
+      sides[length + 3 + axis] = isSharp ? -normals[face + axis] : normals[other + axis];
+    }
+    length += 6;
   }
-  return { ends: new Float32Array(ends), sides: new Float32Array(sides) };
+  return { ends: ends.slice(0, length), sides: sides.slice(0, length) };
 }

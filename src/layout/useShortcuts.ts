@@ -32,15 +32,18 @@ function isDeleteKey({ key, metaKey }: KeyboardEvent): boolean {
 
 /**
  * Undoes with Ctrl+Z, redoes with Ctrl+Shift+Z, saves with Ctrl+S, opens with Ctrl+O and deletes
- * with Delete. On macOS, with Cmd. While the user types in a field, only saving and opening work.
+ * with Delete. On macOS, with Cmd. While the user types in a field, or if the model cannot be
+ * edited, only saving and opening work.
  */
 export function useShortcuts({
+  canEdit,
   undo,
   redo,
   deleteSelected,
   save,
   open,
 }: {
+  canEdit: boolean;
   undo: () => void;
   redo: () => void;
   deleteSelected: () => void;
@@ -63,7 +66,7 @@ export function useShortcuts({
         fileAction();
         return;
       }
-      if (isTyping(event.target)) return;
+      if (!canEdit || isTyping(event.target)) return;
       if (isDeleteKey(event)) {
         event.preventDefault();
         // Holding the key would delete the whole model.
@@ -77,5 +80,5 @@ export function useShortcuts({
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [undo, redo, deleteSelected, save, open]);
+  }, [canEdit, undo, redo, deleteSelected, save, open]);
 }

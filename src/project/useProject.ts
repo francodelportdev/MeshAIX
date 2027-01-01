@@ -89,7 +89,7 @@ export function useProject({
   openProject,
   isEdited,
   settle,
-  cancel,
+  cancelOpening,
 }: SceneView): Project {
   const { language, t } = useI18n();
   const [status, setStatus] = useState(NO_PROJECT);
@@ -190,10 +190,10 @@ export function useProject({
   /** Runs an action that opens something else, instead of what is still opening. */
   const runOpening = useCallback(
     (action: () => Promise<unknown>) => {
-      if (isOpening.current) cancel();
+      if (isOpening.current) cancelOpening();
       run(action);
     },
-    [cancel, run],
+    [cancelOpening, run],
   );
 
   const openFrom = useCallback(

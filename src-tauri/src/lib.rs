@@ -46,7 +46,7 @@ pub fn run() {
             scene::edit_scene,
             scene::undo,
             scene::redo,
-            scene::cancel_parts,
+            scene::cancel_opening,
             scene::part_mesh,
             scene::preview_transform,
             window::show_window

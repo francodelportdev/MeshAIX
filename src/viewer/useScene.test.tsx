@@ -7,14 +7,21 @@ import { useScene } from "./useScene";
 interface Sent {
   command: string;
   answer: (outcome: object) => void;
+  tellProgress?: (progress: { built: number; total: number }) => void;
+}
+
+interface Payload {
+  outcome?: { answer: Sent["answer"] };
+  progress?: { answer: Sent["tellProgress"] };
 }
 
 const sent = vi.hoisted((): Sent[] => []);
+const meshes = vi.hoisted(() => ({ areReady: Promise.resolve() }));
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (command: string, { outcome }: { outcome?: { answer: Sent["answer"] } }) => {
-    if (outcome) sent.push({ command, answer: outcome.answer });
-    return Promise.resolve(new ArrayBuffer(1));
+  invoke: (command: string, { outcome, progress }: Payload) => {
+    if (outcome) sent.push({ command, answer: outcome.answer, tellProgress: progress?.answer });
+    return meshes.areReady.then(() => new ArrayBuffer(1));
   },
   Channel: class {
     constructor(readonly answer: unknown) {}
@@ -106,6 +113,32 @@ describe("edited scene", () => {
     expect(await ending).toBe("outdated");
     expect(scene.current.parts.map((part) => part.id)).toEqual(["lid"]);
     expect(scene.current.error).toBeNull();
+  });
+
+  it("tells how much of a project is built, until it is on screen", async () => {
+    const scene = await openScene();
+    expect(scene.current.opening).toBeNull();
+    act(() => void scene.current.openProject({ from: "picked" }, 0));
+    expect(scene.current.opening).toEqual({ share: null, canCancel: true });
+    const { tellProgress, answer } = sent[0];
+    act(() => tellProgress?.({ built: 1, total: 4 }));
+    expect(scene.current.opening).toEqual({ share: 0.25, canCancel: true });
+    let finishMeshes = () => {};
+    meshes.areReady = new Promise((resolve) => (finishMeshes = resolve));
+    await act(async () => {
+      answer({ Ok: { parts: [BODY], order: ["body"], can_undo: false, can_redo: false } });
+      await Promise.resolve();
+    });
+    // The engine has it already, and only the meshes are missing.
+    expect(scene.current.opening).toEqual({ share: 1, canCancel: false });
+    act(() => tellProgress?.({ built: 2, total: 4 }));
+    expect(scene.current.opening).toEqual({ share: 1, canCancel: false });
+    await act(async () => {
+      finishMeshes();
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    expect(scene.current.opening).toBeNull();
+    expect(scene.current.parts).toHaveLength(1);
   });
 
   it("drops a change of the old model that arrives after opening another", async () => {

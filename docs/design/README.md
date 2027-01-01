@@ -90,6 +90,7 @@ Logo, app name, project name with its menu, undo, redo, then on the right: conne
 - The project menu has Examples, New, Open, Open recent, Save, Save as and the language. Open recent unfolds the last 5 projects in the same menu, and is hidden while there are none.
 - Next to the name, in 13px `--muted`: "Not saved" while there is no file, "Saving…" or "Saved". Nothing for an example or a new project without changes. If saving fails, "Could not save" in `--danger`, which is a button that shows the notice again.
 - The notice of a failed save goes over the viewport. It says why, that the changes are still open, and offers Save as and either trying again or replacing the file. It can be closed.
+- If opening a project takes more than 0.4 s, a notice over the viewport says "Opening…", with its percentage, a bar and Cancel. Meanwhile the open model stays in view and cannot be changed, but the header works: closing the window cancels the opening.
 - Dialogs appear only when something would be lost, or to recover work after a crash. The main button is the safe one, and Escape changes nothing. Shortcuts do not work behind a dialog.
 - Save and Open work from the keyboard while typing in a field too. They confirm the field first, and the focus stays in it. A wrong text stays with its problem below, and the rest is saved.
 - Undo and redo are disabled, not hidden, when there is nothing to do.
