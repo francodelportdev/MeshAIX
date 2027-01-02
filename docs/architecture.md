@@ -148,6 +148,16 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are
 - `useProject` runs one action at a time, because each one may wait for the user.
 - **Tests:** the commands of `src-tauri` only take the state out of Tauri. What they do is in functions without a window, such as `show` and `settle`, and `tests.rs` calls them with a real queue, keeper and folder.
 
+## When the app fails
+
+`crash.rs`, in `src-tauri`, leaves a text file in `crashes/`, inside the data folder of the app. On Linux that is `~/.local/share/com.francodelport.meshaix/crashes`.
+
+- The file is created when the app starts and deleted when it closes well, so it stays after any other ending. At first it says that the cause is unknown, because a library that fails, or the system stopping the app, gives no time to write. In that case, look for the cause in the records of the system, such as `coredumpctl` on Linux. Ending the session or a power cut may leave one too.
+- A failure of our code replaces that text with the message, the place in the code, the thread and the calls. The message is written only if it is a fixed text of the code. One that was built with data is left out, because it could have a key or a name of the project.
+- The installed app has no names of functions, so its calls say `<unknown>`. The place is always there.
+- Only the 10 newest files stay, and the ones of the apps that are open.
+- It does not cover the process of the page, which can fail without closing the app.
+
 ## MAIX format, version 1
 
 Internal format for the viewer and the cache. Little-endian, with every block aligned to 4 bytes.

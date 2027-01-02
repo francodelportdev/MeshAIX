@@ -552,6 +552,7 @@ Para modelos que solo chatean, sin herramientas: el modelo responde con un bloqu
 
 - Guardar las API keys en el llavero del sistema operativo. Nunca en `project.json`, en registros ni en el repositorio.
 - Las llamadas salen desde Rust, no desde la interfaz.
+- Si la app se cierra por un fallo, deja un archivo con la causa en su carpeta de datos, sin claves ni contenido del proyecto. Se conservan los 10 últimos.
 - Avisar qué se envía al proveedor: mensajes, recetas, nombres de piezas y de texturas, y las vistas previas si el modelo acepta imágenes.
 - Mostrar los tokens usados cuando el proveedor los informe.
 - Incluir en las instrucciones una guía corta de las operaciones del motor, con dos o tres ejemplos completos.
