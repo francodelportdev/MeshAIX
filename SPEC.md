@@ -148,7 +148,7 @@ Operaciones de v0.1:
 | Formas básicas | `box`, `sphere`, `cylinder`, `cone`, `torus` |
 | Desde un perfil 2D | `extrude`, `revolve`, `loft`, `sweep` |
 | Combinar | `union`, `subtract`, `intersect` |
-| Repetir | `mirror`, `linear_array`, `radial_array` |
+| Repetir | `mirror`, `linear_array`, `radial_array`, `path_array` |
 | Cualquier forma | `position`, `rotation`, `scale` |
 
 Campos de cada operación:
@@ -188,16 +188,28 @@ Atajos, para que el modelo no tenga que calcular:
 
 `scale` es un número para los tres ejes o `[x, y, z]`, siempre positivo. Para reflejar se usa `mirror`.
 
-`edge_radius`, `loft`, `sweep` y `smooth` en los perfiles llegan en la etapa 1c:
+Llegan en la etapa 1c. El orden, los riesgos y los errores de cada una están en `docs/stage-1c-plan.md`:
+
+| Operación | Campos nuevos |
+|---|---|
+| `box`, `cylinder` | `edge_radius`, `edge_segments` |
+| `extrude` | `smooth`, `edge_radius`, `edge_segments`, `top_scale`, `twist` |
+| `revolve` | `smooth` |
+| `sweep` | `profile`, `path`; opcionales: `smooth` y, si el perfil es un círculo, `segments` |
+| `loft` | `sections`, dos o más; opcionales: `axis`, `smooth` y, si hay círculos, `segments` |
+| `path_array` | `shape`, `path`, `count`; opcional: `smooth` |
 
 ```json
 { "op": "box", "size": [0.8, 0.5, 0.4], "edge_radius": 0.02 }
 { "op": "cylinder", "radius": 0.3, "height": 0.8, "edge_radius": 0.02 }
+{ "op": "extrude", "profile": { "rectangle": [0.05, 0.05] }, "height": 0.7, "top_scale": 0.6, "twist": 90 }
 {
   "op": "loft",
+  "axis": "y",
   "sections": [
-    { "z": 0, "profile": [[-0.2, -0.1], [0.2, -0.1], [0.2, 0.1], [-0.2, 0.1]] },
-    { "z": 0.3, "profile": [[-0.3, -0.2], [0.3, -0.2], [0.3, 0.2], [-0.3, 0.2]] }
+    { "at": 0, "point": [0, 0.3] },
+    { "at": 0.5, "profile": [[-0.1, 0], [0.1, 0], [0.3, 0.3], [-0.3, 0.3]] },
+    { "at": 2, "profile": [[-0.2, 0], [0.2, 0], [0.4, 0.3], [-0.4, 0.3]] }
   ]
 }
 {
@@ -211,16 +223,31 @@ Atajos, para que el modelo no tenga que calcular:
   "profile": [[0, -0.5], [0.2, -0.5], [0.35, -0.15], [0.15, 0.25], [0.25, 0.5], [0, 0.5]],
   "smooth": true
 }
+{
+  "op": "path_array",
+  "shape": { "op": "sphere", "radius": 0.01 },
+  "path": [[0, 0, 0], [0.2, 0, 0.1], [0.4, 0, 0]],
+  "count": 8
+}
 ```
 
-- `edge_radius`: redondea todos los bordes. Es opcional; sin él quedan filosos. En `box`, como máximo la mitad del lado menor. En `cylinder`, como máximo el radio o la mitad de la altura, lo que sea menor.
-- `loft`: une dos o más secciones, con `z` creciente. Todas tienen la misma cantidad de puntos, en el mismo orden, o todas son círculos. Los extremos quedan cerrados.
-- `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con solo dos puntos sirve de barra o soga de A a B, sin calcular ángulos; la guía del agente lo explica cuando llegue. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
-- `smooth` en `extrude` y `revolve`: pasa una curva por los puntos del perfil en vez de unirlos con rectas. Es opcional; sin él, rectas. Solo va con un perfil de puntos.
-- `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, en cualquier sentido. En `extrude`, `loft` y `sweep` también puede ser `{ "circle": radio }`, y en `extrude`, además, `{ "rectangle": [ancho, alto] }`; los dos centrados.
+- `edge_radius`: redondea todos los bordes. Es opcional; sin él, o con 0, quedan filosos. Si no entra, se usa el máximo posible y la respuesta avisa qué valor se usó; la receta conserva el que se escribió.
+  - En `box`, como máximo la mitad del lado menor. En `cylinder`, como máximo el radio o la mitad de la altura, lo que sea menor. Si ese máximo es menor que 0,1 mm, los bordes quedan filosos y también se avisa.
+  - En `extrude` redondea los bordes de las dos tapas y las esquinas que salen hacia afuera; las que entran quedan filosas. El máximo es la mitad de la altura o lo que permita el lugar más angosto del perfil. No va junto con `top_scale` ni `twist`.
+  - Con `wall`, el hueco acompaña la curva para que la pared tenga el mismo espesor; si el radio no supera la pared, las esquinas de adentro quedan filosas. El borde de un extremo abierto también se redondea, por dentro y por fuera, hasta la mitad de la pared. En la altura tienen que entrar los bordes redondeados de los dos extremos. Si alguno de estos límites achica el radio, también se avisa.
+  - Las caras planas conservan su normal y solo el borde se ve curvo, sin importar cuántos tramos tenga.
+- `edge_segments`: en cuántos tramos se divide cada borde redondeado, de 1 a 8; por defecto, 2. Una caja con 2 tiene 92 triángulos. Solo va con `edge_radius`.
+- `smooth` en `extrude` y `revolve`: pasa una curva por los puntos del perfil en vez de unirlos con rectas. Es opcional; sin él, rectas. Solo va con un perfil de puntos. Las esquinas que giran más de 65° siguen siendo esquinas, así que una base plana queda plana. Un hexágono regular gira 60° en cada punto, así que con `smooth` queda redondeado. Para conservarlo, no usar `smooth`, o usar un `cylinder` con 6 `segments`.
+- `top_scale`: tamaño del extremo de arriba de un `extrude` comparado con el de abajo, de 0 a 10. Con 0 termina en punta. `twist`: cuánto gira de un extremo al otro, en grados, hasta diez vueltas. Con un valor positivo, el extremo de arriba gira en sentido antihorario visto desde arriba. Los dos usan el centro de la caja del perfil. Con `axis`, "arriba" es el lado positivo de ese eje.
+- `loft`: une dos o más secciones a lo largo de `axis`, que por defecto es `"z"`. `at` es la posición de cada una, siempre creciente. Cada `profile` se lee como en `extrude` con ese `axis`. Una sección puede ser una lista de puntos, un círculo o un rectángulo, y se pueden mezclar: el motor iguala la cantidad de puntos de los círculos y los rectángulos. Las listas tienen la misma cantidad de puntos, en el mismo orden; si no coinciden, el error dice cuántos tiene cada una. La primera y la última pueden ser un `point` `[x, y]`, para terminar en punta. Si no, los extremos quedan cerrados. Con `smooth`, una curva pasa por las secciones y también por los puntos de cada perfil, con la misma regla de las esquinas.
+- `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con solo dos puntos sirve de barra o soga de A a B, sin calcular ángulos; la guía del agente lo explica cuando llegue. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados. El camino no puede volver a su comienzo.
+  - Mirando hacia donde avanza el camino, el primer número del perfil va a la derecha y el segundo hacia arriba. Si empieza vertical, el primero va a la derecha del modelo.
+- `path`: dos o más puntos `[x, y, z]`, a 0,1 mm o más entre seguidos.
+- `path_array`: reparte `count` copias a la misma distancia a lo largo del camino, desde el primer punto hasta el último. Las copias giran con él: la forma se escribe como para un camino que va hacia la derecha.
+- `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, en cualquier sentido. En `extrude`, `loft` y `sweep` también puede ser `{ "circle": radio }` o `{ "rectangle": [ancho, alto] }`, los dos centrados.
   - Se puede repetir el primer punto al final. Los puntos seguidos van a 0,1 mm o más.
   - En `revolve`, el primer número es la distancia al eje: 0 o desde 0,1 mm.
-- Si una forma se cruza a sí misma, por ejemplo en una curva muy cerrada, se rechaza con un error.
+- Si una forma se cruza o se apoya sobre sí misma, por ejemplo en una curva muy cerrada, se rechaza con un error. Nunca se acepta en silencio.
 
 **Geometría binaria:** el motor entrega al visor los datos en binario (posiciones, normales, UV e índices), no en JSON. Usar la respuesta binaria de Tauri y cargarla directo en `BufferGeometry`.
 
@@ -251,7 +278,7 @@ indices:   u32
 
 - Unidades en metros y eje Z hacia arriba. Convertir a Y hacia arriba al exportar GLB.
 - La misma receta da siempre el mismo resultado, también entre sistemas operativos. Las funciones trigonométricas usan `libm`, en Rust puro, y el CI compara las mallas de `examples/` en Fedora, Ubuntu y Windows.
-- Las curvas se ven lisas desde 16 lados; con menos, se ve cada cara, al estilo low poly. En un perfil, un vértice es liso si gira tan poco como un círculo de 16 lados (22,5°). Tapas, esquinas y bordes de cortes quedan filosos.
+- Las curvas se ven lisas desde 16 lados; con menos, se ve cada cara, al estilo low poly. En un perfil, un vértice es liso si gira tan poco como un círculo de 16 lados (22,5°). Tapas, esquinas y bordes de cortes quedan filosos. Los bordes de `edge_radius` siempre se ven lisos.
 - Las formas que se tocan se unen sin dejar paredes adentro, también con medidas decimales como 0,1 y 0,3.
 - El motor corre fuera del hilo de la interfaz: el visor sigue respondiendo mientras calcula.
 - `manifold-rust` queda detrás de una interfaz propia (`BooleanBackend`), para poder cambiarlo.
@@ -264,7 +291,7 @@ indices:   u32
 | Triángulos | 50.000 |
 | Formas, contando repeticiones | 256 |
 | Niveles anidados | 16 |
-| Puntos por perfil | 256 |
+| Puntos por perfil, por camino y secciones de un `loft` | 256 |
 | Tiempo | 5 s |
 
 - Los triángulos se cuentan en el resultado y también antes de combinar formas, sumando todas las copias. Las formas y los niveles se cuentan antes de empezar.
@@ -403,6 +430,7 @@ Incluye las piezas enviadas, sus copias y las que se movieron por depender de el
 - Los avisos miran todo el modelo y no bloquean. Si la revisión pasa de 1 s, el cambio se aplica igual y un aviso `incomplete` dice que quedó sin terminar.
 - Van hasta 10 avisos por respuesta: primero los de las piezas del pedido, después los de las que se movieron con ellas y al final los demás. `warnings_left_out` dice cuántos quedaron afuera. Si hay un aviso `incomplete`, va antes que todos.
 - Varias piezas que se tocan entre sí y flotan juntas dan un solo aviso, con todos sus `part_ids`.
+- `adjusted`, en la etapa 1c: un `edge_radius` no entraba y se usó otro valor. Dice la pieza, el campo, el valor pedido y el usado. Solo va en la respuesta del `set_parts` que envió esa receta, y no pide corregir nada.
 - Los demás comandos responden lo mismo, también deshacer y rehacer.
 
 ### Ejemplo completo: cofre con tapa
@@ -629,7 +657,7 @@ El motor genera las UV junto con la forma. En v0.1:
 - Las UV van en metros: una unidad de UV es 1 m de superficie. Cada textura declara cuántos metros cubre, así que con repetición 1x se ve en su tamaño real en todas las piezas. Si es importada y no se sabe, 1 m. Sirve para madera, piedra, metal y otros patrones repetidos.
 - **Caras planas:** la textura se apoya sin deformarse, derecha y legible desde afuera.
 - **Cilindros, conos, `revolve` y costados de `extrude`:** la textura da la vuelta con una sola costura, atrás. Si el eje de la forma apunta hacia atrás, la costura queda abajo. En los bordes filosos de un `revolve` cada tramo sigue por su cuenta, y coinciden en el frente.
-- **Superficies curvas en los dos sentidos** (`sphere`, `torus` y perfiles suaves de `revolve`): ninguna textura plana las cubre sin deformarse. El motor elige, para cada una, la forma de desenrollar con menos deformación.
+- **Superficies curvas en los dos sentidos** (`sphere`, `torus`, perfiles suaves de `revolve`, esquinas de `edge_radius`, `sweep` con curvas y `loft`): ninguna textura plana las cubre sin deformarse. El motor elige, para cada una, la forma de desenrollar con menos deformación.
 - **Cortes y uniones:** no mueven ni estiran la textura del resto de la pieza. La superficie que deja un corte lleva la textura de la herramienta. En `mirror`, la copia no queda con la textura espejada.
 - **Escala:** la textura conserva su tamaño real. El `scale` de una receta se cuenta al generar las UV. Al escalar una pieza o un grupo, la malla no cambia: el visor y la exportación multiplican las UV por la escala. Para agrandar la textura se usa `repeat`.
 - Si la malla importada ya trae UV, se respetan.
@@ -674,7 +702,7 @@ El formato completo está en `docs/architecture.md`, y el motivo del archivo ún
 
 ## 12. Etapas
 
-Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona. La 2 va antes que la 1c, para medir cuanto antes qué tan bien modela el agente.
+Cada etapa termina cuando se cumple su criterio. Un control aparece recién en la etapa en que funciona. La 2 empezó antes que la 1c, para medir cuanto antes qué tan bien modela el agente. Con esas pruebas, la 1c se adelantó al resto de la 2, que sigue después.
 
 **0. Prueba de riesgo.** Tauri + Three.js mostrando una malla creada en Rust y enviada en binario, más un corte hecho con Manifold.
 Listo cuando: compila y gira con fluidez en Linux. Ahí, Tauri usa WebKitGTK y su WebGL puede rendir mal; si pasa, evaluar Electron antes de seguir. "Con fluidez" significa cumplir la meta de rendimiento de la sección 8.
@@ -719,8 +747,8 @@ Otros 3 pedidos cambian un modelo de ejemplo y se informan aparte:
 
 Los ejemplos de las instrucciones del agente no pueden ser ninguno de estos objetos ni parecerse.
 
-**1c. Más formas.** Bordes redondeados en `box` y `cylinder`, `loft` entre perfiles, `sweep` por un camino y perfiles curvos con `smooth` en `extrude` y `revolve`.
-Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras.
+**1c. Más formas.** Bordes redondeados en `box`, `cylinder` y `extrude`, `loft` entre perfiles, `sweep` por un camino, perfiles curvos con `smooth` en `extrude` y `revolve`, `extrude` con afinado y torsión, y copias a lo largo de un camino. Antes, `build_geometry` se separa por familia de formas. Cada forma se suma a las herramientas y a la guía del agente en su misma tarea; al final se actualizan los ejemplos de la guía, se recorta y se mide. Ver `docs/stage-1c-plan.md`.
+Listo cuando: el cofre con bordes redondeados, un casco de barco con `loft` y un asa con `sweep`, escritos a mano en JSON, generan mallas cerradas, sin sombras raras. Los mismos pedidos de antes, con el mismo modelo, se comparan con los resultados anteriores.
 
 **2b. Más proveedores.** Modo básico, adaptadores `anthropic` y `claude_code`, servidor MCP.
 Del diseño: opciones de API de Claude y Claude Code en la ventana de conexión.
