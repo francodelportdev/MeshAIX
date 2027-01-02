@@ -1,5 +1,6 @@
 import { useI18n } from "../i18n/I18nContext";
 import type { MessageKey } from "../i18n/languages";
+import { useCanEdit } from "../layout/EditingContext";
 import type { ScenePart, Vector } from "../viewer/scene";
 import { isGroupOnFloor } from "./group";
 import { formatNumber } from "./number";
@@ -118,6 +119,7 @@ export function PlacementSection({
   isHelpOn: boolean;
 }) {
   const { language, t } = useI18n();
+  const canEdit = useCanEdit();
   const { onPreview, onCancel, onCommit } = changes;
   const base = parts.find((other) => other.id === part.follows);
   const scale = part.ownScale * 100;
@@ -188,13 +190,17 @@ export function PlacementSection({
         </div>
       </div>
       <div className="flex gap-2">
-        <button className={BUTTON} disabled={isGroupOnFloor(part, parts)} onClick={onPlaceOnFloor}>
+        <button
+          className={BUTTON}
+          disabled={!canEdit || isGroupOnFloor(part, parts)}
+          onClick={onPlaceOnFloor}
+        >
           {t("placement.floor")}
         </button>
         <button
           className={BUTTON}
           title={t("placement.resetHint")}
-          disabled={!part.isAdjusted}
+          disabled={!canEdit || !part.isAdjusted}
           onClick={onReset}
         >
           {t("placement.reset")}

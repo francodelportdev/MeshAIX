@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EXAMPLES } from "../examples/examples";
 import { useI18n } from "../i18n/I18nContext";
 import { LANGUAGE_NAMES, LANGUAGES } from "../i18n/languages";
+import { useCanEdit } from "../layout/EditingContext";
 import type { Project, RecentProject } from "../project/useProject";
 import { isMac } from "../window/platform";
 
@@ -75,6 +76,7 @@ function RecentItems({
 /** The name of the project, which opens the menu with its file, the examples and the language. */
 export function ProjectMenu({ project }: { project: Project }) {
   const { language, pickLanguage, t } = useI18n();
+  const canEdit = useCanEdit();
   const [isOpen, setIsOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -153,7 +155,9 @@ export function ProjectMenu({ project }: { project: Project }) {
                 key={option}
                 lang={option}
                 aria-pressed={option === language}
-                className={`${ITEM_CLASS} justify-between`}
+                // The names of an example change with it, and that changes the model.
+                disabled={!canEdit}
+                className={`${ITEM_CLASS} justify-between disabled:opacity-50 disabled:hover:bg-transparent`}
                 onClick={() => choose(() => pickLanguage(option))}
               >
                 {LANGUAGE_NAMES[option]}

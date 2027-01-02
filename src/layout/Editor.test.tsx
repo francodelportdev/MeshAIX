@@ -27,6 +27,7 @@ interface Engine {
   openParts: PartSummary[];
   /** Sends a change of the model to the page. */
   show: (update: ModelUpdate) => void;
+  isAgentWorking: boolean;
   isEdited: boolean;
   wouldLose: boolean;
   draft: Draft | null;
@@ -45,6 +46,7 @@ const engine = vi.hoisted((): Engine => ({
   version: 0,
   openParts: [],
   show: () => {},
+  isAgentWorking: false,
   isEdited: false,
   wouldLose: false,
   draft: null,
@@ -62,11 +64,19 @@ const NO_FILE: ProjectStatus = {
 };
 
 vi.mock("../viewer/Viewer", () => ({
-  Viewer: ({ transform: { parts }, openedModels, onSelect }: ComponentProps<typeof Viewer>) => (
-    <button data-testid="viewer" onClick={() => onSelect(parts[3].id)}>
-      {openedModels}
-    </button>
-  ),
+  Viewer: ({ transform, openedModels, onSelect }: ComponentProps<typeof Viewer>) => {
+    const { id } = transform.parts[3] ?? {};
+    return (
+      <button
+        data-testid="viewer"
+        onClick={() => onSelect(id)}
+        onDrag={() => transform.preview(id, { scale: 150 })}
+        onDragEnd={transform.release}
+      >
+        {openedModels}
+      </button>
+    );
+  },
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: engine.invoke,
@@ -134,7 +144,8 @@ function finishRequest(
 ): Promise<void> {
   const order = parts.map((part) => part.part_id);
   engine.version += 1;
-  engine.show({ version: engine.version, kind, parts, order, ...steps });
+  const is_agent_working = engine.isAgentWorking;
+  engine.show({ version: engine.version, kind, parts, order, ...steps, is_agent_working });
   outcome.answer({ Ok: engine.version });
   return Promise.resolve();
 }
@@ -147,7 +158,8 @@ function answer(command: string, payload: Payload): Promise<unknown> {
     const { version, openParts: parts } = engine;
     const order = parts.map((part) => part.part_id);
     engine.show = updates.answer;
-    engine.show({ version, kind: "whole", parts, order, ...noSteps });
+    const is_agent_working = engine.isAgentWorking;
+    engine.show({ version, kind: "whole", parts, order, ...noSteps, is_agent_working });
     return Promise.resolve();
   }
   if (engine.isBroken) {
@@ -218,10 +230,12 @@ describe("editor", () => {
     engine.version = 0;
     engine.openParts = [];
     engine.isEdited = false;
+    engine.isAgentWorking = false;
     engine.wouldLose = false;
     engine.draft = null;
     engine.refusals = [];
     engine.invoke.mockReset().mockImplementation((command: string, payload: Payload) => {
+      if (command === "preview_transform") return Promise.resolve([]);
       if (command === "part_mesh") return Promise.resolve(new ArrayBuffer(1));
       return answerAboutProject(command, payload) ?? answer(command, payload);
     });
@@ -749,5 +763,141 @@ describe("editor", () => {
     fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(requests("discard_draft")).toHaveLength(1);
+  });
+
+  describe("while the agent works", () => {
+    const NOTICE = "El agente está trabajando. Podrás editar cuando termine.";
+    let order: string[] = [];
+
+    /** Starts or ends the work of the agent, which changes no part. */
+    const setWorking = (isWorking: boolean) =>
+      finish(() => {
+        engine.isAgentWorking = isWorking;
+        engine.version += 1;
+        engine.show({
+          version: engine.version,
+          kind: "change",
+          parts: [],
+          order,
+          can_undo: true,
+          can_redo: true,
+          is_agent_working: isWorking,
+        });
+      });
+
+    /** Opens the example with the lid selected, and something to undo. */
+    const openLid = async () => {
+      openEditor();
+      await screen.findByText("Tapa");
+      const [[, { model }]] = requests("open_parts") as [string, Payload][];
+      const { parts } = JSON.parse(model.request) as { parts: unknown[] };
+      order = parts.map((_, index) => `part_${engine.models}_${index}`);
+      await setWorking(false);
+      fireEvent.click(screen.getByTestId("viewer"));
+      engine.invoke.mockClear();
+    };
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+    const nameField = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Nombre" });
+    const roughness = () => screen.getByRole<HTMLInputElement>("slider", { name: "Rugosidad" });
+    const changes = () =>
+      ["edit_scene", "undo", "redo", "open_parts"].flatMap((command) => requests(command));
+
+    it("blocks what changes the model and says why, until it ends", async () => {
+      await openLid();
+      for (const isWorking of [true, false]) {
+        await setWorking(isWorking);
+        expect(screen.queryByText(NOTICE) !== null).toBe(isWorking);
+        expect(nameField().readOnly).toBe(isWorking);
+        expect(roughness().disabled).toBe(isWorking);
+        for (const name of ["Deshacer", "Rehacer", "Eliminar pieza", "Mate", "Ocultar"]) {
+          expect(button(name).disabled, name).toBe(isWorking);
+        }
+        expect(button("Ocultar: Tapa").ariaDisabled).toBe(String(isWorking));
+        fireEvent.click(button("Cofre del tesoro"));
+        expect(button("English").disabled).toBe(isWorking);
+        fireEvent.keyDown(button("English"), { key: "Escape" });
+      }
+      expect(changes()).toEqual([]);
+    });
+
+    it("ignores the shortcuts, but still selects", async () => {
+      await openLid();
+      await setWorking(true);
+      fireEvent.keyDown(document.body, { key: "Delete" });
+      fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+      fireEvent.keyDown(document.body, { key: "z", ctrlKey: true, shiftKey: true });
+      fireEvent.click(button("Ocultar: Tapa"));
+      expect(changes()).toEqual([]);
+      fireEvent.click(screen.getByTitle("Cuerpo"));
+      expect(nameField().value).toBe("Cuerpo");
+      await setWorking(false);
+      await finish(() => fireEvent.keyDown(document.body, { key: "z", ctrlKey: true }));
+      expect(requests("undo")).toHaveLength(1);
+    });
+
+    it("drops what was not confirmed when it starts", async () => {
+      await openLid();
+      act(() => nameField().focus());
+      fireEvent.change(nameField(), { target: { value: "Techo" } });
+      const before = roughness().value;
+      fireEvent.change(roughness(), { target: { value: "90" } });
+      const scale = () => screen.getByRole<HTMLInputElement>("slider", { name: "Escala" });
+      fireEvent.drag(screen.getByTestId("viewer"));
+      expect([roughness().value, scale().value]).toEqual(["90", "150"]);
+
+      await setWorking(true);
+      expect(nameField().value).toBe("Tapa");
+      expect([roughness().value, scale().value]).toEqual([before, "100"]);
+
+      await setWorking(false);
+      // The user lets go of everything after the agent ends.
+      fireEvent.dragEnd(screen.getByTestId("viewer"));
+      fireEvent.pointerUp(window);
+      act(() => nameField().blur());
+      expect(nameField().value).toBe("Tapa");
+      expect([roughness().value, scale().value]).toEqual([before, "100"]);
+      const edits = requests("edit_scene");
+      expect(edits).toEqual([]);
+    });
+
+    it("gives back the value of a field that is confirmed too late", async () => {
+      await openLid();
+      engine.invoke.mockImplementationOnce((_, { outcome }) => {
+        outcome.answer({ Err: { code: "agent_working", detail: "working" } });
+        return Promise.resolve();
+      });
+      act(() => nameField().focus());
+      fireEvent.change(nameField(), { target: { value: "Techo" } });
+      await finish(() => nameField().blur());
+      expect(requests("edit_scene")).toHaveLength(1);
+      expect(nameField().value).toBe("Tapa");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("is still blocked if the page loads again, and goes back to normal when it ends", async () => {
+      await openLid();
+      cleanup();
+      engine.isAgentWorking = true;
+      order = ["part_mine"];
+      engine.openParts = [summarize("part_mine", "Mi pieza")];
+      openEditor();
+      fireEvent.click(await screen.findByTitle("Mi pieza"));
+      expect(screen.getByText(NOTICE)).toBeDefined();
+      expect(nameField().readOnly).toBe(true);
+      await setWorking(false);
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      expect(nameField().readOnly).toBe(false);
+      expect(requests("open_parts")).toEqual([]);
+    });
+
+    it("explains why another project does not open", async () => {
+      await openLid();
+      await setWorking(true);
+      engine.refusals = ["agent_working"];
+      fireEvent.click(button("Cofre del tesoro"));
+      await finish(() => fireEvent.click(button("Nuevo")));
+      expect(screen.getByRole("alert").textContent).toContain("Espera a que termine");
+      expect(screen.getByText("Tapa")).toBeDefined();
+    });
   });
 });

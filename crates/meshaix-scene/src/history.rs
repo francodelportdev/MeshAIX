@@ -19,6 +19,11 @@ impl History {
         self.work_start = Some(before);
     }
 
+    /// Tells whether the changes are being joined in one step.
+    pub fn is_working(&self) -> bool {
+        self.work_start.is_some()
+    }
+
     /// Gives the model before the work, which is not a step yet.
     pub fn end_work(&mut self) -> Option<Scene> {
         self.work_start.take()

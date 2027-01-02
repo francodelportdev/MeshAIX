@@ -55,22 +55,32 @@ fn tells_every_change_once_in_order_whoever_makes_it() {
     work.edit(Edit::SetParts, create("Agent"), |_| {});
     work.edit(Edit::SetParts, create("Agent 2"), |_| {});
     work.finish(|_| {});
-    assert_eq!(version(|reply| queue.undo(reply)), Some(6));
+    assert_eq!(version(|reply| queue.undo(reply)), Some(7));
 
     let all: Vec<Response> = updates.try_iter().collect();
     let versions: Vec<u64> = all.iter().map(|update| update.version).collect();
-    assert_eq!(versions, [1, 2, 3, 4, 5, 6], "before the answer");
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7], "before the answer");
     let told: Vec<Vec<&str>> = all.iter().map(names).collect();
-    let expected: [&[&str]; 6] = [&["Model"], &["User"], &["Agent"], &["Agent 2"], &[], &[]];
-    assert_eq!(told, expected, "the end tells only the steps");
+    let expected: [&[&str]; 7] = [
+        &["Model"],
+        &["User"],
+        &[],
+        &["Agent"],
+        &["Agent 2"],
+        &[],
+        &[],
+    ];
+    assert_eq!(told, expected, "the start and the end have no parts");
+    let working: Vec<bool> = all.iter().map(|update| update.is_agent_working).collect();
+    assert_eq!(working, [false, false, true, true, true, false, false]);
     assert_eq!(all[0].kind, ChangeKind::Opened);
     assert!(
         all[1..]
             .iter()
             .all(|update| update.kind == ChangeKind::Change)
     );
-    assert!(all[4].can_undo && all[5].can_redo);
-    assert_eq!(all[5].changed.order.len(), 2);
+    assert!(all[5].can_undo && all[6].can_redo);
+    assert_eq!(all[6].changed.order.len(), 2);
 }
 
 #[test]
@@ -107,7 +117,24 @@ fn cancelling_the_agent_tells_how_to_go_back() {
     let updates = watch(&queue);
     let work = queue.start_work(|_| {}).expect("the work");
     version(|reply| work.edit(Edit::SetParts, create("Agent"), reply));
-    assert_eq!(version(|reply| work.cancel(reply)), Some(3));
+    assert_eq!(version(|reply| work.cancel(reply)), Some(4));
     let last = updates.try_iter().last().expect("an update");
-    assert_eq!((last.version, last.changed.order.len()), (3, 1));
+    assert_eq!((last.version, last.changed.order.len()), (4, 1));
+}
+
+#[test]
+fn tells_a_page_that_loads_again_whether_the_agent_works() {
+    let queue = SceneQueue::start().expect("queue");
+    let is_working = || next(&watch(&queue)).is_agent_working;
+    assert!(!is_working());
+    for end in ["finish", "cancel", "fail"] {
+        let work = queue.start_work(|_| {}).expect("the work");
+        assert!(is_working(), "{end}");
+        match end {
+            "finish" => work.finish(|_| {}),
+            "cancel" => work.cancel(|_| {}),
+            _ => drop(work),
+        }
+        assert!(!is_working(), "{end}");
+    }
 }

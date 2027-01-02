@@ -1,7 +1,10 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useCanEdit } from "../layout/EditingContext";
 
 /**
  * A text field that changes the model only when the user confirms, so it is one step to undo.
+ *
+ * What is not confirmed when the agent starts is dropped, as with Escape.
  *
  * Goes in a row that wraps, because its message takes the whole width below.
  */
@@ -29,11 +32,20 @@ export function DraftField({
   onCommit: (text: string) => Promise<string | null>;
 }) {
   const messageId = useId();
+  const canEdit = useCanEdit();
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const isConfirming = useRef(false);
   const isStepping = useRef(false);
   const restRef = useRef<HTMLSpanElement>(null);
+
+  if (!canEdit && (draft !== null || problem !== null)) {
+    setDraft(null);
+    setProblem(null);
+  }
+  useEffect(() => {
+    if (!canEdit) isStepping.current = false;
+  }, [canEdit]);
 
   const commit = async (field: HTMLInputElement) => {
     const wasConfirming = isConfirming.current;
@@ -65,12 +77,13 @@ export function DraftField({
     <>
       <input
         aria-label={label}
+        readOnly={!canEdit}
         aria-invalid={problem !== null}
         aria-describedby={message ? messageId : undefined}
         inputMode={isNumber ? "decimal" : "text"}
         spellCheck={false}
         value={text}
-        className={`h-10 min-w-0 rounded-lg border text-text -outline-offset-2 ${isNumber ? "bg-bg" : "bg-transparent px-2 hover:border-line"} ${problem ? "border-danger" : isNumber ? "border-line" : "border-transparent"} ${className}`}
+        className={`h-10 min-w-0 rounded-lg border -outline-offset-2 text-text read-only:text-muted ${isNumber ? "bg-bg" : "bg-transparent px-2 not-read-only:hover:border-line"} ${problem ? "border-danger" : isNumber ? "border-line" : "border-transparent"} ${className}`}
         onChange={(event) => {
           setDraft(event.target.value);
           setProblem(null);
@@ -89,7 +102,7 @@ export function DraftField({
             setProblem(null);
             onCancel?.();
           }
-          if (onStep && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          if (onStep && canEdit && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
             event.preventDefault();
             step(event.key === "ArrowUp" ? 1 : -1);
           }

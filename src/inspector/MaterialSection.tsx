@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useI18n } from "../i18n/I18nContext";
 import type { MessageKey } from "../i18n/languages";
+import { useCanEdit } from "../layout/EditingContext";
 import type { Material } from "../viewer/scene";
 import { parseColor } from "./color";
 import { ColorPicker } from "./ColorPicker";
@@ -39,6 +40,7 @@ export function MaterialSection({
   onChange: (change: Partial<Material>) => Promise<boolean>;
 }) {
   const { t } = useI18n();
+  const canEdit = useCanEdit();
   const [isPicking, setIsPicking] = useState(false);
   const { color, metallic, roughness } = material;
 
@@ -86,11 +88,12 @@ export function MaterialSection({
           {FINISHES.map(({ label, ...finish }) => (
             <button
               key={label}
+              disabled={!canEdit}
               aria-pressed={
                 toPercent(metallic) === toPercent(finish.metallic) &&
                 toPercent(roughness) === toPercent(finish.roughness)
               }
-              className="h-10 rounded-md text-[13px] font-semibold text-text aria-pressed:bg-accent aria-pressed:text-on-accent"
+              className="h-10 rounded-md text-[13px] font-semibold text-text aria-pressed:bg-accent aria-pressed:text-on-accent disabled:opacity-50"
               onClick={() => void onChange(finish)}
             >
               {t(label)}

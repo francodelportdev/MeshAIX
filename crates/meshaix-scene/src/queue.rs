@@ -21,6 +21,8 @@ pub struct Response {
     pub changed: ChangedParts,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// Tells whether only the agent can change the model from now on.
+    pub is_agent_working: bool,
     /// One more than the one of the change before, so whoever follows the model sees if one is lost.
     pub version: u64,
     pub kind: ChangeKind,
@@ -322,20 +324,26 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
             Job::StartWork(started) => {
                 let before = lock(scene).clone();
                 history.start_work(before.clone());
+                version += 1;
+                if let Some(watcher) = &watcher {
+                    let changed = before.report_changes(&before, &[], Vec::new());
+                    let kind = ChangeKind::Change;
+                    watcher(describe(changed, &history, version, kind, before.clone()));
+                }
                 started(before);
                 continue;
             }
             Job::Watch(new) => {
                 let scene = lock(scene).clone();
                 let every_part: Vec<usize> = (0..scene.parts().len()).collect();
-                new(Response {
-                    changed: scene.report_changes(&Scene::default(), &every_part, Vec::new()),
-                    can_undo: history.can_undo(),
-                    can_redo: history.can_redo(),
+                let changed = scene.report_changes(&Scene::default(), &every_part, Vec::new());
+                new(describe(
+                    changed,
+                    &history,
                     version,
-                    kind: ChangeKind::Whole,
+                    ChangeKind::Whole,
                     scene,
-                });
+                ));
                 watcher = Some(new);
                 continue;
             }
@@ -351,22 +359,34 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
         }
         let outcome = outcome.map(|changed| {
             version += 1;
-            Response {
-                changed,
-                can_undo: history.can_undo(),
-                can_redo: history.can_redo(),
-                version,
-                kind: match request.action {
-                    Action::Open(_) | Action::OpenSaved(..) => ChangeKind::Opened,
-                    _ => ChangeKind::Change,
-                },
-                scene: lock(scene).clone(),
-            }
+            let kind = match request.action {
+                Action::Open(_) | Action::OpenSaved(..) => ChangeKind::Opened,
+                _ => ChangeKind::Change,
+            };
+            describe(changed, &history, version, kind, lock(scene).clone())
         });
         if let (Some(watcher), Ok(response)) = (&watcher, &outcome) {
             watcher(response.clone());
         }
         (request.reply)(outcome);
+    }
+}
+
+fn describe(
+    changed: ChangedParts,
+    history: &History,
+    version: u64,
+    kind: ChangeKind,
+    scene: Scene,
+) -> Response {
+    Response {
+        changed,
+        can_undo: history.can_undo(),
+        can_redo: history.can_redo(),
+        is_agent_working: history.is_working(),
+        version,
+        kind,
+        scene,
     }
 }
 

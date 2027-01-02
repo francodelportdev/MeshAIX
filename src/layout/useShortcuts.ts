@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { isMac } from "../window/platform";
 
-function isField(target: EventTarget | null): target is HTMLElement {
+/** Tells whether something takes the text that the user types. */
+export function isField(target: EventTarget | null): target is HTMLElement {
   return (
     target instanceof HTMLElement &&
     (target.isContentEditable || target.matches("input:not([type=range]), textarea, select"))

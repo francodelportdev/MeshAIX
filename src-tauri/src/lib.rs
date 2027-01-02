@@ -1,4 +1,5 @@
 mod crash;
+mod ending;
 mod failure;
 mod keeper;
 mod project;
@@ -10,6 +11,7 @@ mod window;
 use std::sync::Arc;
 
 use crash::CrashRecord;
+use ending::Ending;
 use keeper::Keeper;
 use meshaix_scene::SceneQueue;
 use project::PickedFile;
@@ -56,12 +58,14 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while starting tauri application");
-    let record = start_crash_record(&app);
+    let ending = Ending::new(app.handle().clone(), start_crash_record(&app));
+    #[cfg(unix)]
+    ending::follow_signals(app.handle());
+    #[cfg(target_os = "linux")]
+    ending::follow_display(&ending);
     app.run(move |_, event| {
-        if let (RunEvent::Exit, Some(record)) = (event, &record)
-            && let Err(error) = record.close()
-        {
-            eprintln!("could not delete the crash record: {error}");
+        if let RunEvent::Exit = event {
+            ending.finish();
         }
     });
 }

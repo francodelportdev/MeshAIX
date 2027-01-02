@@ -20,6 +20,9 @@ meshaix-project = { path = "../crates/meshaix-project" }
 meshaix-scene = { path = "../crates/meshaix-scene" }
 tauri-plugin-dialog = "2"
 
+[target.'cfg(unix)'.dependencies]
+tokio = { version = "1", features = ["signal"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # Same version as Tauri uses.
 gtk = "0.19"

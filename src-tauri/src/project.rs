@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use meshaix_project::{DraftSummary, Session, Source, Status};
@@ -301,6 +302,20 @@ pub fn settle(queue: &SceneQueue, keeper: &Keeper, done: impl FnOnce(bool) + Sen
     let keeper = keeper.clone();
     queue.cancel_opening();
     queue.after_pending(move || keeper.run(move |session| done(would_lose(session))));
+}
+
+/// Waits until every change is written, or until `patience` ends. Tells whether all of them are.
+///
+/// It does not wait for a project that is opening: it cancels it.
+pub fn finish_pending(queue: &SceneQueue, keeper: &Keeper, patience: Duration) -> bool {
+    let (done, written) = mpsc::channel();
+    let keeper = keeper.clone();
+    queue.cancel_opening();
+    queue.after_pending(move || {
+        // Dropping the sender is what wakes the one who waits.
+        keeper.run(move |_| drop(done));
+    });
+    written.recv_timeout(patience) == Err::<(), _>(RecvTimeoutError::Disconnected)
 }
 
 fn close(window: &Window) {

@@ -2,6 +2,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useI18n } from "../i18n/I18nContext";
 import type { ScenePart } from "../viewer/scene";
+import { useCanEdit } from "./EditingContext";
 
 interface PartActions {
   onSelect: (partId: string) => void;
@@ -24,6 +25,7 @@ function PartRow({
   isReachable: boolean;
 }) {
   const { t } = useI18n();
+  const canEdit = useCanEdit();
   const rowRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (isSelected) rowRef.current?.scrollIntoView({ block: "nearest" });
@@ -66,8 +68,12 @@ function PartRow({
         aria-label={action}
         title={action}
         tabIndex={tabIndex}
-        className="grid h-full w-11 shrink-0 place-items-center rounded-lg text-muted -outline-offset-2 hover:text-text"
-        onClick={() => onSetVisibility(id, !isVisible)}
+        // Without `disabled`, the arrows still go down this column.
+        aria-disabled={!canEdit}
+        className="grid h-full w-11 shrink-0 place-items-center rounded-lg text-muted -outline-offset-2 not-aria-disabled:hover:text-text aria-disabled:opacity-40"
+        onClick={() => {
+          if (canEdit) onSetVisibility(id, !isVisible);
+        }}
       >
         <Icon size={18} aria-hidden="true" />
       </button>

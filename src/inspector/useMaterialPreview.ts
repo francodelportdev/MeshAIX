@@ -16,6 +16,8 @@ export interface MaterialPreview {
   preview: (partId: string, change: Partial<Material>) => void;
   /** Changes the model to what is shown, as one step to undo. Without a preview, does nothing. */
   commit: () => void;
+  /** Goes back to the model as it is. */
+  cancel: () => void;
 }
 
 /** Shows a material while the user drags a control, before the engine knows about it. */
@@ -39,6 +41,11 @@ export function useMaterialPreview(parts: ScenePart[], edit: SceneView["edit"]):
     );
   }, [edit]);
 
+  const cancel = useCallback(() => {
+    uncommitted.current = null;
+    setTried(null);
+  }, []);
+
   const shown = useMemo(
     () =>
       parts.map((part) =>
@@ -48,5 +55,5 @@ export function useMaterialPreview(parts: ScenePart[], edit: SceneView["edit"]):
       ),
     [parts, tried],
   );
-  return { tried, parts: shown, preview, commit };
+  return { tried, parts: shown, preview, commit, cancel };
 }
