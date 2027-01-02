@@ -10,7 +10,9 @@ use crate::numbers::{read_axes, read_number};
 const EXAMPLE: &str =
     r#"{ "parts": [{ "name": "Seat", "shape": { "op": "box", "size": [1.4, 0.4, 0.05] } }] }"#;
 const COPY_EXAMPLE: &str = r#"{ "name": "Right side", "same_as": "left-side", "mirror": "x", "place": { "on": "ground" } }"#;
-const FIELDS: [&str; 6] = ["part_id", "name", "shape", "same_as", "mirror", "place"];
+const FIELDS: [&str; 7] = [
+    "part_id", "name", "shape", "same_as", "mirror", "place", "material",
+];
 
 const TRANSFORM_EXAMPLE: &str =
     r#"{ "part_id": "seat", "position": [1, 0, 0], "rotation": [0, 0, 45], "scale": 150 }"#;
@@ -108,6 +110,8 @@ pub struct Change<'a> {
     pub mirror: Option<&'a Value>,
     /// Null to stop following another part.
     pub place: Option<&'a Value>,
+    /// What is missing in it stays as it was.
+    pub material: Option<&'a Value>,
     index: usize,
 }
 
@@ -187,6 +191,7 @@ fn read_change(index: usize, item: &Value) -> Result<Change<'_>, SceneError> {
         same_as,
         mirror: fields.get("mirror"),
         place: fields.get("place"),
+        material: fields.get("material"),
         index,
     };
     if let Some(unknown) = fields.keys().find(|name| !FIELDS.contains(&name.as_str())) {
@@ -210,8 +215,8 @@ fn read_change(index: usize, item: &Value) -> Result<Change<'_>, SceneError> {
             "shape: missing field. Example: {EXAMPLE}. \
              To copy another part, use \"same_as\": {COPY_EXAMPLE}"
         ))),
-        Target::Existing(_) if !has_form && change.place.is_none() => {
-            Err(change.error("needs \"shape\", \"same_as\" or \"place\"".to_owned()))
+        Target::Existing(_) if !has_form && change.place.is_none() && change.material.is_none() => {
+            Err(change.error("needs \"shape\", \"same_as\", \"place\" or \"material\"".to_owned()))
         }
         _ => Ok(change),
     }

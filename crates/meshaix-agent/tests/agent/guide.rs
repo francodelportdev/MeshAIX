@@ -1,6 +1,6 @@
 use meshaix_agent::{GUIDE, definitions, run_tool};
 use meshaix_geometry::read_shape;
-use meshaix_scene::{Scene, SceneQueue};
+use meshaix_scene::{Material, Scene, SceneQueue};
 use serde_json::{Value, json};
 
 use crate::client::wait;
@@ -99,16 +99,47 @@ fn names_only_operations_that_exist() {
 #[test]
 fn examples_build_without_warnings() {
     let examples = examples();
-    assert_eq!(examples.len(), 2);
-    for example in examples {
+    let [bench, clock_body, clock_details] = &examples[..] else {
+        panic!("a bench, and a clock in two passes");
+    };
+    for passes in [vec![bench], vec![clock_body, clock_details]] {
         let mut scene = Scene::default();
-        scene
-            .set_parts(&example.to_string())
-            .expect("a valid example");
-        assert_eq!(scene.warnings(), []);
+        for pass in passes {
+            scene.set_parts(&pass.to_string()).expect("a valid pass");
+            assert_eq!(scene.warnings(), []);
+        }
         let floor = scene.parts().iter().map(|part| part.bounds().min[2]);
         assert!(floor.fold(f64::INFINITY, f64::min).abs() < 1e-6);
+        let gray = Material::default();
+        assert!(scene.parts().iter().all(|part| part.material != gray));
     }
+}
+
+#[test]
+fn short_recipes_build_what_they_say() {
+    let recipes: Vec<Value> = blocks()
+        .into_iter()
+        .filter(|block| block["op"].is_string())
+        .collect();
+    let mut scene = Scene::default();
+    let names = ["Groove", "Body", "Sheet", "Circle", "Turns"];
+    assert_eq!(recipes.len(), names.len());
+    for (name, recipe) in names.iter().zip(&recipes) {
+        let parts = json!({ "parts": [{ "name": name, "shape": recipe }] });
+        scene.set_parts(&parts.to_string()).expect(name);
+    }
+    let size = |name: &str| {
+        let bounds = scene.find(name).expect("a part").bounds();
+        [0, 1, 2].map(|axis| ((bounds.max[axis] - bounds.min[axis]) * 1e3).round())
+    };
+    assert_eq!(size("groove"), [500.0, 40.0, 200.0]);
+    assert_eq!(size("body"), [180.0, 160.0, 200.0]);
+    let [length, _, height] = size("sheet");
+    assert_eq!((length, height), (500.0, 150.0));
+    let [width, depth, height] = size("circle");
+    assert_eq!((width, depth), (height, 10.0));
+    let turns = scene.find("turns").expect("the turns");
+    assert!(turns.mesh.indices.len() / 3 < 10_000);
 }
 
 #[test]

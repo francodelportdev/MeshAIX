@@ -245,7 +245,7 @@ fn explains_what_is_wrong_with_a_request() {
         ),
         (
             r#"{ "parts": [{ "name": "A", "colour": 1 }] }"#,
-            "parts[0] \"A\": colour: unknown field, use only: part_id, name, shape, same_as, mirror, place",
+            "parts[0] \"A\": colour: unknown field, use only: part_id, name, shape, same_as, mirror, place, material",
         ),
         (
             r#"{ "parts": [{ "name": "A", "shape": 1 }] }"#,
@@ -255,6 +255,70 @@ fn explains_what_is_wrong_with_a_request() {
     for (request, problem) in cases {
         let message = error(&mut table(), request);
         assert!(message.starts_with(problem), "{message}");
+    }
+}
+
+#[test]
+fn creates_and_paints_in_one_step() {
+    let mut scene = Scene::default();
+    let parts = format!(
+        r##"{{ "parts": [
+            {{ "name": "A", "shape": {BOX}, "material": {{ "color": "#8A5A33", "roughness": 0.8 }} }},
+            {{ "name": "B", "same_as": "a" }}
+        ] }}"##
+    );
+    scene.set_parts(&parts).expect("parts");
+    let materials = |scene: &Scene| -> Vec<(String, f64, f64)> {
+        let values = scene.parts().iter().map(|part| part.material.clone());
+        values
+            .map(|value| (value.color, value.metallic, value.roughness))
+            .collect()
+    };
+    let gray = ("#cccccc".to_owned(), 0.0, 0.5);
+    assert_eq!(
+        materials(&scene),
+        [("#8a5a33".to_owned(), 0.0, 0.8), gray.clone()]
+    );
+
+    let mesh = scene.parts()[0].mesh.clone();
+    let repaint = r#"{ "parts": [{ "part_id": "a", "material": { "metallic": 1 } }] }"#;
+    let changed = scene.set_parts(repaint).expect("another material");
+    assert_eq!(changed.parts.len(), 1);
+    assert_eq!(
+        materials(&scene),
+        [("#8a5a33".to_owned(), 1.0, 0.8), gray.clone()]
+    );
+    assert!(Arc::ptr_eq(&mesh, &scene.parts()[0].mesh));
+
+    scene.set_parts(&change("a", BOX)).expect("the same recipe");
+    assert_eq!(materials(&scene)[0].1, 1.0);
+}
+
+#[test]
+fn a_wrong_material_changes_nothing() {
+    let cases = [
+        ("3", "material: must be an object such as"),
+        ("{}", "material: must be an object such as"),
+        (
+            r#"{ "colour": "red" }"#,
+            "material.colour: unknown field, use only: color, metallic, roughness",
+        ),
+        (r#"{ "color": "red" }"#, "material.color: must be a color"),
+        (r#"{ "roughness": 2 }"#, "material.roughness: "),
+    ];
+    for (material, problem) in cases {
+        let mut scene = table();
+        let before = scene.clone();
+        let request = format!(
+            r#"{{ "parts": [
+                {{ "name": "New", "shape": {BOX} }},
+                {{ "part_id": "leg-1", "material": {material} }}
+            ] }}"#
+        );
+        let message = error(&mut scene, &request);
+        let start = format!("parts[1] \"leg-1\": {problem}");
+        assert!(message.starts_with(&start), "{message}");
+        assert_unchanged(&before, &scene);
     }
 }
 
