@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use meshaix_agent::{Client, Connection, Ending, definitions, one_line, run_request};
+use meshaix_agent::{
+    Client, Connection, Ending, Event, Memory, definitions, one_line, run_request,
+};
 use meshaix_project::save_project;
 use meshaix_scene::SceneQueue;
 use options::{Options, read_options};
@@ -120,13 +122,15 @@ async fn run_one(
     if let Some(example) = &request.start {
         open_example(&queue, example, options.language).await?;
     }
-    let before = queue.scene().to_saved();
+    let memory = Memory::default();
     let asked = meshaix_agent::Request {
         text: request.texts.get(options.language),
         selected_part: None,
+        memory: &memory,
     };
     let start = Instant::now();
-    let run = run_request(client, &queue, asked, options.limits, pending(), |step| {
+    let run = run_request(client, &queue, asked, options.limits, pending(), |event| {
+        let Event::Step(step) = event else { return };
         let result = step.problem.unwrap_or("done");
         println!(
             "  {}. {}: {}",
@@ -138,7 +142,6 @@ async fn run_one(
     .await?;
     Ok(Outcome {
         request,
-        has_changed: run.result.scene.to_saved() != before,
         run,
         time: start.elapsed(),
     })

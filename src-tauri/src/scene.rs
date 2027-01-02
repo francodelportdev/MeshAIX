@@ -8,6 +8,7 @@ use serde_json::Value;
 use tauri::State;
 use tauri::ipc::{self, Channel};
 
+use crate::chat::Chat;
 use crate::failure::Failure;
 use crate::keeper::Keeper;
 
@@ -52,17 +53,19 @@ pub fn send_changes(queue: &SceneQueue, updates: Channel<Response>) {
 pub fn open_parts(
     queue: State<'_, SceneQueue>,
     keeper: State<'_, Keeper>,
+    chat: State<'_, Chat>,
     model: NewModel,
     since: Checkpoint,
     outcome: Channel<Outcome>,
 ) {
-    show_new(&queue, &keeper, model, since, outcome);
+    show_new(&queue, &keeper, &chat, model, since, outcome);
 }
 
 /// Builds a model that does not come from a file, and follows it if it opens.
 pub fn show_new(
     queue: &SceneQueue,
     keeper: &Keeper,
+    chat: &Chat,
     model: NewModel,
     since: Checkpoint,
     outcome: Channel<Outcome>,
@@ -72,10 +75,11 @@ pub fn show_new(
         materials: model.materials,
         names: model.names,
     };
-    let keeper = keeper.clone();
+    let (keeper, chat) = (keeper.clone(), chat.clone());
     queue.open(request, since, move |result| {
         if let Ok(response) = &result {
             keeper.open(Source::named(Some(model.name)), response.scene.clone());
+            chat.clear();
         }
         send(
             &outcome,

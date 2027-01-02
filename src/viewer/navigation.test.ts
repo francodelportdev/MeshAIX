@@ -103,7 +103,7 @@ describe("navigation", () => {
     expect(camera.position.distanceTo(center)).toBeLessThan(1);
     expect(center.sub(camera.position).normalize().distanceTo(direction)).toBeCloseTo(0);
     const framed = camera.position.clone();
-    navigation.handleResize();
+    navigation.keepFramed();
     expect(camera.position).toEqual(framed);
   });
 
@@ -126,7 +126,7 @@ describe("navigation", () => {
   it("keeps a view the user moved when the window changes its size", () => {
     navigation.zoomIn();
     const moved = camera.position.clone();
-    navigation.handleResize();
+    navigation.keepFramed();
     expect(camera.position).toEqual(moved);
   });
 });

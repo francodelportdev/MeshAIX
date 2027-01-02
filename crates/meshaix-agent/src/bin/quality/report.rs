@@ -10,8 +10,6 @@ use crate::requests::Request;
 pub struct Outcome {
     pub request: &'static Request,
     pub run: Run,
-    /// Tells whether the model is another one after the request.
-    pub has_changed: bool,
     pub time: Duration,
 }
 
@@ -37,7 +35,7 @@ impl Outcome {
         if self.scene().parts().is_empty() {
             return "Empty model".to_owned();
         }
-        if !self.has_changed {
+        if self.run.changes.is_empty() {
             return "Nothing changed".to_owned();
         }
         if self.count_floating() > 0 {

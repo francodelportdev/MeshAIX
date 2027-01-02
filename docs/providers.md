@@ -1,6 +1,6 @@
 # Providers
 
-MeshAIX can use any model with the chat format of OpenAI and tools. The app keeps the connections and tests them. The chat that uses them is not ready yet: for now, a terminal command measures how well a model builds.
+MeshAIX can use any model with the chat format of OpenAI and tools. The app keeps the connections, tests them and uses the chosen one in the chat. A terminal command measures how well a model builds.
 
 ## Connect a model
 
@@ -18,7 +18,8 @@ They were checked on 2027-01-02. To add one, add a line to `src/connection/servi
 
 - **The key** goes to the keychain of the system, and only to the server it was saved for. Without a keychain, it lasts until the app closes.
 - **The test** sends one short message that asks the model to use a tool. It spends a few tokens, more if the model thinks first. "Show models" spends none.
-- **What is sent:** your messages, and the recipes, names and materials of the parts, only to the address of the connection in use. With a local model, nothing leaves the computer.
+- **Answers arrive in pieces**, with `stream` and `stream_options.include_usage`. DeepSeek, OpenAI and Ollama document both. LM Studio documents only the first, so the tokens may be missing there.
+- **What is sent:** your messages, with a short list of the earlier ones, and the recipes, names and materials of the parts, only to the address of the connection in use. With a local model, nothing leaves the computer.
 - **Cloud models of Ollama** have `cloud` at the end of their name and run on the internet, although the address is local. The window warns about it. A copy with another name cannot be recognized.
 
 ## Measure a model

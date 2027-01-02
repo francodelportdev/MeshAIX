@@ -3,10 +3,26 @@ import { BUTTON_CLASS } from "./buttons";
 import { Dialog } from "./Dialog";
 import type { Project } from "./useProject";
 
-/** Asks before losing changes, and offers the ones that a crash left. */
+/** Asks before losing changes or the work of the agent, and offers the ones that a crash left. */
 export function ProjectDialogs({ project }: { project: Project }) {
   const { language, t } = useI18n();
-  const { leaving, draft, status } = project;
+  const { leaving, interrupting, draft, status } = project;
+  if (interrupting) {
+    return (
+      <Dialog
+        title={t("interrupt.title")}
+        text={t("interrupt.text")}
+        onClose={() => interrupting.answer(false)}
+      >
+        <button className={BUTTON_CLASS.main} onClick={() => interrupting.answer(false)}>
+          {t("interrupt.keep")}
+        </button>
+        <button className={BUTTON_CLASS.other} onClick={() => interrupting.answer(true)}>
+          {t("interrupt.cancel")}
+        </button>
+      </Dialog>
+    );
+  }
   if (leaving) {
     const text = t(status.has_file ? "leave.text" : "leave.textNoFile");
     return (

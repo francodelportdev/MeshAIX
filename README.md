@@ -6,7 +6,7 @@ A desktop app to create 3D models for video games by talking to an AI agent. It 
 
 ![The editor with a treasure chest made of ten parts](docs/screenshot.png)
 
-**It is still in development, and the agent is not ready yet.** For now you can open the examples, change their parts by hand, save and open projects, and connect a model for when it arrives. [SPEC.md](SPEC.md), in Spanish, has the plan.
+**It is still in development.** You can connect a model, ask it for a 3D model in the chat, change the parts by hand, open the examples, and save and open projects. How well the agent builds is still being measured. [SPEC.md](SPEC.md), in Spanish, has the plan.
 
 ## Installation
 

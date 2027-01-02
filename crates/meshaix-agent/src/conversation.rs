@@ -2,12 +2,15 @@ use std::future::poll_fn;
 use std::pin::pin;
 use std::task::Poll;
 
-use meshaix_scene::{Response, Scene, SceneError, SceneQueue, Work};
+use meshaix_scene::{PartChanges, Response, Scene, SceneError, SceneQueue, Work};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use crate::client::{Answer, Client, ProviderError, Usage, estimate_tokens};
+use crate::activity::{Activity, ActivityKind};
+use crate::check::explain;
+use crate::client::{Answer, Client, Piece, ProviderError, Usage, estimate_tokens};
 use crate::guide::GUIDE;
+use crate::memory::Memory;
 use crate::tools::{definitions, run_tool, summarize_scene};
 
 /// Servers stop long before this on their own, and some refuse a number that is too high.
@@ -55,6 +58,8 @@ pub struct Run {
     pub conversation: Conversation,
     /// The model that it left.
     pub result: Response,
+    /// What is different in that model.
+    pub changes: PartChanges,
 }
 
 /// What the user asks for.
@@ -63,6 +68,8 @@ pub struct Request<'a> {
     pub text: &'a str,
     /// The ID of the part that is selected, for when the user says "this".
     pub selected_part: Option<&'a str>,
+    /// What was asked before about the same model.
+    pub memory: &'a Memory,
 }
 
 /// Everything that was said and done in a request.
@@ -73,6 +80,8 @@ pub struct Conversation {
     /// The whole conversation, as it was sent.
     pub messages: Vec<Value>,
     pub usage: Usage,
+    /// Tells whether the last answer was cut, and the server did not say what it used.
+    pub is_usage_cut: bool,
     pub steps: u32,
     /// The tools that failed, with their reason.
     pub problems: Vec<String>,
@@ -85,6 +94,7 @@ impl Conversation {
             "text": request.text,
             // The user may have sent it just after deleting the part.
             "selected_part_id": request.selected_part.filter(|part| scene.find(part).is_some()),
+            "earlier_requests": request.memory.describe(),
             "open_model": summarize_scene(scene)
         });
         self.messages = vec![
@@ -92,6 +102,15 @@ impl Conversation {
             json!({ "role": "user", "content": request.to_string() }),
         ];
     }
+}
+
+/// Something that happened during a request.
+pub enum Event<'a> {
+    /// What the agent is doing now.
+    Doing(Activity),
+    /// The whole text of the answer that is arriving.
+    Text(&'a str),
+    Step(Step<'a>),
 }
 
 /// A tool that just ran.
@@ -111,7 +130,7 @@ pub async fn run_request(
     request: Request<'_>,
     limits: Limits,
     cancel: impl Future<Output = ()>,
-    on_step: impl FnMut(Step),
+    on_event: impl FnMut(Event),
 ) -> Result<Run, SceneError> {
     let (start, started) = oneshot::channel();
     let work = queue.start_work(move |scene| {
@@ -119,11 +138,13 @@ pub async fn run_request(
         let _ = start.send(scene);
     })?;
     let mut conversation = Conversation::default();
+    let mut before = None;
     let ending = {
         let talk = async {
             let scene = started.await.map_err(|_| SceneError::engine_stopped())?;
             conversation.start(request, &scene);
-            Ok(converse(client, &work, &mut conversation, limits, on_step).await)
+            before = Some(scene);
+            Ok(converse(client, &work, &mut conversation, limits, on_event).await)
         };
         stop_when(cancel, talk).await.transpose()?
     };
@@ -137,10 +158,12 @@ pub async fn run_request(
         None => work.cancel(reply),
     }
     let result = outcome.await.map_err(|_| SceneError::engine_stopped())??;
+    let changes = before.map(|before| result.scene.changes_since(&before));
     Ok(Run {
         ending: ending.unwrap_or(Ending::Cancelled),
         conversation,
         result,
+        changes: changes.unwrap_or_default(),
     })
 }
 
@@ -164,7 +187,7 @@ async fn converse(
     work: &Work,
     run: &mut Conversation,
     limits: Limits,
-    mut on_step: impl FnMut(Step),
+    mut on_event: impl FnMut(Event),
 ) -> Ending {
     let tools = definitions();
     let mut next_input = estimate_tokens(&tools.to_string())
@@ -179,12 +202,20 @@ async fn converse(
             return Ending::TokenLimit;
         }
         let max_tokens = (left < LONG_ANSWER).then_some(left);
-        let answer = match client.complete(&run.messages, &tools, max_tokens).await {
+        on_event(Event::Doing(Activity::new(ActivityKind::Thinking)));
+        run.is_usage_cut = true;
+        let mut reporter = Reporter::default();
+        let on_piece = |piece: Piece| reporter.report(&piece, work, &mut on_event);
+        let answer = client.complete(&run.messages, &tools, max_tokens, on_piece);
+        let answer = match answer.await {
             Ok(answer) => answer,
             Err(error) => {
-                return Ending::Provider(error);
+                // A server that refuses charges nothing.
+                run.is_usage_cut = error.status.is_none();
+                return Ending::Provider(explain(client, error).await);
             }
         };
+        run.is_usage_cut = false;
         run.steps += 1;
         run.usage.add(answer.usage);
         run.messages.push(answer.message.clone());
@@ -196,12 +227,14 @@ async fn converse(
         }
         next_input = answer.usage.total();
         for call in &answer.tool_calls {
+            let activity = Activity::of_tool(&call.name, &call.arguments, &work.scene());
+            on_event(Event::Doing(activity));
             let result = run_tool(work, &call.name, &call.arguments).await;
-            on_step(Step {
+            on_event(Event::Step(Step {
                 number: run.steps,
                 tool: &call.name,
                 problem: result.problem.as_deref(),
-            });
+            }));
             let message =
                 json!({ "role": "tool", "tool_call_id": call.id, "content": result.content });
             next_input += estimate_message(&message);
@@ -222,6 +255,33 @@ async fn converse(
         }
     }
     Ending::StepLimit
+}
+
+/// Tells what an answer is doing while it arrives, without repeating it for every word.
+#[derive(Default)]
+struct Reporter {
+    last: Option<Activity>,
+}
+
+impl Reporter {
+    fn report(&mut self, piece: &Piece, work: &Work, on_event: &mut impl FnMut(Event)) {
+        let activity = match piece {
+            Piece::Text(text) => {
+                on_event(Event::Text(text));
+                Activity::new(ActivityKind::Writing)
+            }
+            Piece::Retry => Activity::new(ActivityKind::Retrying),
+            Piece::Tool { name, arguments } => Activity::of_tool(name, arguments, &work.scene()),
+        };
+        let is_known = self.last.as_ref().is_some_and(|last| {
+            // The name of the next part is still being written.
+            *last == activity || (last.kind == activity.kind && activity.part.is_none())
+        });
+        if !is_known {
+            self.last = Some(activity.clone());
+            on_event(Event::Doing(activity));
+        }
+    }
 }
 
 fn find_ending(answer: &Answer, was_limited: bool) -> Option<Ending> {

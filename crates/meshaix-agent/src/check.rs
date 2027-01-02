@@ -30,7 +30,7 @@ fn confirm_tool() -> Value {
 }
 
 /// Each provider refuses a wrong model in its own way, so its list of models tells it better.
-async fn explain(client: &Client, error: ProviderError) -> ProviderError {
+pub(crate) async fn explain(client: &Client, error: ProviderError) -> ProviderError {
     let is_unclear = matches!(error.reason, Reason::WrongAddress | Reason::Other)
         && error.status.is_some_and(is_refusal);
     if !is_unclear {

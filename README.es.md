@@ -6,7 +6,7 @@ App de escritorio para crear modelos 3D para videojuegos hablando con un agente 
 
 ![El editor con un cofre del tesoro de diez piezas](docs/screenshot.png)
 
-**Todavía está en desarrollo, y el agente no está listo.** Por ahora se pueden abrir los ejemplos, cambiar sus piezas a mano, guardar y abrir proyectos, y conectar un modelo para cuando llegue. El plan está en [SPEC.md](SPEC.md).
+**Todavía está en desarrollo.** Se puede conectar un modelo, pedirle un modelo 3D en el chat, cambiar las piezas a mano, abrir los ejemplos, y guardar y abrir proyectos. Todavía se está midiendo qué tan bien arma el agente. El plan está en [SPEC.md](SPEC.md).
 
 ## Instalación
 

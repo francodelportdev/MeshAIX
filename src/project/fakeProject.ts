@@ -10,6 +10,7 @@ export function fakeProject(changes: Partial<Project> = {}): Project {
     isProblemShown: false,
     showProblem: vi.fn(),
     leaving: null,
+    interrupting: null,
     draft: null,
     recoverDraft: vi.fn(),
     discardDraft: vi.fn(),

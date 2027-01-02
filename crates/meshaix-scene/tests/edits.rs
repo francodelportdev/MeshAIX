@@ -163,3 +163,22 @@ fn errors_have_a_code_and_say_how_to_fix_the_request() {
         assert!(message.starts_with(start), "{message}");
     }
 }
+
+#[test]
+fn names_what_changed_but_not_what_only_followed() {
+    let old = open();
+    let mut scene = old.clone();
+    assert!(scene.changes_since(&old).is_empty());
+    let shape = json!({ "op": "box", "size": [2, 2, 2] });
+    let request = json!({ "parts": [
+        { "part_id": "chest", "shape": shape }, { "name": "Foot", "shape": shape }
+    ] });
+    let moved = send(&mut scene, Edit::SetParts, &request);
+    assert!(moved.parts.iter().any(|part| part.alias == "lid"));
+    let changes = scene.changes_since(&old);
+    assert_eq!(changes.changed, ["Chest", "Foot"]);
+    assert!(changes.deleted.is_empty());
+
+    send(&mut scene, Edit::DeletePart, &json!({ "part_id": "chest" }));
+    assert_eq!(scene.changes_since(&old).deleted, ["Chest"]);
+}

@@ -17,6 +17,7 @@ enum Code {
     File(FileErrorCode),
     Connection(ConnectionErrorCode),
     Provider(Reason),
+    Chat(ChatErrorCode),
 }
 
 /// What can go wrong with the saved connections.
@@ -33,7 +34,34 @@ pub enum ConnectionErrorCode {
     CheckCancelled,
 }
 
+/// Why a request ended before the model finished, apart from a problem with the server.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatErrorCode {
+    StepLimit,
+    FailureLimit,
+    TokenLimit,
+    /// The server stopped the answer.
+    Interrupted,
+}
+
 impl Failure {
+    /// For something that cannot be done until the agent ends.
+    pub fn agent_working() -> Self {
+        Self {
+            code: Code::Scene(ErrorCode::AgentWorking),
+            detail: "the agent is working".to_owned(),
+        }
+    }
+
+    /// For a request that did not finish.
+    pub fn chat(code: ChatErrorCode, detail: &str) -> Self {
+        Self {
+            code: Code::Chat(code),
+            detail: detail.to_owned(),
+        }
+    }
+
     /// For a part of the app that is not running anymore.
     pub fn stopped(part: &str) -> Self {
         Self {

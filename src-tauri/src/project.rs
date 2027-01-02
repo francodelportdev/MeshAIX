@@ -13,6 +13,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
+use crate::chat::Chat;
 use crate::failure::Failure;
 use crate::keeper::{Keeper, report};
 use crate::scene::{Outcome, send};
@@ -49,6 +50,8 @@ pub enum Origin {
 /// What the page needs to know before opening another project.
 #[derive(Serialize)]
 pub struct Leaving {
+    /// Nothing else can open until its request ends.
+    pub is_agent_working: bool,
     pub is_lost: bool,
     /// Opening fails if something else was asked after this.
     pub since: Checkpoint,
@@ -85,10 +88,11 @@ pub fn open_project(
     let opening = app.state::<SceneQueue>().start_opening(since);
     let picked = app.state::<PickedFile>().path();
     let shared = keeper.inner().clone();
+    let chat = app.state::<Chat>().inner().clone();
     keeper.run(move |session| match read(session, origin, picked) {
         Ok(project) => {
             let queue = app.state::<SceneQueue>();
-            show(&queue, shared, project, opening, progress, outcome);
+            show(&queue, (shared, chat), project, opening, progress, outcome);
         }
         Err(failure) => send(&outcome, Err(failure)),
     });
@@ -119,7 +123,7 @@ pub fn read(
 /// Builds a project that was read, and follows it if it opens.
 pub fn show(
     queue: &SceneQueue,
-    keeper: Keeper,
+    (keeper, chat): (Keeper, Chat),
     (saved, source): (SavedModel, Source),
     opening: Opening,
     progress: Channel<Progress>,
@@ -132,6 +136,7 @@ pub fn show(
         move |result| match result {
             Ok(response) => {
                 keeper.open(source, response.scene.clone());
+                chat.clear();
                 send(&outcome, Ok(response.version));
             }
             Err(error) => {
@@ -181,7 +186,7 @@ pub async fn pick_project(
     texts: DialogTexts,
 ) -> Result<bool, Failure> {
     let folder = keeper.ask(open_folder).await?;
-    let dialog = file_dialog(&window, &texts, folder);
+    let dialog = file_dialog(&window, &texts, folder, EXTENSION);
     let path = wait_for(|done| dialog.pick_file(done)).await;
     let has_path = path.is_some();
     *picked.0.lock().unwrap_or_else(PoisonError::into_inner) = path;
@@ -203,28 +208,38 @@ pub async fn save_project_as(
     keeper: State<'_, Keeper>,
     texts: DialogTexts,
 ) -> Result<bool, Failure> {
-    let mut folder = keeper.ask(open_folder).await?;
-    let mut name = format!("{}.{EXTENSION}", file_name(&texts.file_name));
-    let path = loop {
-        let dialog = file_dialog(&window, &texts, folder).set_file_name(&name);
-        let Some(path) = wait_for(|done| dialog.save_file(done)).await else {
-            return Ok(false);
-        };
-        let Some(complete) = add_extension(&path) else {
-            break path;
+    let folder = keeper.ask(open_folder).await?;
+    let Some(path) = pick_new_file(&window, &texts, folder, EXTENSION).await else {
+        return Ok(false);
+    };
+    let cleaned = keeper.ask(move |session| session.save_as(&path)).await??;
+    report(cleaned);
+    Ok(true)
+}
+
+/// Lets the user pick where to write a file, and completes its name with the extension.
+pub async fn pick_new_file(
+    window: &WebviewWindow,
+    texts: &DialogTexts,
+    mut folder: Option<PathBuf>,
+    extension: &str,
+) -> Option<PathBuf> {
+    let mut name = format!("{}.{extension}", file_name(&texts.file_name));
+    loop {
+        let dialog = file_dialog(window, texts, folder, extension).set_file_name(&name);
+        let path = wait_for(|done| dialog.save_file(done)).await?;
+        let Some(complete) = add_extension(&path, extension) else {
+            return Some(path);
         };
         if !complete.exists() {
-            break complete;
+            return Some(complete);
         }
         // The dialog asked about replacing another name, so it has to ask again about this one.
         folder = complete.parent().map(Path::to_owned);
         name = complete
             .file_name()
             .map_or(name, |name| name.to_string_lossy().into_owned());
-    };
-    let cleaned = keeper.ask(move |session| session.save_as(&path)).await??;
-    report(cleaned);
-    Ok(true)
+    }
 }
 
 /// Tells whether opening another project would lose something, when every change is done.
@@ -232,12 +247,19 @@ pub async fn save_project_as(
 pub async fn would_lose_changes(
     queue: State<'_, SceneQueue>,
     keeper: State<'_, Keeper>,
+    chat: State<'_, Chat>,
 ) -> Result<Leaving, Failure> {
-    find_losses(&queue, &keeper).await
+    find_losses(&queue, &keeper, &chat).await
 }
 
 /// Waits for the changes, and tells whether another project would take something with it.
-pub async fn find_losses(queue: &SceneQueue, keeper: &Keeper) -> Result<Leaving, Failure> {
+pub async fn find_losses(
+    queue: &SceneQueue,
+    keeper: &Keeper,
+    chat: &Chat,
+) -> Result<Leaving, Failure> {
+    // Before the rest, because a request that ends in the meantime may leave changes to lose.
+    let is_agent_working = chat.is_working();
     // Before waiting, so what arrives in the meantime counts as new.
     let since = queue.checkpoint();
     let (done, mut pending) = async_runtime::channel::<()>(1);
@@ -245,7 +267,11 @@ pub async fn find_losses(queue: &SceneQueue, keeper: &Keeper) -> Result<Leaving,
     queue.after_pending(move || drop(done));
     pending.recv().await;
     let is_lost = keeper.ask(would_lose).await?;
-    Ok(Leaving { is_lost, since })
+    Ok(Leaving {
+        is_agent_working,
+        is_lost,
+        since,
+    })
 }
 
 /// Describes what the app was doing when it closed without warning, if it can be recovered.
@@ -277,7 +303,8 @@ pub async fn close_without_saving(
     Ok(())
 }
 
-/// Closes the window only if nothing would be lost. If not, the page asks.
+/// Closes the window only if nothing would be lost and the agent is not working. If not, the page
+/// asks.
 pub fn check_before_closing(window: &Window, api: &CloseRequestApi) {
     // Without the page nobody could answer. The draft stays, and the app offers it next time.
     if !window.state::<PageReady>().is_ready() {
@@ -285,14 +312,24 @@ pub fn check_before_closing(window: &Window, api: &CloseRequestApi) {
     }
     api.prevent_close();
     let (queue, keeper) = (window.state::<SceneQueue>(), window.state::<Keeper>());
+    if window.state::<Chat>().is_working() {
+        ask_before_closing(window);
+        return;
+    }
     let window = window.clone();
     settle(&queue, &keeper, move |is_lost| {
-        if !is_lost {
+        if is_lost {
+            ask_before_closing(&window);
+        } else {
             close(&window);
-        } else if let Err(error) = window.emit(CLOSE_BLOCKED, ()) {
-            eprintln!("could not ask before closing: {error}");
         }
     });
+}
+
+fn ask_before_closing(window: &Window) {
+    if let Err(error) = window.emit(CLOSE_BLOCKED, ()) {
+        eprintln!("could not ask before closing: {error}");
+    }
 }
 
 /// Waits for the changes, and tells whether closing now would lose something.
@@ -330,7 +367,8 @@ fn would_lose(session: &mut Session) -> bool {
     is_lost
 }
 
-fn open_folder(session: &mut Session) -> Option<PathBuf> {
+/// The folder of the open project, if it has a file.
+pub fn open_folder(session: &mut Session) -> Option<PathBuf> {
     session.path()?.parent().map(Path::to_owned)
 }
 
@@ -338,13 +376,14 @@ fn file_dialog(
     window: &WebviewWindow,
     texts: &DialogTexts,
     folder: Option<PathBuf>,
+    extension: &str,
 ) -> FileDialogBuilder<tauri::Wry> {
     let dialog = window
         .dialog()
         .file()
         .set_parent(window)
         .set_title(&texts.title)
-        .add_filter(&texts.file_type, &[EXTENSION]);
+        .add_filter(&texts.file_type, &[extension]);
     let paths = window.path();
     let usual = || paths.document_dir().or_else(|_| paths.home_dir()).ok();
     match folder.or_else(usual) {
@@ -363,17 +402,17 @@ async fn wait_for(ask: impl FnOnce(Box<dyn FnOnce(Option<FilePath>) + Send>)) ->
     answer.recv().await.flatten()?.into_path().ok()
 }
 
-/// The path with the extension of a project, if it was missing.
-fn add_extension(path: &Path) -> Option<PathBuf> {
+/// The path with its extension, if it was missing.
+fn add_extension(path: &Path, extension: &str) -> Option<PathBuf> {
     let has_it = path
         .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
+        .is_some_and(|found| found.eq_ignore_ascii_case(extension));
     if has_it {
         return None;
     }
     let mut name = path.as_os_str().to_owned();
     name.push(".");
-    name.push(EXTENSION);
+    name.push(extension);
     Some(name.into())
 }
 
@@ -412,7 +451,7 @@ mod tests {
 
     #[test]
     fn adds_the_extension_only_if_it_is_missing() {
-        let complete = |path| add_extension(Path::new(path));
+        let complete = |path| add_extension(Path::new(path), EXTENSION);
         assert_eq!(complete("/a/boat"), Some("/a/boat.meshaix".into()));
         assert_eq!(
             complete("/a/boat v1.2"),

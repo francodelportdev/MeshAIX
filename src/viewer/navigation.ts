@@ -34,7 +34,7 @@ export interface Navigation {
   /** Keeps the limits of the camera right after an edit, without moving it. */
   setParts: (parts: ScenePart[]) => void;
   /** Frames the model again if the user has not moved the view since it was framed. */
-  handleResize: () => void;
+  keepFramed: () => void;
   /** Turns the view a bit. Goes in the loop while the auto-rotation is on. */
   rotate: (seconds: number) => void;
   dispose: () => void;
@@ -179,7 +179,7 @@ export function createNavigation(options: NavigationOptions): Navigation {
       frame(OPENING_DIRECTION);
     },
     setParts,
-    handleResize: () => {
+    keepFramed: () => {
       if (isFramed) fitView();
     },
     rotate: (seconds) => {
