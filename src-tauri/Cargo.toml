@@ -19,6 +19,9 @@ meshaix-geometry = { path = "../crates/meshaix-geometry" }
 meshaix-project = { path = "../crates/meshaix-project" }
 meshaix-scene = { path = "../crates/meshaix-scene" }
 tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["rt"] }
+keyring = "4"
+meshaix-agent = { path = "../crates/meshaix-agent" }
 
 [target.'cfg(unix)'.dependencies]
 tokio = { version = "1", features = ["signal"] }

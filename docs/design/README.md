@@ -214,12 +214,18 @@ The `?` button shows one short note per open section. The choice is remembered.
 
 ## Connect model dialog
 
-Title "Connect your model". Four options in a 2×2 grid: OpenAI-compatible API, Claude API, local model, Claude Code.
+Title "Connect your model". It opens from the header, with a button that has the name of the connection in use, or "Connect a model". Under 1024px it shows only its icon.
+
+With saved connections, it starts with their list: one is picked, and each one can be edited or deleted. Deleting asks in the same row, because the key goes too. If the one in use is deleted, none is picked in its place. Without connections, it starts with the form.
+
+Four options in a 2×2 grid: OpenAI-compatible API, Claude API, local model, Claude Code. The Claude ones arrive in stage 2b.
 
 - API and local options ask for name, address, model and key. Templates fill in the address; an empty one takes any other service.
-- The key field is masked and says it stays on this computer. Local models do not require a key. Claude Code asks for nothing.
-- A note says what is sent to the provider: messages, recipes, part and texture names, and previews if the model accepts images.
-- "Test connection" shows one of: works fully, works in basic mode, does not work and why.
+- "Show models" brings the list of the service, which is filtered while typing. The name can always be written by hand.
+- The key field is masked and says it stays on this computer. A saved key is never shown: the form says where it is, and lets the user replace or delete it. If the address changes to another server, it asks for another key. Without a keychain, a notice says that the key lasts until the app closes. Local models do not require a key. Claude Code asks for nothing.
+- A note says what is sent and to whom: messages, recipes, part and texture names, and previews if the model accepts images. It does not mention textures or previews until they exist. With a local model, it says that nothing leaves the computer, except for the cloud models of Ollama, which run on the internet.
+- "Test connection" shows one of: works fully, works in basic mode, does not work, why and what to do. Before it, a line warns that it spends a few tokens. It can be stopped, and changing a field drops its result.
+- Save is the main button, and Enter does the same. The buttons stay in view while the form scrolls.
 - `Esc` and Close dismiss it. Focus stays inside while open and returns to the button that opened it.
 
 ## Accessibility

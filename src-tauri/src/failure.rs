@@ -1,3 +1,4 @@
+use meshaix_agent::{ProviderError, Reason};
 use meshaix_project::{FileErrorCode, ProjectError};
 use meshaix_scene::{ErrorCode, SceneError};
 use serde::Serialize;
@@ -14,6 +15,22 @@ pub struct Failure {
 enum Code {
     Scene(ErrorCode),
     File(FileErrorCode),
+    Connection(ConnectionErrorCode),
+    Provider(Reason),
+}
+
+/// What can go wrong with the saved connections.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionErrorCode {
+    Incomplete,
+    MissingConnection,
+    /// It should be in the keychain, but it cannot be read.
+    MissingKey,
+    KeyNotDeleted,
+    SettingsNotRead,
+    SettingsNotWritten,
+    CheckCancelled,
 }
 
 impl Failure {
@@ -22,6 +39,14 @@ impl Failure {
         Self {
             code: Code::Scene(ErrorCode::EngineStopped),
             detail: format!("{part} stopped. Restart the app"),
+        }
+    }
+
+    /// For a problem with the saved connections. The detail must not have a key.
+    pub fn connection(code: ConnectionErrorCode, detail: &str) -> Self {
+        Self {
+            code: Code::Connection(code),
+            detail: detail.to_owned(),
         }
     }
 
@@ -47,6 +72,15 @@ impl From<ProjectError> for Failure {
     fn from(error: ProjectError) -> Self {
         Self {
             code: Code::File(error.code()),
+            detail: error.to_string(),
+        }
+    }
+}
+
+impl From<ProviderError> for Failure {
+    fn from(error: ProviderError) -> Self {
+        Self {
+            code: Code::Provider(error.reason),
             detail: error.to_string(),
         }
     }

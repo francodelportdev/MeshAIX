@@ -1,3 +1,4 @@
+mod check;
 mod client;
 mod command;
 mod conversation;

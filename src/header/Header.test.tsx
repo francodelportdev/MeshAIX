@@ -21,7 +21,13 @@ function open(): void {
   cleanup();
   render(
     <I18nProvider>
-      <Header project={fakeProject()} history={HISTORY} isMaximized={false} />
+      <Header
+        project={fakeProject()}
+        history={HISTORY}
+        modelName={undefined}
+        onConnect={vi.fn()}
+        isMaximized={false}
+      />
     </I18nProvider>,
   );
 }

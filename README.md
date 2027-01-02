@@ -6,7 +6,7 @@ A desktop app to create 3D models for video games by talking to an AI agent. It 
 
 ![The editor with a treasure chest made of ten parts](docs/screenshot.png)
 
-**It is still in development, and the agent is not ready yet.** For now you can open the examples, change their parts by hand, and save and open projects. [SPEC.md](SPEC.md), in Spanish, has the plan.
+**It is still in development, and the agent is not ready yet.** For now you can open the examples, change their parts by hand, save and open projects, and connect a model for when it arrives. [SPEC.md](SPEC.md), in Spanish, has the plan.
 
 ## Installation
 
@@ -33,6 +33,6 @@ To work on the code, `bun run tauri dev` opens the app and updates it with each 
 ## Documentation
 
 - [Architecture](docs/architecture.md): the modules and the file formats.
-- [Providers](docs/providers.md): how to connect a model, for now only to measure it.
+- [Providers](docs/providers.md): how to connect a model, and how to measure it.
 - [Design](docs/design/README.md): how the interface looks and behaves.
 - [Decisions](docs/decisions): what was chosen, and why.

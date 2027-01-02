@@ -7,11 +7,11 @@ The agent goes before stage 1c, to measure as soon as possible how well a model 
 | 1 | `feat/agent-quality-command` | A terminal command that sends the fixed requests to a model, and saves what it builds | Done |
 | 2 | `feat/agent-undo-step` | A request is one step to undo. Cancelling goes back to the exact point and keeps what could be redone. Rust refuses the changes of the user meanwhile | Done |
 | 3 | `feat/model-updates` | The changes that start in Rust reach the page once and in order. The selection goes with the message | Done |
-| 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | In review |
-| 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | |
+| 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | Done |
+| 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | In review |
 | 6 | `feat/chat` | The chat, as described below | |
 | 7 | `feat/live-parts` | Each part shows as soon as its recipe is complete | |
-| 8 | `feat/render-preview` | The agent sees the model from 4 sides, if it accepts images | |
+| 8 | `feat/render-preview` | The agent sees the model from 4 sides, if it accepts images. The test of the connection finds out if it does, and the note of what is sent mentions the pictures | |
 | 9 | `feat/history-memory-limit` | The history keeps up to 256 MB, and always the last step | |
 | 10 | `docs/stage-2-results` | The quality with two providers, and the rest of `providers.md` | |
 

@@ -10,6 +10,7 @@
 | `crates/meshaix-agent` | Lets an AI model change the open model with the tools of the app. Has the `quality` command. Does not depend on Tauri or the interface |
 | `src-tauri` | Desktop app. Exposes the engine to the interface as Tauri commands |
 | `examples` | Example recipes: a shape, or a list of `parts`. The Examples menu shows some of them, and the tests use them all. `names/` has the names of their parts in other languages, and `materials.json` their materials. `changes/<example>/` has requests that change its parts. `tests/examples.rs` checks that they give the same mesh on every platform |
+| `src/connection` | The window to connect a model, and the saved connections |
 | `src/examples` | The models of the Examples menu |
 | `src/header` | Top bar of the app, with the project menu |
 | `src/project` | Opens, saves and recovers projects, with their dialogs and notices |
@@ -99,6 +100,8 @@ When the page loads again, it gets the model that the engine has, with the versi
 `run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. The message has the text, the selected part if it still exists, and a summary of the model. All of it is one `Work`, and it can be cancelled at any moment, also while it waits for the server. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
 
 - `client.rs` talks to a server with the chat format of OpenAI. It hides the key in everything that arrives, never follows redirects, and accepts `http://` only for the own computer. It tries again only if the server is busy or failed. See [decision 0005](decisions/0005-http-library.md).
+- `reason.rs` turns what a server answers, or why it does not, into a `Reason` that the interface can explain. Each provider has its own codes: OpenAI uses the status of a busy server for an account without balance, and OpenRouter can send an error inside a good answer.
+- `check.rs` tests a connection with a short message that asks for a tool. If the server refuses it without saying why, the list of models tells whether the name is wrong.
 - `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
 - `conversation.rs` is the loop, with its limits: 20 steps, 3 failures in a row of `set_parts` and 200,000 tokens. The server can report more tokens than expected, so the last answer may go slightly over the limit. An answer that was cut never runs its tools.
 - `guide.md` has the instructions. Its examples cannot look like the requests that measure the quality, and a test checks it, also in the errors of the tools.
@@ -106,6 +109,17 @@ When the page loads again, it gets the model that the engine has, with the versi
 The text of a model is always data: it chooses a tool by name from the list, and never a file or a command. `one_line` removes the control characters before showing it in a terminal.
 
 The `quality` command sends the fixed requests of `SPEC.md` and saves each result as soon as it ends. It is not part of the app that users install.
+
+## Connections
+
+`connections.rs`, in `src-tauri`, keeps the connections in `connections.json`, in the data folder of the app: name, address, model and the one in use. The keys go in the keychain of the system, through `keychain.rs`. See [decision 0006](decisions/0006-keychain-library.md).
+
+- The page sends a key when the user writes it, and never gets it back. It only knows where it is: `none`, `keychain` or `session`.
+- A key belongs to the server it was saved for. With another scheme, name or port, `prepare` leaves it out, and saving deletes it.
+- Each key has its own random name in the keychain, and the file changes only after the key is there. So a failure in the middle never joins a key with the address of another.
+- If the keychain does not take a key, it stays in the memory of the app and is never written.
+- `provider.rs` has the commands. They work in another thread, because the keychain may ask the user for a password. There is a single question to a server at a time: a new one, `stop_asking` or closing the window stops the one before.
+- A file that cannot be read is renamed to `connections.damaged.json`.
 
 ## Interface
 

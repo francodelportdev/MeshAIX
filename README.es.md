@@ -6,7 +6,7 @@ App de escritorio para crear modelos 3D para videojuegos hablando con un agente 
 
 ![El editor con un cofre del tesoro de diez piezas](docs/screenshot.png)
 
-**Todavía está en desarrollo, y el agente no está listo.** Por ahora se pueden abrir los ejemplos, cambiar sus piezas a mano, y guardar y abrir proyectos. El plan está en [SPEC.md](SPEC.md).
+**Todavía está en desarrollo, y el agente no está listo.** Por ahora se pueden abrir los ejemplos, cambiar sus piezas a mano, guardar y abrir proyectos, y conectar un modelo para cuando llegue. El plan está en [SPEC.md](SPEC.md).
 
 ## Instalación
 
@@ -35,6 +35,6 @@ Para trabajar en el código, `bun run tauri dev` abre la app y la actualiza con 
 Está en inglés:
 
 - [Arquitectura](docs/architecture.md): los módulos y los formatos de archivo.
-- [Proveedores](docs/providers.md): cómo conectar un modelo, por ahora solo para medirlo.
+- [Proveedores](docs/providers.md): cómo conectar un modelo y cómo medirlo.
 - [Diseño](docs/design/README.md): cómo se ve y se comporta la interfaz.
 - [Decisiones](docs/decisions): qué se eligió y por qué.
