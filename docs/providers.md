@@ -26,6 +26,7 @@ Without `--request`, it sends all of them. At the end, remove the key with `unse
 | `--address` | The base address of the server, without `/chat/completions` |
 | `--model` | The name of the model, as the provider writes it |
 | `--request` | Only this request. It can be repeated: `chest`, `table`, `sword`, `barrel`, `lantern`, `shield`, `bell`, `cart`, `house`, `boat`, `edit-chest`, `edit-table`, `edit-sword` |
+| `--language` | The language of the requests and of the example parts: `es`, by default, or `en` |
 | `--max-tokens` | Tokens that one request can use, adding everything sent and received in every step. 200,000 by default. When it runs out, the request stops and says so |
 | `--max-steps` | Answers that one request can use. 20 by default |
 | `--output` | Where the results go. `quality-results` by default, which Git ignores |

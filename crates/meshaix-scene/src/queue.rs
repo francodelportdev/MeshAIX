@@ -21,10 +21,27 @@ pub struct Response {
     pub changed: ChangedParts,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// One more than the one of the change before, so whoever follows the model sees if one is lost.
+    pub version: u64,
+    pub kind: ChangeKind,
     /// The whole model after the request, which is cheap to copy.
     #[serde(skip)]
     pub scene: Scene,
 }
+
+/// What the parts of a response are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    /// The ones that changed.
+    Change,
+    /// The ones of another model.
+    Opened,
+    /// All the ones of the model, for someone who starts to follow it.
+    Whole,
+}
+
+type Watcher = Box<dyn Fn(Response) + Send>;
 
 /// Applies requests to the open model one by one, in the order they arrive.
 pub struct SceneQueue {
@@ -58,6 +75,7 @@ enum Job {
     Request(Request),
     /// From here, the changes are one step. Receives the model before them.
     StartWork(Box<dyn FnOnce(Scene) + Send>),
+    Watch(Watcher),
     /// Only tells that everything before it is done.
     Notify(Box<dyn FnOnce() + Send>),
 }
@@ -131,6 +149,19 @@ impl SceneQueue {
         {
             // Without the thread, nothing is pending.
             done();
+        }
+    }
+
+    /// Calls `watcher` with the whole model, and then with every change, whoever makes it.
+    ///
+    /// It gets each one once, in order and before its answer. It replaces the one before.
+    pub fn watch(&self, watcher: impl Fn(Response) + Send + 'static) {
+        if lock(&self.entry)
+            .jobs
+            .send(Job::Watch(Box::new(watcher)))
+            .is_err()
+        {
+            eprintln!("nobody can follow the model, because the engine stopped");
         }
     }
 
@@ -283,6 +314,8 @@ impl Entry {
 
 fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
     let mut history = History::default();
+    let mut version = 0;
+    let mut watcher: Option<Watcher> = None;
     for job in waiting {
         let request = match job {
             Job::Request(request) => request,
@@ -290,6 +323,20 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
                 let before = lock(scene).clone();
                 history.start_work(before.clone());
                 started(before);
+                continue;
+            }
+            Job::Watch(new) => {
+                let scene = lock(scene).clone();
+                let every_part: Vec<usize> = (0..scene.parts().len()).collect();
+                new(Response {
+                    changed: scene.report_changes(&Scene::default(), &every_part, Vec::new()),
+                    can_undo: history.can_undo(),
+                    can_redo: history.can_redo(),
+                    version,
+                    kind: ChangeKind::Whole,
+                    scene,
+                });
+                watcher = Some(new);
                 continue;
             }
             Job::Notify(done) => {
@@ -302,12 +349,24 @@ fn run_jobs(waiting: &Receiver<Job>, scene: &Mutex<Scene>) {
             // Building a shape gives its own error when it is stopped.
             outcome = Err(SceneError::cancelled());
         }
-        (request.reply)(outcome.map(|changed| Response {
-            changed,
-            can_undo: history.can_undo(),
-            can_redo: history.can_redo(),
-            scene: lock(scene).clone(),
-        }));
+        let outcome = outcome.map(|changed| {
+            version += 1;
+            Response {
+                changed,
+                can_undo: history.can_undo(),
+                can_redo: history.can_redo(),
+                version,
+                kind: match request.action {
+                    Action::Open(_) | Action::OpenSaved(..) => ChangeKind::Opened,
+                    _ => ChangeKind::Change,
+                },
+                scene: lock(scene).clone(),
+            }
+        });
+        if let (Some(watcher), Ok(response)) = (&watcher, &outcome) {
+            watcher(response.clone());
+        }
+        (request.reply)(outcome);
     }
 }
 
@@ -358,7 +417,8 @@ fn run_request(
                 let changed = before.report_changes(&current, &[], Vec::new());
                 (before, changed)
             } else {
-                let changed = current.report_changes(&before, &[], Vec::new());
+                // Each change was already told, so only the steps are new.
+                let changed = current.report_changes(&current, &[], Vec::new());
                 history.record(before);
                 (current, changed)
             }

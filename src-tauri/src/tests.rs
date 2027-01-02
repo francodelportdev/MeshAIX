@@ -16,7 +16,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use crate::failure::Failure;
 use crate::keeper::Keeper;
 use crate::project::{Origin, find_losses, read, settle, show};
-use crate::scene::{Outcome, finish_change, show_new};
+use crate::scene::{Outcome, finish_change, send_changes, show_new};
 
 /// Far more than any of these requests needs.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -64,7 +64,7 @@ impl App {
         let model = serde_json::from_value(model).expect("model");
         let since = self.queue.checkpoint();
         show_new(&self.queue, &self.keeper, model, since, outcome);
-        assert!(next(&answers)["Ok"].is_object());
+        assert!(next(&answers)["Ok"].is_u64());
     }
 
     /// Opens something as the page does, and gives its progress and its answer.
@@ -87,7 +87,7 @@ impl App {
 
     fn open_file(&self, path: PathBuf) {
         let (_, answers) = self.open(Origin::Picked, Some(path));
-        assert!(next(&answers)["Ok"].is_object());
+        assert!(next(&answers)["Ok"].is_u64());
     }
 
     fn add_box(&self, name: &str) -> Receiver<Value> {
@@ -198,7 +198,7 @@ fn an_example_has_a_name_but_nothing_to_lose_until_it_changes() {
     assert_eq!(status["kept"], "untouched");
     assert!(!app.close());
 
-    assert!(next(&app.add_box("Lid"))["Ok"].is_object());
+    assert!(next(&app.add_box("Lid"))["Ok"].is_u64());
     assert_eq!(app.status()["kept"], "draft");
     assert!(app.close());
 }
@@ -213,7 +213,7 @@ fn writes_each_change_in_the_file_of_the_project() {
     assert_eq!(status["kept"], "saved");
     assert_eq!(status["recent"][0]["path"], json!(path));
 
-    assert!(next(&app.add_box("Lid"))["Ok"].is_object());
+    assert!(next(&app.add_box("Lid"))["Ok"].is_u64());
     assert_eq!(app.status()["kept"], "saved");
     assert_eq!(read_project(&path).expect("file").0.parts.len(), 2);
 }
@@ -235,7 +235,7 @@ fn opens_only_the_files_that_the_user_chose() {
 
     app.open_file(path.clone());
     let (_, answers) = app.open(recent(&path), None);
-    assert!(next(&answers)["Ok"].is_object());
+    assert!(next(&answers)["Ok"].is_u64());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn closing_cancels_in_the_middle_of_opening() {
     for has_changes in [false, true] {
         app.open_example();
         if has_changes {
-            assert!(next(&app.add_box("Lid"))["Ok"].is_object());
+            assert!(next(&app.add_box("Lid"))["Ok"].is_u64());
         }
         let parts = app.queue.scene().parts().len();
         let (progress, answers) = app.open(Origin::Picked, Some(slow.clone()));
@@ -265,7 +265,7 @@ fn closing_waits_for_the_last_change() {
     app.open_example();
     let change = app.add_slowly("Lid", || {});
     assert!(app.close(), "the change would be lost");
-    assert!(next(&change)["Ok"].is_object());
+    assert!(next(&change)["Ok"].is_u64());
 }
 
 #[test]
@@ -310,11 +310,28 @@ fn a_draft_that_does_not_open_gives_way_to_the_next_one() {
 fn a_recovered_draft_is_still_a_draft() {
     let app = App::start_after(|folder| leave_draft(folder, "Boat", model(1)));
     let (_, answers) = app.open(Origin::Draft, None);
-    assert!(next(&answers)["Ok"].is_object());
+    assert!(next(&answers)["Ok"].is_u64());
     let status = app.status();
     assert_eq!(status["name"], "Boat");
     assert_eq!(status["kept"], "draft");
     assert!(app.close());
+}
+
+#[test]
+fn answers_with_the_version_that_the_page_receives() {
+    let app = App::start();
+    app.open_example();
+    let (updates, received) = listen();
+    send_changes(&app.queue, updates);
+    let whole = next(&received);
+    assert_eq!(
+        (&whole["kind"], &whole["version"]),
+        (&json!("whole"), &json!(1))
+    );
+    let answer = next(&app.add_box("Lid"));
+    let change = next(&received);
+    assert_eq!(answer["Ok"], change["version"]);
+    assert_eq!(change["parts"][0]["name"], "Lid");
 }
 
 #[test]
@@ -345,7 +362,7 @@ fn does_not_open_over_a_change_that_arrives_after_asking() {
         outcome,
     );
     assert_eq!(next(&answers)["Err"]["code"], "model_changed");
-    assert!(next(&late)["Ok"].is_object());
+    assert!(next(&late)["Ok"].is_u64());
     assert_eq!(app.status()["name"], "Chest");
 }
 

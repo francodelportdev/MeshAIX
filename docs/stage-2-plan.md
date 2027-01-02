@@ -5,8 +5,8 @@ The agent goes before stage 1c, to measure as soon as possible how well a model 
 | # | Branch | What | Status |
 |---|---|---|---|
 | 1 | `feat/agent-quality-command` | A terminal command that sends the fixed requests to a model, and saves what it builds | Done |
-| 2 | `feat/agent-undo-step` | A request is one step to undo. Cancelling goes back to the exact point and keeps what could be redone. Rust refuses the changes of the user meanwhile | In review |
-| 3 | `feat/model-updates` | The changes that start in Rust reach the page once and in order. The selection goes with the message | |
+| 2 | `feat/agent-undo-step` | A request is one step to undo. Cancelling goes back to the exact point and keeps what could be redone. Rust refuses the changes of the user meanwhile | Done |
+| 3 | `feat/model-updates` | The changes that start in Rust reach the page once and in order. The selection goes with the message | In review |
 | 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | |
 | 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | |
 | 6 | `feat/chat` | The chat, as described below | |
@@ -22,6 +22,8 @@ The order changed after the first task, so the owner can measure the quality fro
 - The answer as it arrives, the progress, the warnings and Cancel.
 - With an empty project, it shows some of the 10 fixed requests as ideas to click and send.
 - A button saves the conversation in a file, with its errors, warnings and tokens and without the key, to show what failed.
+- The ideas are in the language of the app, with the same texts as the command.
+- If the user opens another project, makes a new one or closes the window while the agent works, the app asks whether to cancel the request, instead of only refusing.
 - The same token limit as the command, and what the request spent in view.
 
 ## Decisions
@@ -31,7 +33,7 @@ The order changed after the first task, so the owner can measure the quality fro
 - The tools are a closed list: `get_scene`, `set_parts`, `delete_part`, `set_material` and `transform_part`, and `render_preview` from task 8.
 - A part shown live is provisional. It enters the model only when the whole `set_parts` is valid.
 - The project is saved once, at the end of a request.
-- While the agent works, opening another project is refused too. Cancel the request first.
+- While the agent works, opening another project is refused too. From the chat on, the app asks whether to cancel the request.
 - While the agent works, everything that changes the model is blocked. Selecting and moving the camera still work.
 - Until stage 2b, a model without tools does not work, and the window to connect shows only servers compatible with OpenAI and local models.
 - Three failures in a row of `set_parts` end a request.
@@ -43,4 +45,4 @@ The order changed after the first task, so the owner can measure the quality fro
 
 "Without errors" means that the request ends, the model has parts and none of them floats. The errors that the agent fixes are counted apart. That does not say whether the model looks like what was asked, so a person also gives each one a score from 1 to 5.
 
-The requests are in `SPEC.md` section 12 and do not change. The 3 changes to an example are reported apart. The examples of the instructions cannot look like any of them, and a test checks it.
+The requests are in `SPEC.md` section 12, in Spanish and in English, and do not change. The results say which language was used. The 3 changes to an example are reported apart. The examples of the instructions cannot look like any of them, and a test checks it.

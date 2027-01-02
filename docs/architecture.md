@@ -73,7 +73,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 - `cancel_opening` stops the model that is opening. It has its own `Cancellation`, so the changes of the model on screen stay in the queue. While the agent works, opening a model is refused.
 - `open_parts` cancels everything and starts a new model. It empties the history. It takes the materials as `set_material` requests, and can take the names of the parts in another language: `names.rs` changes them in the request, with the references between parts, before anything is built.
 
-These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, with the parts that changed or moved: their pose in the model, material, name and visibility. `order` lists every part, so the viewer knows which ones were deleted and where a restored one goes. `Scene::report_changes` compares two models, so undoing answers the same as any change. An error has a code, which the interface explains in plain words, and its detail in English. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale. Once parts have textures, those of a copy must repeat backwards, or they would read mirrored.
+These commands only add to the queue, because Tauri may start async commands out of order. The answer arrives through a channel, and has only the version of the model where the request is done. What changed goes through `watch_scene`, described below, with the parts that changed or moved: their pose in the model, material, name and visibility. `order` lists every part, so the viewer knows which ones were deleted and where a restored one goes. `Scene::report_changes` compares two models, so undoing answers the same as any change. An error has a code, which the interface explains in plain words, and its detail in English. Parts with the same mesh have the same `mesh_id`, so `useScene` asks once for each one that is not on screen yet. The viewer reflects the mesh of a copy with a negative scale. Once parts have textures, those of a copy must repeat backwards, or they would read mirrored.
 
 ### Viewer
 
@@ -86,9 +86,17 @@ These commands only add to the queue, because Tauri may start async commands out
 - **Light:** `ModelStage` puts the lights, the floor grid and the shadows around the model, with sizes that suit it. `studio.ts` draws the room that lights it and is reflected in it, `nearStudio.ts` the lights that flat metals reflect, and `contactShadow.ts` the shadow on the floor. The shadows are drawn again only when the parts change. Seen from below, the grid goes behind the model. An empty project shows the grid for a model of one meter. `AdaptiveResolution` lowers the resolution while moving is slow. See [decision 0003](decisions/0003-studio-light.md).
 - **Colors:** `useToken` gives the color of a token to the 3D view, and follows the theme.
 
+### How the changes reach the page
+
+Every change that works gets the next version number, whoever made it, and goes to the page through a single channel, once and in order. `SceneQueue::watch` sends the whole model first, from the same thread that applies the changes, so nothing can fall between both. The end of the work of the agent tells only the new steps, because each of its changes was already told.
+
+`ModelFeed`, in `src/viewer/modelFeed.ts`, shows the versions one by one. It asks for the whole model again when a number is missing, when a change cannot be shown, or when the version of an answer does not arrive in 5 seconds. The meshes that are already on screen are not read again. If the whole model fails too, it explains the error and tries again with the next change.
+
+When the page loads again, it gets the model that the engine has, with the version, and does not open the first example over it.
+
 ## Agent
 
-`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. All of it is one `Work`, and it can be cancelled at any moment, also while it waits for the server. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
+`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. The message has the text, the selected part if it still exists, and a summary of the model. All of it is one `Work`, and it can be cancelled at any moment, also while it waits for the server. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
 
 - `client.rs` talks to a server with the chat format of OpenAI. It hides the key in everything that arrives, never follows redirects, and accepts `http://` only for the own computer. It tries again only if the server is busy or failed. See [decision 0005](decisions/0005-http-library.md).
 - `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
@@ -139,6 +147,16 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are
 - **Closing:** `check_before_closing` stops the window from closing, cancels what is opening, waits for the changes and closes it if nothing would be lost. If not, it sends `close-blocked` and the page asks. Before the page is ready the window just closes, and the draft stays.
 - `useProject` runs one action at a time, because each one may wait for the user.
 - **Tests:** the commands of `src-tauri` only take the state out of Tauri. What they do is in functions without a window, such as `show` and `settle`, and `tests.rs` calls them with a real queue, keeper and folder.
+
+## When the app fails
+
+`crash.rs`, in `src-tauri`, leaves a text file in `crashes/`, inside the data folder of the app. On Linux that is `~/.local/share/com.francodelport.meshaix/crashes`.
+
+- The file is created when the app starts and deleted when it closes well, so it stays after any other ending. At first it says that the cause is unknown, because a library that fails, or the system stopping the app, gives no time to write. In that case, look for the cause in the records of the system, such as `coredumpctl` on Linux. Ending the session or a power cut may leave one too.
+- A failure of our code replaces that text with the message, the place in the code, the thread and the calls. The message is written only if it is a fixed text of the code. One that was built with data is left out, because it could have a key or a name of the project.
+- The installed app has no names of functions, so its calls say `<unknown>`. The place is always there.
+- Only the 10 newest files stay, and the ones of the apps that are open.
+- It does not cover the process of the page, which can fail without closing the app.
 
 ## MAIX format, version 1
 

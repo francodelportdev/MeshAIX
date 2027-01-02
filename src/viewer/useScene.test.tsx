@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelUpdate } from "./modelFeed";
 import type { PartSummary } from "./scene";
 import { useScene } from "./useScene";
 
@@ -14,14 +15,28 @@ interface Payload {
   meshId?: number;
   outcome?: { answer: Sent["answer"] };
   progress?: { answer: Sent["tellProgress"] };
+  updates?: { answer: (update: ModelUpdate) => void };
 }
 
 const sent = vi.hoisted((): Sent[] => []);
+/** The model as the engine has it, with the connections of the page. */
+const engine = vi.hoisted(() => ({
+  version: 0,
+  parts: [] as PartSummary[],
+  can_undo: false,
+  watchers: [] as ((update: ModelUpdate) => void)[],
+  isReachable: true,
+}));
 /** When the mesh with each ID arrives. The others do at once. */
 const meshes = vi.hoisted(() => new Map<number | undefined, Promise<void>>());
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: (command: string, { meshId, outcome, progress }: Payload = {}) => {
+  invoke: (command: string, { meshId, outcome, progress, updates }: Payload = {}) => {
+    if (updates) {
+      if (!engine.isReachable) return Promise.reject(new Error("no engine"));
+      engine.watchers.push(updates.answer);
+      updates.answer(wholeModel());
+    }
     if (outcome) sent.push({ command, answer: outcome.answer, tellProgress: progress?.answer });
     return (meshes.get(meshId) ?? Promise.resolve()).then(() => new ArrayBuffer(1));
   },
@@ -55,11 +70,45 @@ function holdMesh(meshId: number): () => Promise<void> {
     });
 }
 
-/** Answers the oldest request, as the engine does. */
+/** Lets everything that started go on. */
+const wait = () => new Promise((resolve) => setTimeout(resolve));
+
+function wholeModel(): ModelUpdate {
+  const { version, parts, can_undo } = engine;
+  const order = parts.map((part) => part.part_id);
+  return { version, kind: "whole", parts, order, can_undo, can_redo: !can_undo };
+}
+
+/** Changes the model in the engine, and gives the update that tells it. */
+function change(
+  parts: PartSummary[],
+  order: string[],
+  can_undo = true,
+  kind: ModelUpdate["kind"] = "change",
+): ModelUpdate {
+  const known = new Map([...engine.parts, ...parts].map((part) => [part.part_id, part]));
+  engine.version += 1;
+  engine.parts = order.flatMap((id) => known.get(id) ?? []);
+  engine.can_undo = can_undo;
+  return { version: engine.version, kind, parts, order, can_undo, can_redo: !can_undo };
+}
+
+/** Sends an update to the page, through its last connection. */
+function tell(update: ModelUpdate): Promise<void> {
+  return act(async () => {
+    engine.watchers.at(-1)?.(update);
+    await wait();
+  });
+}
+
+/** Does the oldest request and answers it, as the engine does. */
 async function reply(parts: PartSummary[], order: string[], can_undo: boolean): Promise<void> {
+  const request = sent.shift();
+  const kind = request?.command.startsWith("open") ? "opened" : "change";
+  await tell(change(parts, order, can_undo, kind));
   await act(async () => {
-    sent.shift()?.answer({ Ok: { parts, order, can_undo, can_redo: !can_undo } });
-    await new Promise((resolve) => setTimeout(resolve));
+    request?.answer({ Ok: engine.version });
+    await wait();
   });
 }
 
@@ -74,6 +123,8 @@ describe("edited scene", () => {
   beforeEach(() => {
     sent.length = 0;
     meshes.clear();
+    Object.assign(engine, { version: 0, parts: [], can_undo: false, watchers: [] });
+    engine.isReachable = true;
   });
 
   it("keeps the selection while the part exists, and the camera always", async () => {
@@ -138,8 +189,9 @@ describe("edited scene", () => {
     expect(scene.current.opening).toEqual({ share: 0.25, canCancel: true });
     const finishMesh = holdMesh(BODY.mesh_id);
     await act(async () => {
-      answer({ Ok: { parts: [BODY], order: ["body"], can_undo: false, can_redo: false } });
-      await Promise.resolve();
+      engine.watchers.at(-1)?.(change([BODY], ["body"], false, "opened"));
+      answer({ Ok: engine.version });
+      await wait();
     });
     // The engine has it already, and only the meshes are missing.
     expect(scene.current.opening).toEqual({ share: 1, canCancel: false });
@@ -152,9 +204,9 @@ describe("edited scene", () => {
 
   it("shows the changes in order, although the mesh of the first one arrives last", async () => {
     const scene = await openScene();
-    const change = { part_id: "body" };
-    act(() => void scene.current.edit("set_parts", change));
-    act(() => void scene.current.edit("set_parts", change));
+    const request = { part_id: "body" };
+    act(() => void scene.current.edit("set_parts", request));
+    act(() => void scene.current.edit("set_parts", request));
     const finishFirst = holdMesh(11);
     await reply([{ ...BODY, mesh_id: 11 }], ["body", "lid"], true);
     await reply([{ ...BODY, mesh_id: 12 }], ["body", "lid"], true);
@@ -247,5 +299,137 @@ describe("edited scene", () => {
       await Promise.resolve();
     });
     expect(scene.current.error).toEqual({ code: "invalid_name", detail: "name" });
+  });
+
+  it("shows once and in order the changes of the agent and the ones of the user", async () => {
+    const scene = await openScene();
+    const finishFirst = holdMesh(11);
+    let isDone: Promise<boolean> | undefined;
+    act(() => {
+      isDone = scene.current.edit("set_parts", { part_id: "lid" });
+    });
+    await tell(change([{ ...BODY, mesh_id: 11 }], ["body", "lid"]));
+    await reply([{ ...LID, mesh_id: 21 }], ["body", "lid"], true);
+    await tell(change([{ ...BODY, mesh_id: 12 }], ["body", "lid"]));
+    expect(scene.current.parts.map((part) => part.meshId)).toEqual([0, 1]);
+    await finishFirst();
+    expect(await isDone).toBe(true);
+    expect(scene.current.parts.map((part) => part.meshId)).toEqual([12, 21]);
+    expect(scene.current.history).toMatchObject({ canUndo: true, canRedo: false });
+    expect(engine.watchers).toHaveLength(1);
+  });
+
+  it("waits for its change, although the answer arrives first", async () => {
+    const scene = await openScene();
+    const update = change([{ ...LID, mesh_id: 21 }], ["body", "lid"]);
+    const isDone = vi.fn();
+    await act(async () => {
+      void scene.current.edit("set_parts", { part_id: "lid" }).then(isDone);
+      sent.shift()?.answer({ Ok: engine.version });
+      await wait();
+    });
+    expect(isDone).not.toHaveBeenCalled();
+    await tell(update);
+    expect(isDone).toHaveBeenCalledWith(true);
+    expect(scene.current.parts[1].meshId).toBe(21);
+  });
+
+  it("catches up after losing a change, and keeps the view and the selection", async () => {
+    const scene = await openScene();
+    act(() => scene.current.selectPart("lid"));
+    const [body] = scene.current.parts;
+    change([{ ...LID, mesh_id: 21 }], ["body", "lid"]);
+    await tell(change([], ["body", "lid"]));
+    expect(engine.watchers).toHaveLength(2);
+    expect(scene.current.parts.map((part) => part.meshId)).toEqual([0, 21]);
+    expect(scene.current.parts[0].geometry).toBe(body.geometry);
+    expect(scene.current).toMatchObject({ selectedId: "lid", openedModels: 1, error: null });
+
+    // The old connection says nothing more, and the new one goes on.
+    const update = change([{ ...LID, mesh_id: 22 }], ["body", "lid"]);
+    act(() => engine.watchers[0](update));
+    await tell(update);
+    expect(engine.watchers).toHaveLength(2);
+    expect(scene.current.parts[1].meshId).toBe(22);
+  });
+
+  it("catches up when the last change never arrives", async () => {
+    const scene = await openScene();
+    vi.useFakeTimers();
+    try {
+      const isDone = vi.fn();
+      change([], ["lid"]);
+      await act(async () => {
+        void scene.current.edit("delete_part", { part_id: "body" }).then(isDone);
+        sent.shift()?.answer({ Ok: engine.version });
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(isDone).toHaveBeenCalledWith(true);
+      expect(scene.current.parts.map((part) => part.id)).toEqual(["lid"]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("catches up after a mesh fails, and explains it only if it fails again", async () => {
+    const scene = await openScene();
+    const lost = Promise.reject(new Error("lost"));
+    // It waits until the page asks for it.
+    lost.catch(() => {});
+    meshes.set(21, lost);
+    const update = change([{ ...LID, mesh_id: 21 }], ["body", "lid"]);
+    const isDone = vi.fn();
+    await act(async () => {
+      void scene.current.edit("set_parts", { part_id: "lid" }).then(isDone);
+      sent.shift()?.answer({ Ok: engine.version });
+      await wait();
+    });
+    await tell(update);
+    expect(engine.watchers).toHaveLength(2);
+    expect(isDone).toHaveBeenCalledWith(false);
+    expect(scene.current.error).toEqual({ code: "engine_stopped", detail: "Error: lost" });
+
+    meshes.clear();
+    await tell(change([], ["body", "lid"]));
+    expect(scene.current.parts.map((part) => part.meshId)).toEqual([0, 21]);
+  });
+
+  it("shows the model that the engine has when the page loads again", async () => {
+    change([BODY, LID], ["body", "lid"]);
+    const { result: scene, unmount } = renderHook(() => useScene());
+    await act(wait);
+    expect(scene.current.parts.map((part) => part.id)).toEqual(["body", "lid"]);
+    expect(scene.current.openedModels).toBe(1);
+    expect(scene.current.history.canUndo).toBe(true);
+    expect(await scene.current.hasOpenModel()).toBe(true);
+
+    unmount();
+    // Nobody is there to ask for the one that is missing.
+    change([], ["lid"]);
+    act(() => engine.watchers[0](change([], ["lid"])));
+    expect(engine.watchers).toHaveLength(1);
+  });
+
+  it("tells when the engine has no model yet, or cannot be reached", async () => {
+    const { result: scene } = renderHook(() => useScene());
+    expect(await act(() => scene.current.hasOpenModel())).toBe(false);
+    engine.isReachable = false;
+    const { result: broken } = renderHook(() => useScene());
+    await expect(broken.current.hasOpenModel()).rejects.toThrow("no engine");
+  });
+
+  it("treats the next model as a new one, although its update was lost", async () => {
+    const scene = await openScene();
+    act(() => scene.current.selectPart("lid"));
+    act(() => void scene.current.openProject({ from: "picked" }, 0));
+    change([{ ...BODY, part_id: "hull" }], ["hull"], false, "opened");
+    await act(async () => {
+      sent.shift()?.answer({ Ok: engine.version });
+      await wait();
+    });
+    await tell(change([], ["hull"]));
+    expect(scene.current.parts.map((part) => part.id)).toEqual(["hull"]);
+    expect(scene.current).toMatchObject({ selectedId: null, openedModels: 2, opening: null });
   });
 });

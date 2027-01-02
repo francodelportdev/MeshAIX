@@ -131,7 +131,7 @@ pub fn show(
         move |result| match result {
             Ok(response) => {
                 keeper.open(source, response.scene.clone());
-                send(&outcome, Ok(response));
+                send(&outcome, Ok(response.version));
             }
             Err(error) => {
                 let can_open = matches!(

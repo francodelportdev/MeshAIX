@@ -28,7 +28,7 @@ pub use material::Material;
 pub use names::PartNames;
 pub use place::{Align, Base, Place};
 pub use pose::{Frame, Pose};
-pub use queue::{Checkpoint, OpenRequest, Opening, Response, SceneQueue};
+pub use queue::{ChangeKind, Checkpoint, OpenRequest, Opening, Response, SceneQueue};
 pub use request::{ErrorCode, SceneError};
 pub use saved::{Progress, SavedModel, SavedPart, SavedShape, SavedTransform};
 pub use scene::{

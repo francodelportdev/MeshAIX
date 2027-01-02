@@ -507,7 +507,7 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo. Ocultar o mostrar una pieza también es un paso.
 - Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
-- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Tampoco se puede abrir otro modelo: primero hay que cancelar el pedido. Se puede mover la cámara y seleccionar piezas.
+- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Tampoco abrir otro modelo. Si el usuario abre otro proyecto, crea uno nuevo o cierra la ventana, la app pregunta si quiere cancelar el pedido. Se puede mover la cámara y seleccionar piezas.
 - El proyecto se guarda una vez, al terminar el pedido, y no después de cada herramienta.
 - Un pedido que falla, se cancela o no cambia nada no agrega un paso, ni borra lo que se podía rehacer.
 - Deshacer una eliminación devuelve la pieza con su ID, su material y su lugar en el grupo, y las que la seguían la vuelven a seguir.
@@ -552,6 +552,7 @@ Para modelos que solo chatean, sin herramientas: el modelo responde con un bloqu
 
 - Guardar las API keys en el llavero del sistema operativo. Nunca en `project.json`, en registros ni en el repositorio.
 - Las llamadas salen desde Rust, no desde la interfaz.
+- Si la app se cierra por un fallo, deja un archivo con la causa en su carpeta de datos, sin claves ni contenido del proyecto. Se conservan los 10 últimos.
 - Avisar qué se envía al proveedor: mensajes, recetas, nombres de piezas y de texturas, y las vistas previas si el modelo acepta imágenes.
 - Mostrar los tokens usados cuando el proveedor los informe.
 - Incluir en las instrucciones una guía corta de las operaciones del motor, con dos o tres ejemplos completos.
@@ -693,23 +694,27 @@ Listo cuando: cada pieza se selecciona por separado y conserva su `part_id` al c
 **2. Agente.** Adaptador `openai_compatible`, ciclo del agente, chat con respuesta en vivo, cancelar. Vista previa desde 4 lados.
 Piezas en vivo: aparecen de a una mientras el modelo escribe, apenas la receta de cada una está completa. Son provisorias: entran al modelo solo cuando todo el `set_parts` es válido. Todo el pedido sigue siendo un solo paso de deshacer.
 Del diseño: chat con progreso, tokens y errores en lenguaje simple, botón Cancelar y ventana para conectar el modelo, con el aviso de qué se envía. Hasta la 2b, esa ventana ofrece solo servidores compatibles con OpenAI y modelos locales. Los avisos del motor van en una línea simple debajo de la respuesta.
-Listo cuando: con dos proveedores distintos, "haceme un cofre con tapa" produce un modelo, y "hacé la tapa más alta" cambia solo la tapa.
-Prueba de calidad: 10 pedidos fijos, que no se cambian para poder comparar. Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
+Listo cuando: con dos proveedores distintos, "hazme un cofre con tapa" produce un modelo, y "haz la tapa más alta" cambia solo la tapa.
+Prueba de calidad: 10 pedidos fijos, en español neutro o en inglés, que no se cambian para poder comparar. Los resultados dicen qué idioma se usó. Con cada uno de los dos proveedores, al menos 8 de 10 terminan sin errores. Se corre a mano, porque usa claves y tiene costo; los resultados se guardan en `docs/`.
 
-- "Haceme un cofre con tapa"
-- "Haceme una mesa de madera con cuatro patas"
-- "Haceme una espada medieval"
-- "Haceme un barril con aros de metal"
-- "Haceme un farol para colgar"
-- "Haceme un escudo redondo"
-- "Haceme una campana dorada"
-- "Haceme una carreta de dos ruedas"
-- "Haceme una casa chica con techo a dos aguas"
-- "Haceme un barco con una vela"
+- "Hazme un cofre con tapa" / "Make me a chest with a lid"
+- "Hazme una mesa de madera con cuatro patas" / "Make me a wooden table with four legs"
+- "Hazme una espada medieval" / "Make me a medieval sword"
+- "Hazme un barril con aros de metal" / "Make me a barrel with metal hoops"
+- "Hazme un farol para colgar" / "Make me a hanging lantern"
+- "Hazme un escudo redondo" / "Make me a round shield"
+- "Hazme una campana dorada" / "Make me a golden bell"
+- "Hazme una carreta de dos ruedas" / "Make me a cart with two wheels"
+- "Hazme una casa pequeña con techo a dos aguas" / "Make me a small house with a gable roof"
+- "Hazme un barco con una vela" / "Make me a boat with one sail"
 
 "Sin errores" significa que el pedido termina, el modelo tiene piezas y ninguna flota. Los errores que el agente corrige solo se cuentan aparte. Como eso no dice si el modelo se parece a lo pedido, una persona le pone además una nota de 1 a 5.
 
-Otros 3 pedidos cambian un modelo de ejemplo y se informan aparte: sobre el cofre, "hacé la tapa más alta"; sobre la mesa, "ponele seis patas"; sobre la espada, "hacé la guarda de hierro".
+Otros 3 pedidos cambian un modelo de ejemplo y se informan aparte:
+
+- Sobre el cofre: "haz la tapa más alta" / "make the lid taller"
+- Sobre la mesa: "ponle seis patas" / "give it six legs"
+- Sobre la espada: "haz la guarda de hierro" / "make the guard out of iron"
 
 Los ejemplos de las instrucciones del agente no pueden ser ninguno de estos objetos ni parecerse.
 

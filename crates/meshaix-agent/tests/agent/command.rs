@@ -160,21 +160,36 @@ fn reports_the_token_limit() {
     );
 }
 
-#[test]
-fn sends_the_requests_of_the_specification() {
+/// Runs every request in a language, and gives what the model received.
+fn send_all(options: &[&str]) -> (Vec<Value>, String) {
     let server = Server::start((0..13).map(|_| Reply::Answer(say("Listo"))).collect());
     let folder = Folder::new();
-    run(&server, &folder, &[]);
-    let received = server.received();
-    assert_eq!(received.len(), 13);
-    for request in received {
-        let message = request.body["messages"][1]["content"]
-            .as_str()
-            .expect("text");
-        let message: Value = serde_json::from_str(message).expect("JSON");
-        let text = message["text"].as_str().expect("request");
-        assert!(SPEC.contains(&format!("\"{text}\"")), "{text}");
+    run(&server, &folder, options);
+    let messages = server.received().into_iter().map(|request| {
+        let message = request.body["messages"][1]["content"].as_str();
+        serde_json::from_str(message.expect("text")).expect("JSON")
+    });
+    (messages.collect(), folder.read("run-1/results.md"))
+}
+
+#[test]
+fn sends_the_requests_of_the_specification() {
+    let (spanish, spanish_report) = send_all(&[]);
+    let (english, english_report) = send_all(&["--language", "en"]);
+    assert_eq!((spanish.len(), english.len()), (13, 13));
+    for (es, en) in spanish.iter().zip(&english) {
+        let line = format!("\"{}\" / \"{}\"\n", text_of(es), text_of(en));
+        assert!(SPEC.contains(&line), "{line}");
     }
+    assert!(spanish_report.contains("Language of the requests: Spanish"));
+    assert!(english_report.contains("Language of the requests: English"));
+    let lid =
+        |messages: &[Value], name: &str| messages[10]["open_model"].to_string().contains(name);
+    assert!(lid(&spanish, "\"Tapa\"") && lid(&english, "\"Lid\""));
+}
+
+fn text_of(message: &Value) -> &str {
+    message["text"].as_str().expect("text")
 }
 
 #[test]

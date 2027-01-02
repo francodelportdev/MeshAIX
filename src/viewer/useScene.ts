@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { MaterialRequest, PartNames } from "../examples/examples";
-import { loadUpdates, mergeParts, type ChangedParts, type PartPose, type ScenePart } from "./scene";
+import { ModelFeed, type ModelUpdate } from "./modelFeed";
+import { loadUpdates, mergeParts, type PartPose, type ScenePart } from "./scene";
 
 /** The changes of the model that the engine knows. */
 export type Edit =
@@ -49,9 +50,17 @@ export interface SceneError {
 
 type Command = "open_parts" | "open_project" | "edit_scene" | "undo" | "redo";
 type Payload = Record<string, unknown>;
-type Answer = ChangedParts & { can_undo: boolean; can_redo: boolean };
 type Failure = { code: ErrorCode | FileErrorCode | "model_changed"; detail: string };
-type Outcome = { Ok: Answer } | { Err: Failure };
+/** When it works, the version of the model where it is done. */
+type Outcome = { Ok: number } | { Err: Failure };
+
+/** A model that was asked for and is not on screen. */
+interface PendingModel {
+  keepsView: boolean;
+  outcome: Promise<Outcome>;
+  /** Null until it arrives. */
+  answer: Outcome | null;
+}
 
 /**
  * How a request ended. `outdated` is for a model that was not opened, because the one on screen
@@ -115,6 +124,8 @@ export interface SceneView {
   openModel: (model: Model, keepsView: boolean, since: number) => Promise<Ending>;
   /** Cancels everything and opens another project, unless this one got a request after `since`. */
   openProject: (origin: Origin, since: number) => Promise<Ending>;
+  /** Waits for the engine, and tells whether it has a model, as when the page loads again. */
+  hasOpenModel: () => Promise<boolean>;
   /** Queues a change of the model. Tells whether it is on screen. */
   edit: (edit: Edit, request: object) => Promise<boolean>;
   /** Asks where `transform_part` would leave the parts, without changing them. Null if it fails. */
@@ -163,6 +174,29 @@ function selectionAfter(id: string | null, before: ScenePart[], order: string[])
   return rest.find((part) => order.includes(part.id))?.id ?? order.at(-1) ?? null;
 }
 
+function followModel(receive: (update: ModelUpdate) => void): Promise<void> {
+  return invoke("watch_scene", { updates: new Channel<ModelUpdate>(receive) });
+}
+
+/** Takes the request that opened a version of the model, and forgets the ones before it. */
+async function takeOpened(
+  pending: PendingModel[],
+  { kind, version }: ModelUpdate,
+): Promise<PendingModel | null> {
+  // Any other change leaves the model that was open.
+  if (kind === "change") return null;
+  let count = 0;
+  for (const [index, { outcome, answer }] of pending.entries()) {
+    // A whole model may arrive while another one is still opening, and must not wait for it.
+    const answered = kind === "whole" ? answer : await outcome;
+    if (!answered) break;
+    if (!("Ok" in answered) || answered.Ok > version) continue;
+    count = index + 1;
+    if (answered.Ok === version) break;
+  }
+  return pending.splice(0, count).at(-1) ?? null;
+}
+
 /** Keeps the parts on screen the same as the ones in the engine. */
 export function useScene(): SceneView {
   const [parts, setPartList] = useState<ScenePart[]>([]);
@@ -172,76 +206,92 @@ export function useScene(): SceneView {
   const [steps, setSteps] = useState(NO_STEPS);
   const [opening, setOpening] = useState<Opening | null>(null);
   const [pendingEdits, setPendingEdits] = useState(0);
+  const [feed] = useState(() => new ModelFeed(followModel));
   const model = useRef(0);
   const shown = useRef<ScenePart[]>([]);
-  const lastShown = useRef<Promise<unknown>>(Promise.resolve());
+  const shownVersion = useRef<number | null>(null);
+  const pendingModels = useRef<PendingModel[]>([]);
+  const lastSent = useRef<Promise<unknown>>(Promise.resolve());
 
-  const send = useCallback((command: Command, payload: Payload, keepsView = true) => {
-    const isOpening = command === "open_parts" || command === "open_project";
-    let ownModel = model.current;
-    const isStale = () => ownModel !== model.current;
-    const fail = ({ code, detail }: SceneError) => {
-      // The user asked for it, so there is nothing to explain.
-      if (isStale() || code === "cancelled") return;
-      setError({ code: isOpening ? openingCode(command, code) : code, detail });
-    };
-
-    const show = async (answer: Promise<Outcome>): Promise<Ending> => {
-      const outcome = await answer;
-      if (isStale()) return "cancelled";
-      if ("Err" in outcome) {
-        const { code, detail } = outcome.Err;
-        if (code === "model_changed") return "outdated";
-        fail({ code, detail });
-        return code === "cancelled" ? "cancelled" : "failed";
-      }
-      const { parts: changed, order, can_undo, can_redo } = outcome.Ok;
-      const current = isOpening ? [] : shown.current;
-      const loaded = await loadUpdates(changed, current, fetchMesh);
-      if (isStale()) return "cancelled";
-      const before = shown.current;
-      const previous = new Set(before.map((part) => part.geometry));
-      shown.current = mergeParts(current, loaded, order);
-      shown.current.forEach((part) => previous.delete(part.geometry));
-      // Copies share a geometry, so it is freed only when no part has it.
-      previous.forEach((geometry) => geometry.dispose());
-      setPartList(shown.current);
-      setSteps({ canUndo: can_undo, canRedo: can_redo });
-      if (!keepsView) setOpenedModels((count) => count + 1);
-      selectPart((id) => {
-        if (!isOpening) return selectionAfter(id, before, order);
-        const after = keepsView ? shown.current : [];
-        return after[before.findIndex((part) => part.id === id)]?.id ?? null;
-      });
-      return "shown";
-    };
-
-    const isEdit = command === "edit_scene";
-    setError(null);
-    if (isOpening) setOpening({ share: null, canCancel: true });
-    if (isEdit) setPendingEdits((count) => count + 1);
-    const answer = sendRequest(command, payload).then((outcome) => {
-      // Until it opens, the answers about the model before it still have to show.
-      if (isOpening && "Ok" in outcome) {
-        ownModel = model.current += 1;
-        setOpening({ share: 1, canCancel: false });
-      }
-      return outcome;
+  const show = useCallback(async (update: ModelUpdate) => {
+    const { parts: changed, order, version } = update;
+    const opened = await takeOpened(pendingModels.current, update);
+    const isAnother = opened !== null || update.kind === "opened";
+    const current = isAnother ? [] : shown.current;
+    const loaded = await loadUpdates(changed, current, fetchMesh);
+    const before = shown.current;
+    const previous = new Set(before.map((part) => part.geometry));
+    shown.current = mergeParts(current, loaded, order);
+    shown.current.forEach((part) => previous.delete(part.geometry));
+    // Copies share a geometry, so it is freed only when no part has it.
+    previous.forEach((geometry) => geometry.dispose());
+    setPartList(shown.current);
+    setSteps({ canUndo: update.can_undo, canRedo: update.can_redo });
+    // When the page loads again, the model was already open but the camera never saw it.
+    const isFirst = shownVersion.current === null && version > 0;
+    const keepsView = opened ? opened.keepsView : !isAnother && !isFirst;
+    shownVersion.current = version;
+    if (!keepsView) setOpenedModels((count) => count + 1);
+    selectPart((id) => {
+      if (!isAnother) return selectionAfter(id, before, order);
+      const after = keepsView ? shown.current : [];
+      return after[before.findIndex((part) => part.id === id)]?.id ?? null;
     });
-    // Shown one by one, or an older mesh of the same part could arrive last.
-    const isShown = lastShown.current
-      .then(() => show(answer))
-      .catch((cause: unknown): Ending => {
-        fail(engineFailure(cause));
-        return "failed";
-      })
-      .finally(() => {
-        if (isEdit) setPendingEdits((count) => count - 1);
-        if (isOpening) setOpening(null);
-      });
-    lastShown.current = isShown;
-    return isShown;
   }, []);
+
+  useEffect(() => {
+    feed.start(show);
+    return () => feed.stop();
+  }, [feed, show]);
+
+  const send = useCallback(
+    (command: Command, payload: Payload, keepsView = true) => {
+      const isOpening = command === "open_parts" || command === "open_project";
+      const isEdit = command === "edit_scene";
+      let ownModel = model.current;
+      const fail = ({ code, detail }: SceneError): Ending => {
+        // The user asked for it, or for another model, so there is nothing to explain.
+        if (ownModel !== model.current || code === "cancelled") return "cancelled";
+        setError({ code: isOpening ? openingCode(command, code) : code, detail });
+        return "failed";
+      };
+
+      const show = async (outcome: Outcome): Promise<Ending> => {
+        if ("Err" in outcome) {
+          const { code, detail } = outcome.Err;
+          return code === "model_changed" ? "outdated" : fail({ code, detail });
+        }
+        // Until it opens, the answers about the model before it still have to show.
+        if (isOpening) {
+          ownModel = model.current += 1;
+          setOpening({ share: 1, canCancel: false });
+        }
+        await feed.reach(outcome.Ok);
+        return "shown";
+      };
+
+      setError(null);
+      if (isOpening) setOpening({ share: null, canCancel: true });
+      if (isEdit) setPendingEdits((count) => count + 1);
+      const outcome = sendRequest(command, payload);
+      if (isOpening) {
+        const pending: PendingModel = { keepsView, outcome, answer: null };
+        pendingModels.current.push(pending);
+        void outcome.then((answer) => (pending.answer = answer));
+      }
+      const isShown = outcome
+        .then(show)
+        .catch((cause: unknown) => fail(engineFailure(cause)))
+        .finally(() => {
+          if (isEdit) setPendingEdits((count) => count - 1);
+          if (isOpening) setOpening(null);
+        });
+      const before = lastSent.current;
+      lastSent.current = isShown.then(() => before);
+      return isShown;
+    },
+    [feed],
+  );
 
   const openModel = useCallback(
     ({ content, materials, names, projectName }: Model, keepsView: boolean, since: number) =>
@@ -283,8 +333,12 @@ export function useScene(): SceneView {
   const redo = useCallback(() => void send("redo", {}), [send]);
   const history = useMemo(() => ({ ...steps, undo, redo }), [steps, undo, redo]);
   const settle = useCallback(async () => {
-    await lastShown.current;
+    await lastSent.current;
   }, []);
+  const hasOpenModel = useCallback(async () => {
+    await feed.reach(0);
+    return shownVersion.current !== 0;
+  }, [feed]);
   const cancelOpening = useCallback(() => {
     invoke("cancel_opening").catch((cause: unknown) => setError(engineFailure(cause)));
   }, []);
@@ -299,6 +353,7 @@ export function useScene(): SceneView {
     isEdited: steps.canUndo || steps.canRedo || pendingEdits > 0,
     openModel,
     openProject,
+    hasOpenModel,
     edit,
     previewTransform,
     settle,

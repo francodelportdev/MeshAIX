@@ -2,13 +2,14 @@ use std::path::PathBuf;
 
 use meshaix_agent::Limits;
 
-use crate::requests::{REQUESTS, Request};
+use crate::requests::{Language, REQUESTS, Request};
 
 /// What was asked in the terminal. The key never comes here, because others can see it.
 pub struct Options {
     pub address: String,
     pub model: String,
     pub requests: Vec<&'static Request>,
+    pub language: Language,
     pub limits: Limits,
     pub output: PathBuf,
 }
@@ -18,6 +19,7 @@ pub fn read_options(arguments: impl Iterator<Item = String>) -> Result<Options, 
     let mut arguments = arguments;
     let (mut address, mut model) = (None, None);
     let mut requests = Vec::new();
+    let mut language = Language::Spanish;
     let mut limits = Limits::default();
     let mut output = PathBuf::from("quality-results");
     while let Some(option) = arguments.next() {
@@ -31,6 +33,7 @@ pub fn read_options(arguments: impl Iterator<Item = String>) -> Result<Options, 
             "--address" => address = Some(value()?),
             "--model" => model = Some(value()?),
             "--request" => requests.push(find_request(&value()?)?),
+            "--language" => language = read_language(&value()?)?,
             "--max-tokens" => limits.tokens = read_count(&option, &value()?)?,
             "--max-steps" => limits.steps = read_count(&option, &value()?)?,
             "--output" => output = value()?.into(),
@@ -45,6 +48,7 @@ pub fn read_options(arguments: impl Iterator<Item = String>) -> Result<Options, 
         address: address.ok_or("--address is missing")?,
         model: model.ok_or("--model is missing")?,
         requests,
+        language,
         limits,
         output,
     })
@@ -58,6 +62,14 @@ fn find_request(id: &str) -> Result<&'static Request, String> {
             let ids: Vec<&str> = REQUESTS.iter().map(|request| request.id).collect();
             format!("there is no such request. Use one of: {}", ids.join(", "))
         })
+}
+
+fn read_language(code: &str) -> Result<Language, String> {
+    match code {
+        "es" => Ok(Language::Spanish),
+        "en" => Ok(Language::English),
+        _ => Err("--language must be es or en".to_owned()),
+    }
 }
 
 fn read_count<T: TryFrom<u64>>(option: &str, value: &str) -> Result<T, String> {

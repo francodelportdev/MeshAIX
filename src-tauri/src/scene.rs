@@ -11,8 +11,10 @@ use tauri::ipc::{self, Channel};
 use crate::failure::Failure;
 use crate::keeper::Keeper;
 
-/// The answer to a request about the model.
-pub type Outcome = Result<Response, Failure>;
+/// The answer to a request about the model: the version where it is done.
+///
+/// What changed goes through `watch_scene`.
+pub type Outcome = Result<u64, Failure>;
 
 // These commands are not async, because async ones may start out of order.
 // They only queue the request, and the answer goes through the channel.
@@ -26,6 +28,21 @@ pub struct NewModel {
     request: String,
     materials: Vec<Value>,
     names: PartNames,
+}
+
+/// Sends the whole model now, and then every change of it, whoever makes it.
+#[tauri::command]
+pub fn watch_scene(queue: State<'_, SceneQueue>, updates: Channel<Response>) {
+    send_changes(&queue, updates);
+}
+
+/// Sends the model and its changes to a page, in place of the one before.
+pub fn send_changes(queue: &SceneQueue, updates: Channel<Response>) {
+    queue.watch(move |response| {
+        if let Err(error) = updates.send(response) {
+            eprintln!("could not show a change of the model: {error}");
+        }
+    });
 }
 
 /// Cancels everything and replaces the whole model with new parts, as a project without a file.
@@ -60,7 +77,12 @@ pub fn show_new(
         if let Ok(response) = &result {
             keeper.open(Source::named(Some(model.name)), response.scene.clone());
         }
-        send(&outcome, result.map_err(Failure::from));
+        send(
+            &outcome,
+            result
+                .map(|response| response.version)
+                .map_err(Failure::from),
+        );
     });
 }
 
@@ -98,7 +120,12 @@ pub fn finish_change(
         if let Ok(response) = &result {
             keeper.store(response.scene.clone());
         }
-        send(&outcome, result.map_err(Failure::from));
+        send(
+            &outcome,
+            result
+                .map(|response| response.version)
+                .map_err(Failure::from),
+        );
     }
 }
 
