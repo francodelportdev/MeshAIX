@@ -286,6 +286,7 @@ struct Entry {
     alias: String,
     same_as: Option<CopyOf>,
     place: Option<Place>,
+    material: Material,
 }
 
 /// The names of the parts that are different between two models.
@@ -364,6 +365,7 @@ impl Scene {
         check_count(entries.len())?;
         set_places(&mut entries, &changes, &targets)?;
         set_originals(&mut entries, &changes, &targets)?;
+        set_materials(&mut entries, &changes, &targets)?;
         let mut forms = vec![None; entries.len()];
         for (&target, form) in
             targets
@@ -741,6 +743,7 @@ impl Scene {
                 alias: part.alias.clone(),
                 same_as: part.same_as.clone(),
                 place: part.place.clone(),
+                material: part.material.clone(),
             })
             .collect()
     }
@@ -841,6 +844,7 @@ fn new_entry(
         alias,
         same_as: None,
         place: None,
+        material: Material::default(),
     })
 }
 
@@ -896,6 +900,24 @@ fn set_places(
              Place one of them on \"ground\" or on a part outside the circle"
         )
     })
+}
+
+fn set_materials(
+    entries: &mut [Entry],
+    changes: &[Change],
+    targets: &[usize],
+) -> Result<(), SceneError> {
+    for (change, &target) in changes.iter().zip(targets) {
+        let Some(material) = change.material else {
+            continue;
+        };
+        let entry = &mut entries[target];
+        entry.material = entry
+            .material
+            .with_nested(material)
+            .map_err(|problem| change.error(problem))?;
+    }
+    Ok(())
 }
 
 /// Reads every `same_as`, which may name parts of the same request in any order.
@@ -988,7 +1010,7 @@ fn apply(parts: &mut Vec<Part>, index: usize, entry: Entry, form: Option<Form>) 
             recipe_bounds: form.bounds,
             place: entry.place,
             adjustment: Adjustment::default(),
-            material: Material::default(),
+            material: entry.material,
             is_visible: true,
             frame: Frame::model(),
             surface: Arc::default(),
@@ -996,6 +1018,7 @@ fn apply(parts: &mut Vec<Part>, index: usize, entry: Entry, form: Option<Form>) 
         return false;
     };
     part.same_as = entry.same_as;
+    part.material = entry.material;
     if let Some(form) = form {
         part.set_form(form);
     }

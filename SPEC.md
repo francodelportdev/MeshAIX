@@ -104,17 +104,17 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 |---|---|---|
 | `get_scene` | ninguna | Devuelve piezas con su nombre, alias, receta y materiales, cuáles están ocultas y la selección |
 | `list_assets` | `query?`, `type?` | Busca texturas y mallas |
-| `set_parts` | `parts[]` | Crea piezas nuevas o reemplaza la receta de las existentes. Solo recalcula esas y sus copias. Devuelve medidas, límites, avisos y qué piezas conviene revisar |
+| `set_parts` | `parts[]` | Crea piezas nuevas o cambia la receta, el lugar o el material de las existentes. Solo recalcula esas y sus copias. Devuelve medidas, límites, avisos y qué piezas conviene revisar |
 | `delete_part` | `part_id` | Borra una pieza |
 | `assign_texture` | `part_id`, `texture_id`, `channel?`, `repeat?`, `rotation?` | Aplica una textura con todos sus mapas. Con `channel`, solo ese. `repeat` va de 0,25 a 12; 1 es el tamaño real |
-| `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material |
+| `set_material` | `part_id`, `color?`, `metallic?`, `roughness?` | Cambia el material. Responde solo el alias y el material, porque las medidas no cambian |
 | `transform_part` | `part_id`, `position?`, `rotation?`, `scale?` | Mueve, gira o escala. `scale` es un solo número, en porcentaje. Un eje `null` conserva su valor exacto |
 | `render_preview` | `view?` | Devuelve una imagen con 4 vistas: frente, derecha, atrás e izquierda, con la cámara un poco elevada. Con `view`, solo esa. Solo si el modelo acepta imágenes |
 
 - En `transform_part`, `{ "part_id": "cofre", "position": [null, 2, null] }` lleva el cofre a Y = 2 m sin tocar X ni Z. En `rotation` funciona igual.
 - **Comandos solo de la app:** renombrar, ocultar o mostrar, apoyar en el piso, restablecer, deshacer y rehacer. Pasan por la misma cola que las herramientas, pero en v0.1 no se ofrecen al agente.
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
-- Una pieza nueva es gris claro satinada, hasta que `set_material` diga otra cosa.
+- Una pieza nueva es gris claro satinada, salvo que `set_parts` traiga su `material`, con `color`, `metallic` y `roughness`. Una copia tampoco toma el de su original.
 - **Errores del motor:** llevan un código. La interfaz muestra con él un texto simple en el idioma elegido, con el detalle plegado; el agente recibe el detalle en inglés.
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
 - Los pedidos que cambian el modelo esperan en cola y se aplican en el orden en que llegaron, porque algunos modelos mandan varias llamadas a la vez. Cada uno parte del resultado del anterior y devuelve su propia respuesta. Si uno falla, los siguientes se ejecutan igual.
@@ -284,7 +284,7 @@ Las piezas, sus nombres y sus relaciones viven en `meshaix-scene`, otro crate si
 - Las letras de otros alfabetos se conservan: "Меч" da `меч`. Un nombre sin ninguna letra ni número es un error.
 - Al cambiar el nombre cambia el alias. El `part_id` no cambia nunca.
 - El alias es único en el proyecto. Los alias no pueden empezar con `part_`, para no confundirse con un ID, ni ser `ground`, que es el piso.
-- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea. Al crear hace falta `shape` o `same_as`, uno de los dos. Al modificar puede ir cualquiera de ellos, `place` o ambas cosas; lo que no se envía queda como estaba.
+- En `set_parts`, cada pieza lleva `part_id` o `name`: `part_id` modifica una pieza existente y `name` solo crea. Al crear hace falta `shape` o `same_as`, uno de los dos. Al modificar puede ir cualquiera de ellos, `place`, `material` o varias de esas cosas; lo que no se envía queda como estaba.
 - Si ya existe una pieza con el alias de un `name`, o dos piezas nuevas de la misma lista generan el mismo, `set_parts` devuelve un error y no aplica nada. El error dice qué alias está ocupado, el `part_id` de la pieza que lo usa (si ya existe) y cómo seguir: usar `part_id` para modificarla u otro `name` para crear.
 - La app nunca agrega un número al alias de una pieza que crea el agente, así que el agente lo sabe de antemano.
 - Las acciones se ejecutan en orden, así que una acción puede usar el alias de una pieza creada antes en la misma lista. Esto permite crear y pintar en un solo mensaje en modo básico.

@@ -72,6 +72,11 @@ fn runs_several_tools_in_order_and_sends_their_answers() {
         tool_answer(&sent[3])["parts"][0]["size"],
         json!([1.0, 1.0, 1.0])
     );
+    let red = json!({ "color": "#ff0000", "metallic": 0.0, "roughness": 0.5 });
+    assert_eq!(
+        tool_answer(&sent[4]),
+        json!({ "parts": [{ "alias": "cubo", "material": red }] })
+    );
     let part = &tool_answer(&sent[5])["parts"][0];
     assert_eq!(
         (&part["alias"], &part["shape"]["op"]),

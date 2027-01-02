@@ -49,7 +49,7 @@ Rotations match `THREE.Euler` with order `XYZ`. Rust and TypeScript are tested a
 
 ## Parts
 
-`Scene::set_parts` creates or changes parts from a JSON request. It checks every name, reference and recipe first, then builds the shapes, and replaces the list of parts only at the end. If one part fails, nothing changes and the `SceneError` says which part and why.
+`Scene::set_parts` creates or changes parts from a JSON request. It checks every name, reference, recipe and material first, then builds the shapes, and replaces the list of parts only at the end. If one part fails, nothing changes and the `SceneError` says which part and why.
 
 A part that is not in the request keeps its mesh. Copies of the scene share the meshes, so copying one is cheap.
 
@@ -105,9 +105,9 @@ When the page loads again, it gets the model that the engine has, with the versi
 - `memory.rs` keeps the earlier requests as a short list of texts, up to about 3,000 tokens, and forgets the oldest ones. The open model goes apart and is never cut.
 - `reason.rs` turns what a server answers, or why it does not, into a `Reason` that the interface can explain. Each provider has its own codes: OpenAI uses the status of a busy server for an account without balance, and OpenRouter can send an error inside a good answer.
 - `check.rs` tests a connection with a short message that asks for a tool. If the server refuses it without saying why, the list of models tells whether the name is wrong.
-- `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
+- `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens, and the one of `set_material` has no sizes.
 - `conversation.rs` is the loop, with its limits: 20 steps, 3 failures in a row of `set_parts` and 200,000 tokens. The server can report more tokens than expected, so the last answer may go slightly over the limit. An answer that was cut never runs its tools.
-- `guide.md` has the instructions. Its examples cannot look like the requests that measure the quality, and a test checks it, also in the errors of the tools.
+- `guide.md` has the instructions. It asks for the detail of a finished object, in two passes, and has short recipes for what models get wrong. The tests build all its recipes. Its examples cannot look like the requests that measure the quality, and a test checks it, also in the errors of the tools.
 
 The text of a model is always data: it chooses a tool by name from the list, and never a file or a command. `one_line` removes the control characters before showing it in a terminal.
 

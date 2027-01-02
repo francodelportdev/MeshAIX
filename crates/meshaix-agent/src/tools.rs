@@ -33,6 +33,8 @@ pub fn definitions() -> Value {
     let part_id = json!({ "type": "string", "description": "The ID or the alias of the part" });
     let three_numbers = json!({ "type": "array", "items": { "type": ["number", "null"] }, "minItems": 3, "maxItems": 3 });
     let share = json!({ "type": "number", "minimum": 0, "maximum": 1 });
+    let color = json!({ "type": "string", "description": "As #rrggbb" });
+    let material = json!({ "color": color, "metallic": share, "roughness": share });
     let describe = |name: &str, description: &str, properties: Value, required: &[&str]| {
         json!({
             "type": "function",
@@ -55,7 +57,7 @@ pub fn definitions() -> Value {
         ),
         describe(
             "set_parts",
-            "Creates parts, or changes the recipe or the place of parts that exist. \
+            "Creates parts, or changes the recipe, the place or the material of parts that exist. \
              If one part is wrong, nothing changes and the error says how to fix it.",
             json!({
                 "parts": {
@@ -85,6 +87,12 @@ pub fn definitions() -> Value {
                             "place": {
                                 "type": ["object", "null"],
                                 "description": "Where it goes. Null stops following its base"
+                            },
+                            "material": {
+                                "type": "object",
+                                "properties": material,
+                                "additionalProperties": false,
+                                "description": "What is not sent stays as it was"
                             }
                         },
                         "additionalProperties": false
@@ -95,10 +103,10 @@ pub fn definitions() -> Value {
         ),
         describe(
             "set_material",
-            "Changes the color or the finish of a part. What is not sent stays as it was.",
+            "Changes only the color or the finish of a part. What is not sent stays as it was.",
             json!({
                 "part_id": part_id,
-                "color": { "type": "string", "description": "As #rrggbb" },
+                "color": color,
                 "metallic": share,
                 "roughness": share
             }),
@@ -145,6 +153,9 @@ pub async fn run_tool(work: &Work, name: &str, arguments: &str) -> ToolResult {
         let _ = reply.send(result);
     });
     match outcome.await {
+        Ok(Ok(response)) if edit == Edit::SetMaterial => {
+            ToolResult::done(&describe_materials(&response.changed))
+        }
         Ok(Ok(response)) => ToolResult::done(&describe_changes(&response.changed)),
         Ok(Err(error)) => ToolResult::failed(error.to_string()),
         Err(_) => ToolResult::failed("the engine stopped".to_owned()),
@@ -168,6 +179,15 @@ fn describe_changes(changed: &ChangedParts) -> Value {
         "warnings": changed.warnings,
         "warnings_left_out": changed.warnings_left_out
     })
+}
+
+/// A color changes no size and no warning, so they are not sent again.
+fn describe_materials(changed: &ChangedParts) -> Value {
+    let parts = changed.parts.iter();
+    let parts: Vec<Value> = parts
+        .map(|part| json!({ "alias": part.alias, "material": part.material }))
+        .collect();
+    json!({ "parts": parts })
 }
 
 /// Lists the parts in a few words, to send them with every request.

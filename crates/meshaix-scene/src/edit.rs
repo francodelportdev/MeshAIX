@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::alias::{alias_of, free_alias};
 use crate::layout::{Groups, place_parts};
+use crate::material::MATERIAL_FIELDS;
 use crate::request::{ErrorCode, PartRequest, SceneError, read_part_request};
 use crate::scene::{Adjustment, ChangedParts, Scene};
 use crate::transform::move_to_floor;
@@ -59,7 +60,7 @@ impl Scene {
     ) -> Result<ChangedParts, SceneError> {
         let request = read_part_request(
             json,
-            &["color", "metallic", "roughness"],
+            &MATERIAL_FIELDS,
             r##"{ "part_id": "seat", "color": "#8a5a33", "metallic": 0, "roughness": 0.8 }"##,
         )?;
         if request.fields.len() == 1 {
