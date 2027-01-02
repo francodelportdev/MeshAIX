@@ -1,6 +1,6 @@
 # Stage 2 plan
 
-The agent goes before stage 1c, to measure as soon as possible how well a model builds. The order is 2, 1c, 2b and 3. The owner approved this plan on 2027-01-01. Each task goes in its own branch and is confirmed before the next.
+The agent goes before stage 1c, to measure as soon as possible how well a model builds. The order was 2, 1c, 2b and 3. The owner approved this plan on 2027-01-01. After the first conversations with a real model, [stage 1c](stage-1c-plan.md) goes before tasks 7 to 10, because the shapes limit the look of the models. Each task goes in its own branch and is confirmed before the next.
 
 | # | Branch | What | Status |
 |---|---|---|---|
@@ -11,7 +11,7 @@ The agent goes before stage 1c, to measure as soon as possible how well a model 
 | 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | Done |
 | 6 | `feat/chat` | The chat, as described below | Done |
 | 6b | `feat/better-guide` | The guide asks for finished objects, with what the first real conversations got wrong. `set_parts` takes the materials | Done |
-| 6c | `feat/guide-and-reasoning` | What the second conversations got wrong, arguments that are almost right, and how much the model thinks | In review |
+| 6c | `feat/guide-and-reasoning` | What the second conversations got wrong, arguments that are almost right, and how much the model thinks | Done |
 | 7 | `feat/live-parts` | Each part shows as soon as its recipe is complete | |
 | 8 | `feat/render-preview` | The agent sees the model from 4 sides, if it accepts images. The test of the connection finds out if it does, and the note of what is sent mentions the pictures | |
 | 9 | `feat/history-memory-limit` | The history keeps up to 256 MB, and always the last step | |
