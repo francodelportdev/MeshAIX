@@ -85,6 +85,19 @@ fn runs_several_tools_in_order_and_sends_their_answers() {
 }
 
 #[test]
+fn understands_arguments_with_something_extra() {
+    let mut first = call(&[("set_parts", cube("Uno")), ("set_parts", cube("Dos"))]);
+    let calls = &mut first["choices"][0]["message"]["tool_calls"];
+    calls[0]["function"]["arguments"] = format!("{}}}", cube("Uno")).into();
+    let wrapped = json!({ "arguments": cube("Dos").to_string() });
+    calls[1]["function"]["arguments"] = wrapped.to_string().into();
+    let server = start(vec![first, say("Listo")]);
+    let (run, queue) = run(&server, Limits::default());
+    assert_eq!(run.conversation.problems, [""; 0]);
+    assert_eq!(aliases(&queue), ["uno", "dos"]);
+}
+
+#[test]
 fn describes_places_and_copies_with_aliases() {
     let parts = json!({ "parts": [
         { "name": "Base", "shape": { "op": "box", "size": [1, 1, 1] } },

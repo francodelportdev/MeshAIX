@@ -55,7 +55,7 @@ A part that is not in the request keeps its mesh. Copies of the scene share the 
 
 - `form.rs` holds a recipe with its mesh and its solid. A part with `same_as` shares the recipe and the mesh of its original, and `mirror` reflects only its solid, which is the one used to place it and to look for warnings. Changing the original gives the new form to every copy, each one after its original. Deleting it makes the first copy the original of the others.
 - `scene.rs` also lists the `followers`: the parts that follow one with a new size and kept their own.
-- `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay.
+- `alias.rs` makes the alias: lowercase, without accents, words joined with hyphens. Letters of other scripts stay. A reference to a part goes through the same, but an ID means only itself.
 - `place.rs` reads `place` and finds a position from the limits of the part and its base. `on` is stored as the same alignment written with `to`.
 - `layout.rs` rejects circles, and places every part after its base. The `Frame` of a part is the frame of its base joined with its own, so a group moves, turns and scales together without touching any mesh.
 - `transform.rs` applies `transform_part`. It only changes the `Adjustment` of a part, which is kept apart from the recipe and the place. The adjustment is measured in the recipe coordinates of the base, and the scale is taken around the point that touches the base. That is why a group stays together when a recipe changes later. When a part changes its base, its own turn and scale are recalculated so it looks the same.
@@ -106,6 +106,7 @@ When the page loads again, it gets the model that the engine has, with the versi
 - `reason.rs` turns what a server answers, or why it does not, into a `Reason` that the interface can explain. Each provider has its own codes: OpenAI uses the status of a busy server for an account without balance, and OpenRouter can send an error inside a good answer.
 - `check.rs` tests a connection with a short message that asks for a tool. If the server refuses it without saying why, the list of models tells whether the name is wrong.
 - `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens, and the one of `set_material` has no sizes.
+- `arguments.rs` removes closing braces that are left over and a wrapper called `arguments`, which some models add. Anything with another meaning stays as it is, and fails.
 - `conversation.rs` is the loop, with its limits: 20 steps, 3 failures in a row of `set_parts` and 200,000 tokens. The server can report more tokens than expected, so the last answer may go slightly over the limit. An answer that was cut never runs its tools.
 - `guide.md` has the instructions. It asks for the detail of a finished object, in two passes, and has short recipes for what models get wrong. The tests build all its recipes. Its examples cannot look like the requests that measure the quality, and a test checks it, also in the errors of the tools.
 

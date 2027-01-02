@@ -18,6 +18,7 @@ const DEEPSEEK: SavedConnection = {
   name: "DeepSeek",
   address: "https://api.deepseek.com",
   model: "deepseek-flash",
+  reasoning: null,
   key: "keychain",
 };
 const LOCAL: SavedConnection = {
@@ -25,6 +26,7 @@ const LOCAL: SavedConnection = {
   name: "Ollama",
   address: "http://localhost:11434/v1",
   model: "qwen3",
+  reasoning: null,
   key: "none",
 };
 
@@ -126,6 +128,25 @@ describe("connect dialog", () => {
     expect(field("Key").value).toBe("");
   });
 
+  it("chooses how much to think only where the service takes it", async () => {
+    await open();
+    const pick = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    pick("Reasoning", "low");
+    type("Model", "deepseek-flash");
+    await press("Test connection");
+    expect(calls("test_connection")).toMatchObject([{ draft: { reasoning: "low" } }]);
+    pick("Reasoning", "");
+    await press("Test connection");
+    expect(calls("test_connection")[1]).toMatchObject({ draft: { reasoning: null } });
+
+    pick("Reasoning", "none");
+    type("Address", "https://api.example.com/v1");
+    expect(screen.queryByLabelText("Reasoning")).toBeNull();
+    await press("Save");
+    expect(calls("save_connection")).toMatchObject([{ draft: { reasoning: null } }]);
+  });
+
   it("says who gets what is sent", async () => {
     await open();
     expect(screen.getByText(/What is sent to api.deepseek.com:/)).toBeTruthy();
@@ -152,6 +173,7 @@ describe("connect dialog", () => {
           name: "DeepSeek",
           address: "https://api.deepseek.com",
           model: "deepseek-flash",
+          reasoning: null,
           key: KEY,
         },
       },

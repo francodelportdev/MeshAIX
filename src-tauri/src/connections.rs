@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use meshaix_agent::{Client, Connection, Server};
+use meshaix_agent::{Client, Connection, Reasoning, Server};
 use meshaix_project::{random_name, remove_leftovers, replace_file};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,8 @@ pub struct Draft {
     name: String,
     address: String,
     model: String,
+    /// None leaves it to the service.
+    reasoning: Option<Reasoning>,
     /// None leaves the key that is already saved.
     key: Option<String>,
 }
@@ -36,6 +38,7 @@ pub struct ConnectionSummary {
     pub name: String,
     pub address: String,
     pub model: String,
+    pub reasoning: Option<Reasoning>,
     pub key: KeyPlace,
 }
 
@@ -61,6 +64,9 @@ struct SavedConnection {
     name: String,
     address: String,
     model: String,
+    /// A file of an older version does not have it.
+    #[serde(default)]
+    reasoning: Option<Reasoning>,
     /// The name of its key in the keychain. Each key gets its own, so a half-made change cannot
     /// leave a key with the address of another.
     key_name: Option<String>,
@@ -87,6 +93,7 @@ impl Draft {
             name: trim(self.name),
             address: trim(self.address),
             model: trim(self.model),
+            reasoning: self.reasoning,
             key: self.key.map(trim).filter(|key| !key.is_empty()),
         }
     }
@@ -146,6 +153,7 @@ impl Connections {
             name: draft.name,
             address: draft.address,
             model: draft.model,
+            reasoning: draft.reasoning,
             key_name: key_name.clone(),
         };
         match position {
@@ -212,7 +220,9 @@ impl Connections {
             (None, Some(id)) => self.read_key(id, &draft.address)?,
             (None, None) => None,
         };
-        Ok(Connection::new(draft.address, draft.model, key))
+        let mut connection = Connection::new(draft.address, draft.model, key);
+        connection.reasoning = draft.reasoning;
+        Ok(connection)
     }
 
     /// Gives what a client needs to use the chosen connection.
@@ -223,13 +233,11 @@ impl Connections {
             .chosen
             .as_deref()
             .ok_or_else(|| fail(ConnectionErrorCode::MissingConnection, problem))?;
-        let connection = &saved.connections[find(&saved, id)?];
-        let key = self.read_key(id, &connection.address)?;
-        Ok(Connection::new(
-            connection.address.clone(),
-            connection.model.clone(),
-            key,
-        ))
+        let chosen = &saved.connections[find(&saved, id)?];
+        let key = self.read_key(id, &chosen.address)?;
+        let mut connection = Connection::new(chosen.address.clone(), chosen.model.clone(), key);
+        connection.reasoning = chosen.reasoning;
+        Ok(connection)
     }
 
     fn read_key(&self, id: &str, address: &str) -> Result<Option<String>, Failure> {
@@ -291,6 +299,7 @@ impl Connections {
             name: connection.name,
             address: connection.address,
             model: connection.model,
+            reasoning: connection.reasoning,
         };
         ConnectionList {
             chosen: saved.chosen,
@@ -470,6 +479,7 @@ mod tests {
             name: " Example ".to_owned(),
             address: format!(" {address} "),
             model: "model".to_owned(),
+            reasoning: None,
             key: key.map(str::to_owned),
         }
     }
@@ -492,6 +502,24 @@ mod tests {
 
         app.restart();
         assert_eq!(app.key_for(&saved.id, ADDRESS).as_deref(), Some(KEY));
+    }
+
+    #[test]
+    fn keeps_how_much_to_think() {
+        let mut app = App::start();
+        let mut changed = draft(None, ADDRESS, None);
+        changed.reasoning = Some(Reasoning::Low);
+        assert_eq!(app.save(changed).reasoning, Some(Reasoning::Low));
+        app.restart();
+        let chosen = app.connections.prepare_chosen();
+        let chosen = chosen.unwrap_or_else(|_| panic!("the chosen one"));
+        assert_eq!(chosen.reasoning, Some(Reasoning::Low));
+
+        let old = app.file().replace("\"reasoning\": \"low\",", "");
+        assert!(!old.contains("reasoning"));
+        fs::write(&app.connections.file, old).expect("a file of an older version");
+        let list = app.connections.list().unwrap_or_else(|_| panic!("a list"));
+        assert_eq!(list.connections[0].reasoning, None);
     }
 
     #[test]

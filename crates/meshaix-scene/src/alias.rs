@@ -1,22 +1,13 @@
 use unicode_normalization::UnicodeNormalization;
 
+use crate::id::PREFIX;
+
 /// The name of the floor, which parts can be placed on.
 pub const FLOOR: &str = "ground";
 
 /// Turns a visible name into an alias, such as `Old Señor's Chest` into `old-senor-s-chest`.
 pub fn alias_of(name: &str) -> Result<String, String> {
-    let plain: String = name
-        .to_lowercase()
-        .nfd()
-        .filter(|c| !is_accent(*c))
-        .collect();
-    // Letters of other scripts must be whole again, or their marks would split the word.
-    let composed: String = plain.nfc().collect();
-    let words: Vec<&str> = composed
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect();
-    let alias = words.join("-");
+    let alias = join_words(name);
     if alias.is_empty() {
         return Err(format!(
             "must have at least one letter or number, got {name:?}"
@@ -28,6 +19,28 @@ pub fn alias_of(name: &str) -> Result<String, String> {
         ));
     }
     Ok(alias)
+}
+
+/// Finds the alias that a reference means, such as `empuñadura` for `empunadura`.
+///
+/// An ID means only itself, so one of a deleted part never finds another.
+pub fn meant_alias(reference: &str) -> Option<String> {
+    (!reference.starts_with(PREFIX)).then(|| join_words(reference))
+}
+
+fn join_words(name: &str) -> String {
+    let plain: String = name
+        .to_lowercase()
+        .nfd()
+        .filter(|c| !is_accent(*c))
+        .collect();
+    // Letters of other scripts must be whole again, or their marks would split the word.
+    let composed: String = plain.nfc().collect();
+    let words: Vec<&str> = composed
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.join("-")
 }
 
 /// Tells whether a text has the form of an alias. What counts as an accent may change with Unicode.

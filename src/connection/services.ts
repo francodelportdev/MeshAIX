@@ -5,11 +5,13 @@ export interface Service {
   name: string;
   kind: ServiceKind;
   address: string;
+  /** Tells whether its documentation says how to choose how much a model thinks. */
+  canSetReasoning?: boolean;
 }
 
 /** The addresses come from the documentation of each one. `docs/providers.md` has the links. */
 export const SERVICES: Service[] = [
-  { name: "DeepSeek", kind: "api", address: "https://api.deepseek.com" },
+  { name: "DeepSeek", kind: "api", address: "https://api.deepseek.com", canSetReasoning: true },
   { name: "OpenAI", kind: "api", address: "https://api.openai.com/v1" },
   { name: "OpenRouter", kind: "api", address: "https://openrouter.ai/api/v1" },
   { name: "Ollama", kind: "local", address: "http://localhost:11434/v1" },
@@ -47,4 +49,9 @@ export function isLocal(address: string): boolean {
 export function isSameServer(one: string, other: string): boolean {
   const origin = readAddress(one)?.origin;
   return origin !== undefined && origin === readAddress(other)?.origin;
+}
+
+/** Tells whether the server of an address takes how much to think. Others could refuse it. */
+export function canSetReasoning(address: string): boolean {
+  return SERVICES.some((one) => one.canSetReasoning && isSameServer(one.address, address));
 }

@@ -4,6 +4,8 @@ use meshaix_scene::{ChangedParts, Edit, Scene, Work};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::arguments::clean_arguments;
+
 /// What a tool answers to the model.
 pub struct ToolResult {
     /// JSON.
@@ -148,7 +150,8 @@ pub async fn run_tool(work: &Work, name: &str, arguments: &str) -> ToolResult {
         }
     };
     let (reply, outcome) = oneshot::channel();
-    work.edit(edit, arguments.to_owned(), move |result| {
+    let arguments = clean_arguments(arguments).into_owned();
+    work.edit(edit, arguments, move |result| {
         // Nobody waits if the request was dropped.
         let _ = reply.send(result);
     });

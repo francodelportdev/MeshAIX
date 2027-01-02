@@ -10,7 +10,8 @@ The agent goes before stage 1c, to measure as soon as possible how well a model 
 | 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | Done |
 | 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | Done |
 | 6 | `feat/chat` | The chat, as described below | Done |
-| 6b | `feat/better-guide` | The guide asks for finished objects, with what the first real conversations got wrong. `set_parts` takes the materials | In review |
+| 6b | `feat/better-guide` | The guide asks for finished objects, with what the first real conversations got wrong. `set_parts` takes the materials | Done |
+| 6c | `feat/guide-and-reasoning` | What the second conversations got wrong, arguments that are almost right, and how much the model thinks | In review |
 | 7 | `feat/live-parts` | Each part shows as soon as its recipe is complete | |
 | 8 | `feat/render-preview` | The agent sees the model from 4 sides, if it accepts images. The test of the connection finds out if it does, and the note of what is sent mentions the pictures | |
 | 9 | `feat/history-memory-limit` | The history keeps up to 256 MB, and always the last step | |

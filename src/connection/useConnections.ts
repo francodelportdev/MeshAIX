@@ -31,12 +31,17 @@ export interface ConnectionProblem {
   detail: string;
 }
 
+/** How much a model thinks before it answers, as Rust calls it. */
+export type ReasoningLevel = "none" | "low" | "high" | "max";
+
 /** A saved connection. The page never gets its key, only where it is. */
 export interface SavedConnection {
   id: string;
   name: string;
   address: string;
   model: string;
+  /** Null leaves it to the service. */
+  reasoning: ReasoningLevel | null;
   key: "none" | "keychain" | "session";
 }
 
@@ -51,6 +56,7 @@ export interface ConnectionDraft {
   name: string;
   address: string;
   model: string;
+  reasoning: ReasoningLevel | null;
   /** Null leaves the saved one. */
   key: string | null;
 }

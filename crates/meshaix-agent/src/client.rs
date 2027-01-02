@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use reqwest::{RequestBuilder, Response, Url, redirect};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::reason::Reason;
@@ -23,6 +24,17 @@ const HIDDEN_KEY: &str = "[key]";
 /// Local servers accept any word as a key. Hiding a short one would break normal texts.
 const MIN_SECRET: usize = 12;
 
+/// How much a model thinks before it answers, with the values that DeepSeek documents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reasoning {
+    #[serde(rename = "none")]
+    Off,
+    Low,
+    High,
+    Max,
+}
+
 /// How to reach a model.
 pub struct Connection {
     /// The base address, such as `https://api.example.com/v1`.
@@ -30,6 +42,8 @@ pub struct Connection {
     pub model: String,
     /// Local models may not need one.
     pub key: Option<String>,
+    /// Without it, the server decides. Not every server knows the option.
+    pub reasoning: Option<Reasoning>,
     /// How long to wait for a whole answer.
     pub max_wait: Duration,
     /// How long to wait before the first retry. The next one waits four times more.
@@ -43,6 +57,7 @@ impl Connection {
             address,
             model,
             key,
+            reasoning: None,
             max_wait: MAX_WAIT,
             retry_pause: RETRY_PAUSE,
         }
@@ -57,6 +72,7 @@ pub struct Client {
     model: String,
     key: Option<String>,
     authorization: Option<HeaderValue>,
+    reasoning: Option<Reasoning>,
     retry_pause: Duration,
 }
 
@@ -207,6 +223,7 @@ impl Client {
             model: connection.model,
             key,
             authorization,
+            reasoning: connection.reasoning,
             retry_pause: connection.retry_pause,
         })
     }
@@ -273,11 +290,15 @@ impl Client {
     }
 
     fn write_request(&self, messages: &[Value], tools: &Value) -> Value {
-        json!({
+        let mut request = json!({
             "model": self.model, "messages": messages, "tools": tools,
             // Without the option, most servers do not tell what was used.
             "stream": true, "stream_options": { "include_usage": true }
-        })
+        });
+        if let Some(reasoning) = self.reasoning {
+            request["reasoning_effort"] = json!(reasoning);
+        }
+        request
     }
 
     fn url(&self, path: &str) -> String {

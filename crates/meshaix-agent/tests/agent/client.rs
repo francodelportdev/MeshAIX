@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use meshaix_agent::{
-    Client, Connection, Ending, Limits, Memory, Request, Run, one_line, run_request,
+    Client, Connection, Ending, Limits, Memory, Reasoning, Request, Run, one_line, run_request,
 };
 use meshaix_scene::SceneQueue;
 use serde_json::json;
@@ -68,6 +68,24 @@ fn sends_the_key_only_in_its_header() {
     assert!(received[0].headers.contains(&format!("Bearer {KEY}")));
     assert!(!received[0].headers.to_lowercase().contains("user-agent"));
     assert!(!received[0].body.to_string().contains(KEY));
+}
+
+#[test]
+fn sends_the_reasoning_only_if_it_was_chosen() {
+    let levels = [
+        (None, json!(null)),
+        (Some(Reasoning::Off), json!("none")),
+        (Some(Reasoning::Low), json!("low")),
+        (Some(Reasoning::High), json!("high")),
+        (Some(Reasoning::Max), json!("max")),
+    ];
+    for (reasoning, sent) in levels {
+        let server = Server::start(vec![Reply::Answer(say("Listo"))]);
+        let mut connection = server.connection();
+        connection.reasoning = reasoning;
+        ask(&Client::new(connection).expect("client"));
+        assert_eq!(server.received()[0].body["reasoning_effort"], sent);
+    }
 }
 
 #[test]

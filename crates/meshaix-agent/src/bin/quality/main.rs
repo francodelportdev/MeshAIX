@@ -29,6 +29,7 @@ Usage: quality --address <URL> --model <name> [options]
 
 The key goes in the MESHAIX_API_KEY environment variable, never in an option.
 
+  --reasoning <level>  How much it thinks: none, low, high or max. DeepSeek knows it
   --request <id>       Only this request. It can be repeated
   --language <es|en>   Language of the requests, es by default
   --max-tokens <n>     Tokens that one request can use, 200000 by default
@@ -68,11 +69,10 @@ fn measure(options: &Options) -> Result<(), Box<dyn Error>> {
         Err(env::VarError::NotPresent) => None,
         Err(env::VarError::NotUnicode(_)) => return Err("the key must be normal text".into()),
     };
-    let client = Client::new(Connection::new(
-        options.address.clone(),
-        options.model.clone(),
-        key,
-    ))?;
+    let (address, model) = (options.address.clone(), options.model.clone());
+    let mut connection = Connection::new(address, model, key);
+    connection.reasoning = options.reasoning;
+    let client = Client::new(connection)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

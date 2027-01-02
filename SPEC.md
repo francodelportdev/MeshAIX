@@ -115,6 +115,7 @@ Se definen una sola vez y se ofrecen de dos formas: como funciones (tool calling
 - **Comandos solo de la app:** renombrar, ocultar o mostrar, apoyar en el piso, restablecer, deshacer y rehacer. Pasan por la misma cola que las herramientas, pero en v0.1 no se ofrecen al agente.
 - `channel`: `base_color`, `normal`, `roughness`, `metallic`.
 - Una pieza nueva es gris claro satinada, salvo que `set_parts` traiga su `material`, con `color`, `metallic` y `roughness`. Una copia tampoco toma el de su original.
+- **Lo que se le perdona al agente:** una referencia a una pieza se normaliza como los nombres, así que "empuñadura" encuentra `empunadura`; un `part_id` vale solo tal cual. También se aceptan llaves sobrantes al final y los argumentos envueltos en `arguments`, si lo demás es válido. Cualquier otra duda es un error.
 - **Errores del motor:** llevan un código. La interfaz muestra con él un texto simple en el idioma elegido, con el detalle plegado; el agente recibe el detalle en inglés.
 - Todo ID inexistente devuelve un error claro; nunca se ignora.
 - Los pedidos que cambian el modelo esperan en cola y se aplican en el orden en que llegaron, porque algunos modelos mandan varias llamadas a la vez. Cada uno parte del resultado del anterior y devuelve su propia respuesta. Si uno falla, los siguientes se ejecutan igual.
@@ -214,7 +215,7 @@ Atajos, para que el modelo no tenga que calcular:
 
 - `edge_radius`: redondea todos los bordes. Es opcional; sin él quedan filosos. En `box`, como máximo la mitad del lado menor. En `cylinder`, como máximo el radio o la mitad de la altura, lo que sea menor.
 - `loft`: une dos o más secciones, con `z` creciente. Todas tienen la misma cantidad de puntos, en el mismo orden, o todas son círculos. Los extremos quedan cerrados.
-- `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
+- `sweep`: lleva el perfil por el camino, siempre perpendicular a él. Con solo dos puntos sirve de barra o soga de A a B, sin calcular ángulos; la guía del agente lo explica cuando llegue. Con `smooth`, el camino es una curva que pasa por los puntos; sin él, tramos rectos. Los extremos quedan cerrados.
 - `smooth` en `extrude` y `revolve`: pasa una curva por los puntos del perfil en vez de unirlos con rectas. Es opcional; sin él, rectas. Solo va con un perfil de puntos.
 - `profile`: lista de puntos `[x, y]` de un contorno cerrado que no se cruza, en cualquier sentido. En `extrude`, `loft` y `sweep` también puede ser `{ "circle": radio }`, y en `extrude`, además, `{ "rectangle": [ancho, alto] }`; los dos centrados.
   - Se puede repetir el primer punto al final. Los puntos seguidos van a 0,1 mm o más.

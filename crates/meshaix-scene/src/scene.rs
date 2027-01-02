@@ -7,7 +7,7 @@ use meshaix_geometry::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::alias::alias_of;
+use crate::alias::{alias_of, meant_alias};
 use crate::checks::{Warning, check_parts, join_bounds, limit_warnings};
 use crate::form::{CopyOf, Form, Mirror};
 use crate::id::new_id;
@@ -317,9 +317,8 @@ impl Scene {
 
     /// Finds a part by its ID or alias.
     pub fn find(&self, reference: &str) -> Option<&Part> {
-        self.parts
-            .iter()
-            .find(|part| part.id == reference || part.alias == reference)
+        let keys = self.parts.iter().map(|part| (&*part.id, &*part.alias));
+        find_reference(keys, reference).map(|index| &self.parts[index])
     }
 
     /// Finds the mesh of the parts with a `mesh_id`, unless they all changed to another one.
@@ -849,19 +848,31 @@ fn new_entry(
 }
 
 fn find_entry(entries: &[Entry], reference: &str) -> Result<usize, String> {
-    entries
-        .iter()
-        .position(|entry| entry.id == reference || entry.alias == reference)
-        .ok_or_else(|| {
-            if entries.is_empty() {
-                return "there are no parts yet".to_owned();
-            }
-            let known: Vec<&str> = entries.iter().map(|entry| entry.alias.as_str()).collect();
-            format!(
-                "there is no part {reference:?}. The parts are: {}",
-                known.join(", ")
-            )
-        })
+    let keys = entries.iter().map(|entry| (&*entry.id, &*entry.alias));
+    find_reference(keys, reference).ok_or_else(|| {
+        if entries.is_empty() {
+            return "there are no parts yet".to_owned();
+        }
+        let known: Vec<&str> = entries.iter().map(|entry| entry.alias.as_str()).collect();
+        format!(
+            "there is no part {reference:?}. The parts are: {}",
+            known.join(", ")
+        )
+    })
+}
+
+/// Finds which ID and alias a reference means. It can be written like the name of the part.
+fn find_reference<'a>(
+    mut keys: impl Iterator<Item = (&'a str, &'a str)> + Clone,
+    reference: &str,
+) -> Option<usize> {
+    let exact = keys
+        .clone()
+        .position(|(id, alias)| id == reference || alias == reference);
+    exact.or_else(|| {
+        let meant = meant_alias(reference)?;
+        keys.position(|(_, alias)| alias == meant)
+    })
 }
 
 /// Reads every `place`, which may name parts of the same request in any order.

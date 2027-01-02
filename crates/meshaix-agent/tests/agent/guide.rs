@@ -122,7 +122,7 @@ fn short_recipes_build_what_they_say() {
         .filter(|block| block["op"].is_string())
         .collect();
     let mut scene = Scene::default();
-    let names = ["Groove", "Body", "Sheet", "Circle", "Turns"];
+    let names = ["Groove", "Slope", "Body", "Sheet", "Circle", "Turns"];
     assert_eq!(recipes.len(), names.len());
     for (name, recipe) in names.iter().zip(&recipes) {
         let parts = json!({ "parts": [{ "name": name, "shape": recipe }] });
@@ -133,6 +133,7 @@ fn short_recipes_build_what_they_say() {
         [0, 1, 2].map(|axis| ((bounds.max[axis] - bounds.min[axis]) * 1e3).round())
     };
     assert_eq!(size("groove"), [500.0, 40.0, 200.0]);
+    assert_eq!(size("slope"), [1200.0, 600.0, 450.0]);
     assert_eq!(size("body"), [180.0, 160.0, 200.0]);
     let [length, _, height] = size("sheet");
     assert_eq!((length, height), (500.0, 150.0));
