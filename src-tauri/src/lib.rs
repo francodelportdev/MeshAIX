@@ -1,8 +1,11 @@
+mod connections;
 mod crash;
 mod ending;
 mod failure;
 mod keeper;
+mod keychain;
 mod project;
+mod provider;
 mod scene;
 #[cfg(test)]
 mod tests;
@@ -10,11 +13,14 @@ mod window;
 
 use std::sync::Arc;
 
+use connections::Connections;
 use crash::CrashRecord;
 use ending::Ending;
 use keeper::Keeper;
+use keychain::SystemKeychain;
 use meshaix_scene::SceneQueue;
 use project::PickedFile;
+use provider::ConnectionDesk;
 use tauri::{App, Manager, RunEvent, WindowEvent};
 use window::PageReady;
 
@@ -27,7 +33,11 @@ pub fn run() {
         .manage(PickedFile::default())
         .manage(PageReady::default())
         .setup(|app| {
-            app.manage(Keeper::start(app.path().app_data_dir()?)?);
+            let folder = app.path().app_data_dir()?;
+            let connections = folder.join("connections.json");
+            let connections = Connections::new(connections, Box::new(SystemKeychain));
+            app.manage(ConnectionDesk::new(connections));
+            app.manage(Keeper::start(folder)?);
             window::show_without_page(app);
             Ok(())
         })
@@ -46,6 +56,14 @@ pub fn run() {
             project::abandoned_draft,
             project::discard_draft,
             project::close_without_saving,
+            provider::list_connections,
+            provider::save_connection,
+            provider::choose_connection,
+            provider::delete_connection,
+            provider::delete_key,
+            provider::list_models,
+            provider::test_connection,
+            provider::stop_asking,
             scene::watch_scene,
             scene::open_parts,
             scene::edit_scene,

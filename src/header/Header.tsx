@@ -1,3 +1,4 @@
+import { ConnectionButton } from "../connection/ConnectionButton";
 import { ProjectStatus } from "../project/ProjectStatus";
 import type { Project } from "../project/useProject";
 import type { EditHistory } from "../viewer/useScene";
@@ -12,10 +13,15 @@ import { ThemeSwitch } from "./ThemeSwitch";
 export function Header({
   project,
   history,
+  modelName,
+  onConnect,
   isMaximized,
 }: {
   project: Project;
   history: EditHistory;
+  /** The connection to use, if there is one. */
+  modelName: string | undefined;
+  onConnect: () => void;
   isMaximized: boolean;
 }) {
   return (
@@ -29,6 +35,7 @@ export function Header({
       <ProjectStatus kept={project.status.kept} onExplain={() => project.showProblem(true)} />
       <HistoryButtons history={history} />
       <div className="ml-auto flex items-center gap-2">
+        <ConnectionButton name={modelName} onClick={onConnect} />
         <ThemeSwitch />
         {!hasNativeButtons() && <WindowControls isMaximized={isMaximized} />}
       </div>

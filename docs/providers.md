@@ -1,6 +1,25 @@
 # Providers
 
-MeshAIX can use any model with the chat format of OpenAI and tools. The app cannot connect to one yet: for now, a terminal command measures how well a model builds.
+MeshAIX can use any model with the chat format of OpenAI and tools. The app keeps the connections and tests them. The chat that uses them is not ready yet: for now, a terminal command measures how well a model builds.
+
+## Connect a model
+
+Open "Connect a model", at the top right. Pick the service, write the key, press "Show models" to pick one, and press "Test connection" before saving.
+
+| Service | Address | Documentation |
+|---|---|---|
+| DeepSeek | `https://api.deepseek.com` | [First call](https://api-docs.deepseek.com/) |
+| OpenAI | `https://api.openai.com/v1` | [Models](https://developers.openai.com/api/reference/resources/models/methods/list) |
+| OpenRouter | `https://openrouter.ai/api/v1` | [Quickstart](https://openrouter.ai/docs/quickstart.md) |
+| Ollama | `http://localhost:11434/v1` | [Compatibility](https://docs.ollama.com/api/openai-compatibility.md) |
+| LM Studio | `http://localhost:1234/v1` | [Compatibility](https://lmstudio.ai/docs/developer/openai-compat) |
+
+They were checked on 2027-01-02. To add one, add a line to `src/connection/services.ts`. Any other service works with "Another one" and its address.
+
+- **The key** goes to the keychain of the system, and only to the server it was saved for. Without a keychain, it lasts until the app closes.
+- **The test** sends one short message that asks the model to use a tool. It spends a few tokens, more if the model thinks first. "Show models" spends none.
+- **What is sent:** your messages, and the recipes, names and materials of the parts, only to the address of the connection in use. With a local model, nothing leaves the computer.
+- **Cloud models of Ollama** have `cloud` at the end of their name and run on the internet, although the address is local. The window warns about it. A copy with another name cannot be recognized.
 
 ## Measure a model
 
@@ -65,4 +84,4 @@ Price for each million tokens, in US dollars. Peak hours are from 01:00 to 04:00
 
 ## Local models
 
-Ollama, LM Studio and llama.cpp have the same format. Use their local address, such as `http://localhost:11434/v1` for Ollama, and leave the key empty. None of them was tested yet.
+Ollama, LM Studio and llama.cpp have the same format. Use their local address and leave the key empty. With Ollama, the list of models and the test of the connection were tried, with a small model that has no tools. None of them has built a model yet.

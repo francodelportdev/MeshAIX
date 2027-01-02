@@ -3,8 +3,10 @@ use std::fmt;
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
-use reqwest::{Response, Url, redirect};
+use reqwest::{RequestBuilder, Response, Url, redirect};
 use serde_json::{Value, json};
+
+use crate::reason::Reason;
 
 /// A busy server can take 10 minutes to start, and a model that thinks, a few more to answer.
 const MAX_WAIT: Duration = Duration::from_secs(20 * 60);
@@ -16,8 +18,6 @@ const MAX_PROBLEM: usize = 500;
 const MAX_RETRIES: u32 = 2;
 /// The server is busy or failed, so the same request may work later.
 const TEMPORARY: [u16; 5] = [429, 500, 502, 503, 504];
-/// The key, the balance, the address or the name of the model is wrong, so nothing will work.
-const FINAL: [u16; 4] = [401, 402, 403, 404];
 const HIDDEN_KEY: &str = "[key]";
 /// Local servers accept any word as a key. Hiding a short one would break normal texts.
 const MIN_SECRET: usize = 12;
@@ -51,7 +51,8 @@ impl Connection {
 /// Talks to a server with the chat format of OpenAI.
 pub struct Client {
     http: reqwest::Client,
-    url: Url,
+    base: String,
+    is_local: bool,
     model: String,
     key: Option<String>,
     authorization: Option<HeaderValue>,
@@ -63,6 +64,7 @@ pub struct Client {
 pub struct ProviderError {
     /// The HTTP status, if the server answered.
     pub status: Option<u16>,
+    pub reason: Reason,
     pub problem: String,
 }
 
@@ -108,21 +110,31 @@ impl fmt::Display for ProviderError {
 impl Error for ProviderError {}
 
 impl ProviderError {
-    fn new(problem: impl Into<String>) -> Self {
+    pub(crate) fn new(reason: Reason, problem: impl Into<String>) -> Self {
         Self {
             status: None,
+            reason,
             problem: problem.into(),
         }
     }
 
     /// Tells whether any other request would fail too.
     pub fn is_final(&self) -> bool {
-        self.status.is_some_and(|status| FINAL.contains(&status))
+        matches!(
+            self.reason,
+            Reason::WrongKey
+                | Reason::NoBalance
+                | Reason::NotAllowed
+                | Reason::UnknownModel
+                | Reason::WrongAddress
+        )
     }
 
     fn is_temporary(&self) -> bool {
-        self.status
-            .is_some_and(|status| TEMPORARY.contains(&status))
+        let may_change = self
+            .status
+            .is_some_and(|status| TEMPORARY.contains(&status));
+        may_change && !self.is_final()
     }
 }
 
@@ -162,7 +174,7 @@ pub fn estimate_tokens(text: &str) -> u64 {
 impl Client {
     /// Checks the connection, without using the network.
     pub fn new(connection: Connection) -> Result<Self, ProviderError> {
-        let url = read_address(&connection.address)?;
+        let server = Server::read(&connection.address)?;
         let key = connection.key.filter(|key| !key.is_empty());
         let authorization = key.as_deref().map(read_key).transpose()?;
         let mut http = reqwest::Client::builder()
@@ -170,16 +182,17 @@ impl Client {
             .redirect(redirect::Policy::none())
             .connect_timeout(MAX_CONNECT_WAIT)
             .timeout(connection.max_wait);
-        if url.scheme() == "http" {
+        if server.is_plain {
             // A proxy would take the key out of this computer without encryption.
             http = http.no_proxy();
         }
         let http = http
             .build()
-            .map_err(|error| ProviderError::new(describe(&error)))?;
+            .map_err(|error| ProviderError::new(Reason::Other, describe(&error)))?;
         Ok(Self {
             http,
-            url,
+            base: server.base,
+            is_local: server.is_local,
             model: connection.model,
             key,
             authorization,
@@ -195,6 +208,24 @@ impl Client {
         }
     }
 
+    pub(crate) fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// Asks for the names of the models, in order. Not every server tells them.
+    pub async fn list_models(&self) -> Result<Vec<String>, ProviderError> {
+        let text = self.fetch(self.http.get(self.url("models"))).await?;
+        let list: Value = serde_json::from_str(&text).map_err(|_| no_list())?;
+        let models = list["data"].as_array().ok_or_else(no_list)?;
+        let mut names: Vec<String> = models
+            .iter()
+            .filter_map(|model| model["id"].as_str().map(str::to_owned))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        Ok(names)
+    }
+
     /// Sends the whole conversation, and waits for the answer.
     pub(crate) async fn complete(
         &self,
@@ -202,9 +233,7 @@ impl Client {
         tools: &Value,
         max_tokens: Option<u64>,
     ) -> Result<Answer, ProviderError> {
-        let mut body = json!({
-            "model": self.model, "messages": messages, "tools": tools, "stream": false
-        });
+        let mut body = self.write_request(messages, tools);
         if let Some(max_tokens) = max_tokens {
             body["max_tokens"] = max_tokens.into();
         }
@@ -220,52 +249,101 @@ impl Client {
         self.send(&body).await
     }
 
+    /// Sends a conversation without trying again if the server is busy.
+    pub(crate) async fn ask_once(
+        &self,
+        messages: &[Value],
+        tools: &Value,
+    ) -> Result<Answer, ProviderError> {
+        self.send(&self.write_request(messages, tools).to_string())
+            .await
+    }
+
+    fn write_request(&self, messages: &[Value], tools: &Value) -> Value {
+        json!({ "model": self.model, "messages": messages, "tools": tools, "stream": false })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}/{path}", self.base)
+    }
+
     async fn send(&self, body: &str) -> Result<Answer, ProviderError> {
-        let mut request = self
+        let request = self
             .http
-            .post(self.url.clone())
+            .post(self.url("chat/completions"))
             .header(CONTENT_TYPE, "application/json")
             .body(body.to_owned());
+        read_answer(&self.fetch(request).await?, body)
+    }
+
+    async fn fetch(&self, mut request: RequestBuilder) -> Result<String, ProviderError> {
         if let Some(authorization) = &self.authorization {
             request = request.header(AUTHORIZATION, authorization.clone());
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| ProviderError::new(self.hide_key(&describe(&error))))?;
+        let response = request.send().await.map_err(|error| {
+            let reason = Reason::of_failure(&error, self.is_local);
+            ProviderError::new(reason, self.hide_key(&describe(&error)))
+        })?;
         let status = response.status();
         // Before reading it, so the key cannot reach the conversation.
         let text = self.hide_key(&read_text(response).await?);
         if !status.is_success() {
-            return Err(ProviderError {
-                status: Some(status.as_u16()),
-                problem: describe_refusal(&text),
-            });
+            let answer = serde_json::from_str(&text).unwrap_or_default();
+            return Err(read_refusal(status.as_u16(), &answer, &text));
         }
-        read_answer(&text, body)
+        Ok(text)
     }
 }
 
-fn read_address(address: &str) -> Result<Url, ProviderError> {
-    let wrong = |problem: &str| ProviderError::new(format!("the address {problem}"));
-    let address = format!("{}/chat/completions", address.trim_end_matches('/'));
-    let url = Url::parse(&address).map_err(|error| wrong(&format!("is not valid: {error}")))?;
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
-        return Err(wrong("must not have a user, a password or a query"));
+/// Where the requests go.
+pub struct Server {
+    base: String,
+    is_plain: bool,
+    /// The scheme, the name and the port. A key belongs to them.
+    pub origin: String,
+    /// Tells whether it is in this computer.
+    pub is_local: bool,
+}
+
+impl Server {
+    /// Checks an address, without using the network.
+    pub fn read(address: &str) -> Result<Self, ProviderError> {
+        let wrong = |problem: &str| {
+            ProviderError::new(Reason::InvalidAddress, format!("the address {problem}"))
+        };
+        let base = address.trim_end_matches('/');
+        let url = Url::parse(base).map_err(|error| wrong(&format!("is not valid: {error}")))?;
+        let has_extras = !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some();
+        if has_extras {
+            return Err(wrong("must not have a user, a password or a query"));
+        }
+        let is_local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        let is_plain = url.scheme() == "http";
+        if url.scheme() != "https" && !(is_plain && is_local) {
+            return Err(wrong(
+                "must start with https://. Only this computer can use http://",
+            ));
+        }
+        Ok(Self {
+            base: base.to_owned(),
+            is_plain,
+            origin: url.origin().ascii_serialization(),
+            is_local,
+        })
     }
-    let is_local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    match url.scheme() {
-        "https" => Ok(url),
-        "http" if is_local => Ok(url),
-        _ => Err(wrong(
-            "must start with https://. Only this computer can use http://",
-        )),
-    }
+}
+
+fn no_list() -> ProviderError {
+    ProviderError::new(Reason::WrongAddress, "the answer is not a list of models")
 }
 
 fn read_key(key: &str) -> Result<HeaderValue, ProviderError> {
-    let mut value = HeaderValue::from_str(&format!("Bearer {key}"))
-        .map_err(|_| ProviderError::new("the key has characters that no key has"))?;
+    let mut value = HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| {
+        ProviderError::new(Reason::InvalidKey, "the key has characters that no key has")
+    })?;
     value.set_sensitive(true);
     Ok(value)
 }
@@ -275,10 +353,10 @@ async fn read_text(mut response: Response) -> Result<String, ProviderError> {
     while let Some(piece) = response
         .chunk()
         .await
-        .map_err(|error| ProviderError::new(describe(&error)))?
+        .map_err(|error| ProviderError::new(Reason::of_failure(&error, false), describe(&error)))?
     {
         if bytes.len() + piece.len() > MAX_ANSWER {
-            return Err(ProviderError::new("the answer is too long"));
+            return Err(ProviderError::new(Reason::Other, "the answer is too long"));
         }
         bytes.extend_from_slice(&piece);
     }
@@ -299,23 +377,34 @@ fn describe(error: &reqwest::Error) -> String {
     problem
 }
 
-fn describe_refusal(text: &str) -> String {
-    let answer: Option<Value> = serde_json::from_str(text).ok();
-    let message = answer
-        .as_ref()
-        .and_then(|answer| answer.pointer("/error/message"))
-        .and_then(Value::as_str)
-        .unwrap_or(text);
-    message.chars().take(MAX_PROBLEM).collect()
+fn read_refusal(status: u16, answer: &Value, text: &str) -> ProviderError {
+    let error = &answer["error"];
+    // Ollama can send only the message.
+    let message = error["message"].as_str().or(error.as_str()).unwrap_or(text);
+    let codes = [&error["code"], &error["type"]].map(|code| code.as_str().unwrap_or_default());
+    ProviderError {
+        status: Some(status),
+        reason: Reason::of_status(status, &codes),
+        problem: message.chars().take(MAX_PROBLEM).collect(),
+    }
 }
 
 fn read_answer(text: &str, sent: &str) -> Result<Answer, ProviderError> {
-    let wrong = |problem: String| ProviderError::new(format!("the answer {problem}"));
+    let wrong =
+        |problem: String| ProviderError::new(Reason::WrongAddress, format!("the answer {problem}"));
     let answer: Value = serde_json::from_str(text)
         .map_err(|error| wrong(format!("of the server is not valid JSON: {error}")))?;
-    let choice = answer
-        .pointer("/choices/0")
-        .ok_or_else(|| wrong("of the server has no message".to_owned()))?;
+    let choice = &answer["choices"][0];
+    // OpenRouter tells here what failed after it started to answer.
+    for holder in [&answer, choice] {
+        if let Some(status) = holder["error"]["code"].as_u64() {
+            let status = u16::try_from(status).unwrap_or_default();
+            return Err(read_refusal(status, holder, text));
+        }
+    }
+    if choice.is_null() {
+        return Err(wrong("of the server has no message".to_owned()));
+    }
     let message = keep_known_fields(&choice["message"]);
     let usage = Usage::read(&answer, sent, &message);
     Ok(Answer {

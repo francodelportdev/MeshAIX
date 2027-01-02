@@ -89,12 +89,13 @@ fn read_request(stream: &TcpStream) -> Received {
             let (name, value) = line.split_once(':')?;
             (name.eq_ignore_ascii_case("content-length")).then(|| value.trim().parse().ok())?
         })
-        .expect("length");
+        .unwrap_or(0);
     let mut body = vec![0; length];
     reader.read_exact(&mut body).expect("body");
     Received {
         headers,
-        body: serde_json::from_slice(&body).expect("JSON"),
+        // Asking for something has no body.
+        body: serde_json::from_slice(&body).unwrap_or_default(),
     }
 }
 

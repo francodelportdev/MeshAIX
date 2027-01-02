@@ -21,7 +21,15 @@ const HISTORY = { canUndo: false, canRedo: false, undo: vi.fn(), redo: vi.fn() }
 const PROJECT = fakeProject();
 
 function Bar() {
-  return <Header project={PROJECT} history={HISTORY} isMaximized={useIsMaximized()} />;
+  return (
+    <Header
+      project={PROJECT}
+      history={HISTORY}
+      modelName={undefined}
+      onConnect={vi.fn()}
+      isMaximized={useIsMaximized()}
+    />
+  );
 }
 
 /** Renders the bar, and gives a way to maximize the window like the system does. */

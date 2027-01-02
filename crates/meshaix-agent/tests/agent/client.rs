@@ -41,7 +41,7 @@ fn problem(run: &Run) -> String {
     }
 }
 
-fn raw(status: u16, body: &str) -> Reply {
+pub fn raw(status: u16, body: &str) -> Reply {
     Reply::Raw(status, String::new(), body.to_owned())
 }
 
@@ -107,6 +107,12 @@ fn retries_only_what_can_work_later() {
     let server = Server::start(vec![busy(), busy(), busy(), busy()]);
     assert_eq!(problem(&ask(&server.client())), "HTTP 503: busy");
     assert_eq!(server.received().len(), 3);
+
+    // OpenAI uses the status of a busy server for an account without balance.
+    let unpaid = json!({ "error": { "message": "no", "code": "credit_balance_exhausted" } });
+    let server = Server::start(vec![raw(429, &unpaid.to_string())]);
+    assert_eq!(problem(&ask(&server.client())), "HTTP 429: no");
+    assert_eq!(server.received().len(), 1);
 }
 
 #[test]

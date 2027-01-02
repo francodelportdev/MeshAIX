@@ -14,4 +14,5 @@ pub use error::{FileErrorCode, ProjectError};
 pub use file::{Stamp, read_project, save_project};
 pub use format::VERSION;
 pub use recent::RecentFile;
+pub use replace::{random_name, remove_leftovers, replace_file};
 pub use session::{Kept, Problem, Session, Source, Status};

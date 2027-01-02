@@ -1,4 +1,6 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { ConnectDialog } from "../connection/ConnectDialog";
+import { useConnections } from "../connection/useConnections";
 import { Header } from "../header/Header";
 import { InspectorPanel } from "../inspector/InspectorPanel";
 import { useMaterialPreview } from "../inspector/useMaterialPreview";
@@ -29,6 +31,8 @@ export function Editor() {
   const canEdit = !isOpening && !isAgentWorking;
   const history = !canEdit ? { ...scene.history, ...NO_STEPS } : scene.history;
   const project = useProject(scene);
+  const connections = useConnections();
+  const [isConnecting, setIsConnecting] = useState(false);
   const transform = useTransformPreview(parts, scene);
   const material = useMaterialPreview(transform.parts, edit);
   const { cancel: cancelTransform } = transform;
@@ -66,7 +70,13 @@ export function Editor() {
   return (
     <EditingContext value={!isAgentWorking}>
       <div className={`flex h-screen flex-col ${hasBorder ? "border border-line" : ""}`}>
-        <Header project={project} history={history} isMaximized={isMaximized} />
+        <Header
+          project={project}
+          history={history}
+          modelName={connections.chosen?.name}
+          onConnect={() => setIsConnecting(true)}
+          isMaximized={isMaximized}
+        />
         <div className="grid min-h-0 flex-1 grid-cols-[316px_1fr] grid-rows-2 lg:grid-cols-[232px_1fr_316px] lg:grid-rows-1">
           <div className="contents" inert={isOpening}>
             <PartsPanel
@@ -122,6 +132,9 @@ export function Editor() {
             />
           </div>
         </div>
+        {isConnecting && (
+          <ConnectDialog connections={connections} onClose={() => setIsConnecting(false)} />
+        )}
         <ProjectDialogs project={project} />
       </div>
     </EditingContext>

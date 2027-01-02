@@ -105,6 +105,8 @@ function answerAboutProject(command: string, payload?: Payload): Promise<unknown
     }
     case "would_lose_changes":
       return Promise.resolve({ is_lost: engine.wouldLose, since: 7 });
+    case "list_connections":
+      return Promise.resolve({ chosen: null, connections: [] });
     case "abandoned_draft":
       return Promise.resolve(engine.draft);
     case "pick_project":
