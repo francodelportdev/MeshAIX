@@ -1,5 +1,5 @@
 /// The start of every ID. An alias never has it, because it has no underscores.
-const PREFIX: &str = "part_";
+pub const PREFIX: &str = "part_";
 /// Crockford's base 32, without letters that look like numbers.
 const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const LENGTH: usize = 8;

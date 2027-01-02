@@ -229,6 +229,7 @@ Four options in a 2×2 grid: OpenAI-compatible API, Claude API, local model, Cla
 
 - API and local options ask for name, address, model and key. Templates fill in the address; an empty one takes any other service.
 - "Show models" brings the list of the service, which is filtered while typing. The name can always be written by hand.
+- "Reasoning" goes below the model, and only with a service that documents it. Its first option is the usual of the service, and a line says what less reasoning changes.
 - The key field is masked and says it stays on this computer. A saved key is never shown: the form says where it is, and lets the user replace or delete it. If the address changes to another server, it asks for another key. Without a keychain, a notice says that the key lasts until the app closes. Local models do not require a key. Claude Code asks for nothing.
 - A note says what is sent and to whom: messages, recipes, part and texture names, and previews if the model accepts images. It does not mention textures or previews until they exist. With a local model, it says that nothing leaves the computer, except for the cloud models of Ollama, which run on the internet.
 - "Test connection" shows one of: works fully, works in basic mode, does not work, why and what to do. Before it, a line warns that it spends a few tokens. It can be stopped, and changing a field drops its result.

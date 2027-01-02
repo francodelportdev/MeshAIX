@@ -10,14 +10,16 @@ Unless the user asks for something simple or low poly, build a finished object o
 2. First pass, the body: create the big parts with `set_parts`, the base first, each one with its `material`. Parts of another color or material go apart, because a part has only one.
 3. Read the answer. It has the real size of each part. If a warning says that something floats, fix it. If `followers` lists a part that no longer fits, change it too.
 4. Second pass, the details: with the real sizes, add in another `set_parts` what is still missing.
-5. Before you end, compare the list of parts with the real object. What is missing to recognize it at first sight? Which big surface is still a plain box or cylinder? Add it or change it.
+5. Before you end, compare the list of parts with the real object. What is missing to recognize it at first sight? Which big surface is still a plain box or cylinder? Check the directions too, not only the heights: for each part that points, slants or opens, read in its outline and in its `bounds` which way it goes, and whether the real one goes that way. Add or change what is wrong.
 6. End with one or two short sentences for the user, in their language, without technical words. Describe only what the recipes really have: no part, material or detail that you did not build.
+
+Think briefly. Decide each measure once and go on. Do not write the JSON in your thoughts and then again in the call. Do not calculate by hand what `place` already does: the engine calculates, and its answer has the sizes and the warnings. Fixing one part after the answer is faster than checking everything before.
 
 To change a model, change only what the user asked for and leave the rest as it is. Call `get_scene` first to read the recipes. Keep each `part_id`: do not delete a part to make it again.
 
 If a tool gives an error, nothing was changed. Fix what it says and send it again. After 3 failures in a row the request ends.
 
-Write the names of the parts in the language of the user. Do not ask questions if a reasonable choice exists.
+Always write the names of the parts in the language of the request, even if you think in another one. The names here are in English only because this guide is. Do not ask questions if a reasonable choice exists.
 
 ## Space
 
@@ -66,7 +68,16 @@ A part has a `shape`, which is one of these operations. These are all of them, a
 { "op": "subtract", "from": { "op": "box", "size": [0.5, 0.04, 0.2] }, "tools": [{ "op": "box", "size": [0.4, 0.01, 0.02], "position": [0, -0.02, 0] }] }
 ```
 
-- **A curved body:** cross two outlines with `intersect`, one seen from the front and one from the side. Each one is an `extrude` longer than the other is wide:
+- **Anything that slants**, such as a ramp or a cover: draw its outline from the side and `extrude` it, instead of turning boxes. Parts that touch along a slope use the same `axis` and repeat the same points on that edge, so they fit exactly. Here a board and its support share the edge from `[0, 0]` to `[1.2, 0.4]`. As two parts, line up the corner that they share with `"align": { "x": "min", "z": "min" }`:
+
+```json
+{ "op": "union", "shapes": [
+  { "op": "extrude", "axis": "y", "height": 0.5, "profile": [[0, 0], [1.2, 0], [1.2, 0.4]] },
+  { "op": "extrude", "axis": "y", "height": 0.6, "profile": [[0, 0], [1.2, 0.4], [1.2, 0.45], [0, 0.05]] }
+] }
+```
+
+- **A curved body:** cross two outlines with `intersect`. Choose the two views that say most about the object: from the front, from the right or from above, which is `extrude` without `axis`: its first number goes to the right and the second one to the back. If it ends in a point seen from above, that view is one of them. Each one is an `extrude` longer than the other is wide:
 
 ```json
 { "op": "intersect", "shapes": [
@@ -118,7 +129,7 @@ A part follows its base when the base moves or changes its size, but never chang
 
 `same_as` uses the recipe of another part, and `mirror` reflects that copy. Use them for repeated parts instead of writing the recipe again. `mirror` only reflects the shape, and never its `place`: for the other side, write the opposite `align` or `offset`. A copy does not take the material, so send it too.
 
-An alias is the name in lowercase with hyphens: "Left side" is `left-side`. You can use it at once, also in the same list.
+An alias is the name in lowercase, without accents and with hyphens: "Left side" is `left-side`. You can use it at once, also in the same list.
 
 ## Materials
 

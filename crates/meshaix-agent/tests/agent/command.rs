@@ -54,9 +54,11 @@ fn saves_the_model_the_conversation_and_the_results() {
         Reply::Answer(say(&format!("Listo\u{1b}[2J {KEY}"))),
     ]);
     let folder = Folder::new();
-    let output = run(&server, &folder, &["--request", "chest"]);
+    let options = ["--request", "chest", "--reasoning", "low"];
+    let output = run(&server, &folder, &options);
     let printed = text(&output.stdout) + &text(&output.stderr);
     assert!(output.status.success(), "{printed}");
+    assert_eq!(server.received()[0].body["reasoning_effort"], "low");
     assert!(!printed.contains('\u{1b}'));
 
     let (saved, _) = read_project(&folder.0.join("run-1/chest.meshaix")).expect("project");
@@ -70,6 +72,7 @@ fn saves_the_model_the_conversation_and_the_results() {
         report.contains("| chest | No errors | 0 | 0 | 1 | 2 | 200 | 80 | 20 |"),
         "{report}"
     );
+    assert!(report.contains("- Reasoning: low\n"), "{report}");
     assert!(report.contains("1 of 1 without errors."));
     for written in [&printed, &conversation, &report] {
         assert!(!written.contains(KEY));

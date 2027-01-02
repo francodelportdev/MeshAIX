@@ -1,7 +1,7 @@
 use meshaix_geometry::Bounds;
 use serde_json::{Map, Value};
 
-use crate::alias::FLOOR;
+use crate::alias::{FLOOR, meant_alias};
 use crate::numbers::read_vector;
 use crate::pose::round_to_nanometers;
 
@@ -125,7 +125,7 @@ pub fn read_place(
     let Some(reference) = reference.as_str() else {
         return Err(error(format!(".{field}: must be text, got {reference}")));
     };
-    let base = if reference == FLOOR {
+    let base = if meant_alias(reference).is_some_and(|alias| alias == FLOOR) {
         Base::Ground
     } else {
         Base::Part(find_part(reference).map_err(|problem| format!("place.{field}: {problem}"))?)

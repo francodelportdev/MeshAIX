@@ -201,7 +201,10 @@ impl Chat {
         let limits = Limits::default();
         let outcome = async {
             let connection = connection?;
-            let server = json!({ "model": connection.model, "address": connection.address });
+            let server = json!({
+                "model": connection.model, "address": connection.address,
+                "reasoning": connection.reasoning
+            });
             let client = Client::new(connection)?;
             let cancel = async {
                 // It only ends when the other side is dropped.

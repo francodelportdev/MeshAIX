@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use meshaix_agent::Limits;
+use meshaix_agent::{Limits, Reasoning};
+use serde_json::json;
 
 use crate::requests::{Language, REQUESTS, Request};
 
@@ -8,6 +9,7 @@ use crate::requests::{Language, REQUESTS, Request};
 pub struct Options {
     pub address: String,
     pub model: String,
+    pub reasoning: Option<Reasoning>,
     pub requests: Vec<&'static Request>,
     pub language: Language,
     pub limits: Limits,
@@ -18,6 +20,7 @@ pub struct Options {
 pub fn read_options(arguments: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut arguments = arguments;
     let (mut address, mut model) = (None, None);
+    let mut reasoning = None;
     let mut requests = Vec::new();
     let mut language = Language::Spanish;
     let mut limits = Limits::default();
@@ -32,6 +35,7 @@ pub fn read_options(arguments: impl Iterator<Item = String>) -> Result<Options, 
         match &*option {
             "--address" => address = Some(value()?),
             "--model" => model = Some(value()?),
+            "--reasoning" => reasoning = Some(read_reasoning(&value()?)?),
             "--request" => requests.push(find_request(&value()?)?),
             "--language" => language = read_language(&value()?)?,
             "--max-tokens" => limits.tokens = read_count(&option, &value()?)?,
@@ -47,6 +51,7 @@ pub fn read_options(arguments: impl Iterator<Item = String>) -> Result<Options, 
     Ok(Options {
         address: address.ok_or("--address is missing")?,
         model: model.ok_or("--model is missing")?,
+        reasoning,
         requests,
         language,
         limits,
@@ -62,6 +67,11 @@ fn find_request(id: &str) -> Result<&'static Request, String> {
             let ids: Vec<&str> = REQUESTS.iter().map(|request| request.id).collect();
             format!("there is no such request. Use one of: {}", ids.join(", "))
         })
+}
+
+fn read_reasoning(level: &str) -> Result<Reasoning, String> {
+    serde_json::from_value(json!(level))
+        .map_err(|_| "--reasoning must be none, low, high or max".to_owned())
 }
 
 fn read_language(code: &str) -> Result<Language, String> {

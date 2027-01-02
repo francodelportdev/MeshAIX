@@ -1,4 +1,3 @@
-import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n/I18nContext";
 import type { MessageKey } from "../i18n/languages";
@@ -6,11 +5,24 @@ import { BUTTON_CLASS } from "../project/buttons";
 import { Dialog } from "../project/Dialog";
 import { KeyField } from "./KeyField";
 import { ModelField } from "./ModelField";
+import { SelectField } from "./SelectField";
 import { PrivacyNote } from "./PrivacyNote";
 import { ProblemNotice } from "./ProblemNotice";
-import { findDestination, isLocal, isSameServer, SERVICES, type ServiceKind } from "./services";
-import { FIELD_CLASS, TextField } from "./TextField";
-import type { ConnectionDraft, Connections, SavedConnection } from "./useConnections";
+import {
+  canSetReasoning,
+  findDestination,
+  isLocal,
+  isSameServer,
+  SERVICES,
+  type ServiceKind,
+} from "./services";
+import { TextField } from "./TextField";
+import type {
+  ConnectionDraft,
+  Connections,
+  ReasoningLevel,
+  SavedConnection,
+} from "./useConnections";
 import { useServer } from "./useServer";
 
 const KINDS: { kind: ServiceKind; label: MessageKey; hint: MessageKey }[] = [
@@ -18,11 +30,24 @@ const KINDS: { kind: ServiceKind; label: MessageKey; hint: MessageKey }[] = [
   { kind: "local", label: "connection.local", hint: "connection.localHint" },
 ];
 
-type Fields = Pick<SavedConnection, "name" | "address" | "model"> & { key: string };
+const REASONING: { level: ReasoningLevel; label: MessageKey }[] = [
+  { level: "none", label: "connection.reasoningNone" },
+  { level: "low", label: "connection.reasoningLow" },
+  { level: "high", label: "connection.reasoningHigh" },
+  { level: "max", label: "connection.reasoningMax" },
+];
+
+type Fields = Pick<SavedConnection, "name" | "address" | "model" | "reasoning"> & { key: string };
 
 function startFields(serviceName: string): Fields {
   const service = SERVICES.find(({ name }) => name === serviceName);
-  return { name: service?.name ?? "", address: service?.address ?? "", model: "", key: "" };
+  return {
+    name: service?.name ?? "",
+    address: service?.address ?? "",
+    model: "",
+    reasoning: null,
+    key: "",
+  };
 }
 
 type Required = "name" | "address" | "model";
@@ -62,7 +87,7 @@ export function ConnectionForm({
   const test = useServer<Spent>("test_connection");
   const firstKind = useRef<HTMLButtonElement>(null);
 
-  const [formId, serviceId] = [useId(), useId()];
+  const formId = useId();
   const result = useRef<HTMLDivElement>(null);
 
   useEffect(() => firstKind.current?.focus(), []);
@@ -74,11 +99,13 @@ export function ConnectionForm({
   const savedKey = connection?.key ?? "none";
   const isMoved = connection !== undefined && !isSameServer(connection.address, fields.address);
   const service = services.find(({ address }) => address === fields.address)?.name ?? "";
+  const hasReasoning = canSetReasoning(fields.address);
   const draft: ConnectionDraft = {
     id: connection?.id ?? null,
     name: fields.name,
     address: fields.address,
     model: fields.model,
+    reasoning: hasReasoning ? fields.reasoning : null,
     key: fields.key.trim() || null,
   };
 
@@ -158,27 +185,16 @@ export function ConnectionForm({
             ))}
           </div>
           <div className="grid grid-cols-2 items-start gap-2">
-            <div className="relative grid gap-1.5">
-              <label htmlFor={serviceId} className="font-semibold">
-                {t("connection.service")}
-              </label>
-              <select
-                id={serviceId}
-                value={service}
-                className={`${FIELD_CLASS} appearance-none pr-9`}
-                onChange={(event) => pickService(event.target.value)}
-              >
-                {services.map(({ name }) => (
-                  <option key={name}>{name}</option>
-                ))}
-                <option value="">{t("connection.otherService")}</option>
-              </select>
-              <ChevronDown
-                size={16}
-                className="pointer-events-none absolute right-3 bottom-3 text-muted"
-                aria-hidden="true"
-              />
-            </div>
+            <SelectField
+              label={t("connection.service")}
+              value={service}
+              onChange={(event) => pickService(event.target.value)}
+            >
+              {services.map(({ name }) => (
+                <option key={name}>{name}</option>
+              ))}
+              <option value="">{t("connection.otherService")}</option>
+            </SelectField>
             <TextField
               label={t("connection.name")}
               value={fields.name}
@@ -212,6 +228,25 @@ export function ConnectionForm({
             onChange={(model) => change({ model })}
             onLook={look}
           />
+          {hasReasoning && (
+            <SelectField
+              label={t("connection.reasoning")}
+              note={t("connection.reasoningHint")}
+              value={fields.reasoning ?? ""}
+              onChange={({ target }) =>
+                change({
+                  reasoning: REASONING.find((one) => one.level === target.value)?.level ?? null,
+                })
+              }
+            >
+              <option value="">{t("connection.reasoningUsual")}</option>
+              {REASONING.map(({ level, label }) => (
+                <option key={level} value={level}>
+                  {t(label)}
+                </option>
+              ))}
+            </SelectField>
+          )}
           {hasNoList && <p role="status">{t("connection.noList")}</p>}
           {listProblem && !hasNoList && <ProblemNotice problem={listProblem} />}
           <PrivacyNote address={fields.address} model={fields.model} />

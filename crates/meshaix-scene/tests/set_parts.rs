@@ -323,6 +323,32 @@ fn a_wrong_material_changes_nothing() {
 }
 
 #[test]
+fn finds_a_part_by_its_name_as_it_was_written() {
+    let mut scene = Scene::default();
+    let parts = format!(
+        r#"{{ "parts": [
+            {{ "name": "Empuñadura", "shape": {BOX}, "place": {{ "on": "Ground" }} }},
+            {{ "name": "Anillo de acero", "same_as": "EMPUÑADURA", "place": {{ "on": "empuñadura" }} }}
+        ] }}"#
+    );
+    scene.set_parts(&parts).expect("parts");
+    let changed = scene.set_parts(&change("Anillo de acero", BOX));
+    assert_eq!(changed.expect("change").parts[0].alias, "anillo-de-acero");
+    let moved = scene.transform_part(r#"{ "part_id": "Empuñadura", "position": [1, 0, 0] }"#);
+    assert!(moved.is_ok());
+    assert!(scene.find("empun\u{303}adura").is_some());
+}
+
+#[test]
+fn an_id_never_means_another_part() {
+    let mut scene = Scene::default();
+    let names = create(&["Part 4AKJGK27", "Cañón"]);
+    scene.set_parts(&names).expect("parts");
+    assert!(scene.find("part_4AKJGK27").is_none());
+    assert!(scene.find("").is_none() && scene.find("¡!").is_none());
+}
+
+#[test]
 fn explains_an_unknown_part() {
     let message = error(&mut table(), &change("lid", BOX));
     assert!(message.starts_with("parts[0] \"lid\": part_id: there is no part \"lid\"."));

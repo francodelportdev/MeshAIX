@@ -45,6 +45,7 @@ Without `--request`, it sends all of them. At the end, remove the key with `unse
 |---|---|
 | `--address` | The base address of the server, without `/chat/completions` |
 | `--model` | The name of the model, as the provider writes it |
+| `--reasoning` | How much the model thinks: `none`, `low`, `high` or `max`. Without it, the server decides. Only checked with the documentation of DeepSeek. `results.md` says which one was used |
 | `--request` | Only this request. It can be repeated: `chest`, `table`, `sword`, `barrel`, `lantern`, `shield`, `bell`, `cart`, `house`, `boat`, `edit-chest`, `edit-table`, `edit-sword` |
 | `--language` | The language of the requests and of the example parts: `es`, by default, or `en` |
 | `--max-tokens` | Tokens that one request can use, adding everything sent and received in every step. 200,000 by default. When it runs out, the request stops and says so |
@@ -71,7 +72,7 @@ Checked in its documentation on 2027-01-01.
 
 - Address: `https://api.deepseek.com`.
 - [Models](https://api-docs.deepseek.com/quick_start/pricing): `deepseek-flash` and `deepseek-v4-pro`. Both have tools. Only the first one accepts images.
-- They think before answering unless told otherwise, and the command leaves it on. That counts as output tokens. [Their reasoning must be sent back](https://api-docs.deepseek.com/guides/thinking_mode) when there are tools, and the client does it.
+- They think before answering unless told otherwise. [`reasoning_effort`](https://api-docs.deepseek.com/guides/thinking_mode) is `none`, `low`, `high` or `max`, and `high` if nothing is sent. The connection has it as "Reasoning", and the command as `--reasoning`. The app offers it only with the address of DeepSeek, because others could refuse it. With `none`, [each answer has up to about 8,000 tokens](https://api-docs.deepseek.com/api/create-chat-completion), and 64,000 when they think. That counts as output tokens. [Their reasoning must be sent back](https://api-docs.deepseek.com/guides/thinking_mode) when there are tools, and the client does it.
 - While the server is busy it sends empty lines, and it can take 10 minutes to start.
 
 Price for each million tokens, in US dollars. Peak hours are from 01:00 to 04:00 and from 06:00 to 10:00 UTC, Monday to Friday, except Chinese holidays.
