@@ -111,6 +111,7 @@ export function Viewer({
           navigationRef={navigationRef}
           parts={visibleParts.length > 0 ? visibleParts : parts}
           openedModels={openedModels}
+          isAgentWorking={!canEdit}
           isRotating={isRotating && !isDragging}
           onPick={onSelect}
         />

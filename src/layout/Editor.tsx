@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { ChatPanel } from "../chat/ChatPanel";
 import { ConnectDialog } from "../connection/ConnectDialog";
 import { useConnections } from "../connection/useConnections";
 import { Header } from "../header/Header";
@@ -87,31 +88,44 @@ export function Editor() {
               onSetVisibility={setVisibility}
             />
           </div>
-          <main className="relative col-start-2 row-span-2 row-start-1 min-w-0 bg-viewport lg:row-span-1">
+          <main className="col-start-2 row-span-2 row-start-1 flex min-h-0 min-w-0 flex-col lg:row-span-1">
+            <div className="relative min-w-0 flex-[1_0_200px] bg-viewport">
+              <div className="contents" inert={isOpening}>
+                <Viewer
+                  navigationRef={navigationRef}
+                  transform={transform}
+                  triedMaterial={material.tried}
+                  openedModels={openedModels}
+                  selectedId={selectedId}
+                  onSelect={selectPart}
+                />
+              </div>
+              <div className="absolute inset-x-4 top-4 mx-auto grid max-w-lg gap-2 empty:hidden">
+                {opening && <OpeningNotice opening={opening} onCancel={scene.cancelOpening} />}
+                {problem && project.isProblemShown && (
+                  <SaveNotice
+                    problem={problem}
+                    hasFile={has_file}
+                    onSaveAs={project.saveAs}
+                    onReplace={project.replaceFile}
+                    onClose={() => project.showProblem(false)}
+                  />
+                )}
+                {error && <ErrorNotice error={error} />}
+              </div>
+              {isAgentWorking && <AgentNotice />}
+            </div>
             <div className="contents" inert={isOpening}>
-              <Viewer
-                navigationRef={navigationRef}
-                transform={transform}
-                triedMaterial={material.tried}
-                openedModels={openedModels}
+              <ChatPanel
+                projectName={project.name}
                 selectedId={selectedId}
-                onSelect={selectPart}
+                isConnected={connections.chosen !== undefined}
+                // Before the first model arrives, nobody knows.
+                isEmpty={openedModels > 0 && parts.length === 0}
+                canUndo={history.canUndo}
+                onConnect={() => setIsConnecting(true)}
               />
             </div>
-            <div className="absolute inset-x-4 top-4 mx-auto grid max-w-lg gap-2 empty:hidden">
-              {opening && <OpeningNotice opening={opening} onCancel={scene.cancelOpening} />}
-              {problem && project.isProblemShown && (
-                <SaveNotice
-                  problem={problem}
-                  hasFile={has_file}
-                  onSaveAs={project.saveAs}
-                  onReplace={project.replaceFile}
-                  onClose={() => project.showProblem(false)}
-                />
-              )}
-              {error && <ErrorNotice error={error} />}
-            </div>
-            {isAgentWorking && <AgentNotice />}
           </main>
           <div className="contents" inert={isOpening}>
             <InspectorPanel

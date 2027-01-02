@@ -13,6 +13,11 @@ function isDialogOpen(): boolean {
   return document.querySelector("dialog[open]") !== null;
 }
 
+/** Tells whether the field is the one of the chat, with nothing written since the last message. */
+function leavesUndo(target: EventTarget | null): boolean {
+  return isField(target) && target.dataset.undoesModel !== undefined && !isDialogOpen();
+}
+
 /** Tells whether the keys are for a field or a dialog, and not for shortcuts. */
 export function isTyping(target: EventTarget | null): boolean {
   return isDialogOpen() || isField(target);
@@ -34,7 +39,7 @@ function isDeleteKey({ key, metaKey }: KeyboardEvent): boolean {
 /**
  * Undoes with Ctrl+Z, redoes with Ctrl+Shift+Z, saves with Ctrl+S, opens with Ctrl+O and deletes
  * with Delete. On macOS, with Cmd. While the user types in a field, or if the model cannot be
- * edited, only saving and opening work.
+ * edited, only saving and opening work. In the field of the chat, undoing works after sending.
  */
 export function useShortcuts({
   canEdit,
@@ -69,14 +74,16 @@ export function useShortcuts({
         fileAction();
         return;
       }
-      if (!canEdit || isTyping(event.target)) return;
+      const isUndo = hasModifier && key === "z";
+      if (!canEdit) return;
+      if (isTyping(event.target) && !(isUndo && leavesUndo(event.target))) return;
       if (isDeleteKey(event)) {
         event.preventDefault();
         // Holding the key would delete the whole model.
         if (!event.repeat) deleteSelected();
         return;
       }
-      if (!hasModifier || key !== "z") return;
+      if (!isUndo) return;
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();

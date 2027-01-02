@@ -215,6 +215,23 @@ impl Connections {
         Ok(Connection::new(draft.address, draft.model, key))
     }
 
+    /// Gives what a client needs to use the chosen connection.
+    pub fn prepare_chosen(&self) -> Result<Connection, Failure> {
+        let saved = self.read()?;
+        let problem = "no connection is chosen";
+        let id = saved
+            .chosen
+            .as_deref()
+            .ok_or_else(|| fail(ConnectionErrorCode::MissingConnection, problem))?;
+        let connection = &saved.connections[find(&saved, id)?];
+        let key = self.read_key(id, &connection.address)?;
+        Ok(Connection::new(
+            connection.address.clone(),
+            connection.model.clone(),
+            key,
+        ))
+    }
+
     fn read_key(&self, id: &str, address: &str) -> Result<Option<String>, Failure> {
         let saved = self.read()?;
         let connection = &saved.connections[find(&saved, id)?];
@@ -561,6 +578,17 @@ mod tests {
         app.keychain.secrets.lock().expect("secrets").clear();
         let gone = app.connections.prepare(draft(Some(&id), ADDRESS, None));
         assert_eq!(code(gone), "missing_key");
+    }
+
+    #[test]
+    fn gives_the_chosen_connection_with_its_key() {
+        let mut app = App::start();
+        assert_eq!(code(app.connections.prepare_chosen()), "missing_connection");
+        app.save(draft(None, ADDRESS, Some("sk-one")));
+        let chosen = app.connections.prepare_chosen();
+        let chosen = chosen.unwrap_or_else(|f| panic!("{}", json!(f)));
+        assert_eq!((&*chosen.address, &*chosen.model), (ADDRESS, "model"));
+        assert_eq!(chosen.key.as_deref(), Some("sk-one"));
     }
 
     #[test]

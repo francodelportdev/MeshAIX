@@ -13,10 +13,12 @@ use serde_json::{Value, json};
 use tauri::async_runtime::block_on;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+use crate::chat::{Chat, ChatUpdate};
 use crate::failure::Failure;
 use crate::keeper::Keeper;
 use crate::project::{Origin, find_losses, finish_pending, read, settle, show};
 use crate::scene::{Outcome, finish_change, send_changes, show_new};
+use crate::server::{KEY, Reply, Server, call, cube, say};
 
 /// Far more than any of these requests needs.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -25,6 +27,7 @@ const PATIENCE: Duration = Duration::from_secs(60);
 struct App {
     queue: Arc<SceneQueue>,
     keeper: Keeper,
+    chat: Chat,
     folder: PathBuf,
 }
 
@@ -44,6 +47,7 @@ impl App {
         Self {
             queue: Arc::new(SceneQueue::start().expect("queue")),
             keeper: Keeper::start(folder.clone()).expect("keeper"),
+            chat: Chat::default(),
             folder,
         }
     }
@@ -63,7 +67,7 @@ impl App {
         let (outcome, answers) = listen::<Outcome>();
         let model = serde_json::from_value(model).expect("model");
         let since = self.queue.checkpoint();
-        show_new(&self.queue, &self.keeper, model, since, outcome);
+        show_new(&self.queue, &self.keeper, &self.chat, model, since, outcome);
         assert!(next(&answers)["Ok"].is_u64());
     }
 
@@ -76,7 +80,7 @@ impl App {
         let (outcome, answers) = listen();
         show(
             &self.queue,
-            self.keeper.clone(),
+            (self.keeper.clone(), self.chat.clone()),
             project,
             opening,
             progress,
@@ -88,6 +92,24 @@ impl App {
     fn open_file(&self, path: PathBuf) {
         let (_, answers) = self.open(Origin::Picked, Some(path));
         assert!(next(&answers)["Ok"].is_u64());
+    }
+
+    /// Sends a request to the agent as the page does, and waits until it ends.
+    fn send(&self, server: &Server, text: &str) {
+        let question = self.chat.start(text.to_owned(), None);
+        let question = question.unwrap_or_else(|failure| panic!("{}", json!(failure)));
+        let connection = Ok(server.connection());
+        block_on(
+            self.chat
+                .ask(&self.queue, &self.keeper, question, connection),
+        );
+    }
+
+    /// What the page gets of the conversation.
+    fn conversation(&self) -> Value {
+        let (updates, shown) = listen::<ChatUpdate>();
+        self.chat.watch(updates);
+        next(&shown)
     }
 
     fn add_box(&self, name: &str) -> Receiver<Value> {
@@ -378,7 +400,7 @@ fn does_not_open_over_a_change_that_arrives_after_asking() {
             queue.edit(Edit::SetParts, create("Handle", 1), reply);
         }
     });
-    let leaving = block_on(find_losses(&app.queue, &app.keeper));
+    let leaving = block_on(find_losses(&app.queue, &app.keeper, &app.chat));
     let leaving = leaving.unwrap_or_else(|failure| panic!("{}", json!(failure)));
     assert!(leaving.is_lost, "it waits for the change before");
     assert!(pending.try_recv().is_ok());
@@ -387,7 +409,7 @@ fn does_not_open_over_a_change_that_arrives_after_asking() {
     let (outcome, answers) = listen();
     show(
         &app.queue,
-        app.keeper.clone(),
+        (app.keeper.clone(), app.chat.clone()),
         (model(1), Source::named(None)),
         app.queue.start_opening(leaving.since),
         progress,
@@ -454,4 +476,119 @@ fn a_failure_has_the_code_that_the_page_explains() {
         json!(Failure::stopped("the engine"))["code"],
         "engine_stopped"
     );
+}
+
+#[test]
+fn a_request_is_kept_once_and_told_to_the_page() {
+    let app = App::start();
+    let hidden = json!({ "parts": [
+        { "name": "Tapa", "shape": { "op": "box", "size": [0.1, 0.1, 0.1] } }
+    ] });
+    let server = Server::start(vec![
+        Reply::Answer(call(&[("set_parts", hidden)])),
+        Reply::Answer(say("Listo")),
+    ]);
+    app.open_example();
+    app.send(&server, "una tapa");
+    assert_eq!(app.status()["kept"], "draft");
+
+    let shown = app.conversation();
+    assert_eq!(shown["is_working"], false);
+    let [message] = &shown["messages"].as_array().expect("messages")[..] else {
+        panic!("one message");
+    };
+    assert_eq!(message["text"], "una tapa");
+    let answer = &message["answer"];
+    assert_eq!(answer["reply"], "Listo");
+    assert_eq!(answer["changes"]["changed"], json!(["Tapa"]));
+    assert_eq!(answer["tokens"], 220);
+    assert_eq!(answer["problem"], Value::Null);
+    assert_eq!(answer["warnings"][0]["type"], "overlap");
+    assert_eq!(answer["warnings"][0]["parts"], json!(["Tapa", "Box"]));
+}
+
+#[test]
+fn a_request_that_fails_says_why_and_what_stayed() {
+    let app = App::start();
+    let server = Server::start(vec![
+        Reply::Answer(call(&[("set_parts", cube("Tapa"))])),
+        Reply::Raw(402, String::new(), "no money".to_owned()),
+    ]);
+    app.send(&server, "una tapa");
+    let answer = &app.conversation()["messages"][0]["answer"];
+    assert_eq!(answer["problem"]["code"], "no_balance");
+    assert_eq!(answer["changes"]["changed"], json!(["Tapa"]));
+    assert_eq!(app.status()["kept"], "draft");
+}
+
+#[test]
+fn cancelling_waits_until_the_model_is_as_before() {
+    let app = Arc::new(App::start());
+    app.open_example();
+    let server = Server::start(vec![
+        Reply::Answer(call(&[("set_parts", cube("Tapa"))])),
+        Reply::Silence,
+    ]);
+    let (updates, shown) = listen::<ChatUpdate>();
+    app.chat.watch(updates);
+    thread::scope(|scope| {
+        scope.spawn(|| app.send(&server, "una tapa"));
+        while app.queue.scene().parts().len() < 2 {
+            let update = next(&shown);
+            assert!(update["is_working"] != false || update["messages"] == json!([]));
+        }
+        assert!(app.chat.start("otra".to_owned(), None).is_err());
+        let leaving = block_on(find_losses(&app.queue, &app.keeper, &app.chat));
+        assert!(leaving.is_ok_and(|leaving| leaving.is_agent_working));
+        block_on(app.chat.cancel());
+        assert!(!app.chat.is_working());
+        assert_eq!(app.queue.scene().parts().len(), 1);
+    });
+    let answer = &app.conversation()["messages"][0]["answer"];
+    assert_eq!(answer["is_cancelled"], true);
+    assert_eq!(answer["changes"]["changed"], json!([]));
+    assert_eq!(answer["are_tokens_cut"], true);
+    assert_eq!(app.status()["kept"], "untouched");
+}
+
+#[test]
+fn another_project_starts_another_conversation() {
+    let app = App::start();
+    let server = Server::start(vec![
+        Reply::Answer(say("uno")),
+        Reply::Answer(say("dos")),
+        Reply::Answer(say("tres")),
+    ]);
+    app.send(&server, "a");
+    app.send(&server, "b");
+    app.open_example();
+    assert_eq!(app.conversation()["messages"], json!([]));
+    app.send(&server, "c");
+    let sent = |index: usize| {
+        let messages = server.received()[index].body["messages"][1]["content"].clone();
+        let request: Value =
+            serde_json::from_str(messages.as_str().expect("text")).expect("request");
+        request["earlier_requests"].as_array().map(Vec::len)
+    };
+    assert_eq!((sent(1), sent(2)), (Some(1), Some(0)));
+}
+
+#[test]
+fn the_saved_conversation_never_has_the_key() {
+    let app = App::start();
+    let server = Server::start(vec![
+        Reply::Answer(call(&[("set_parts", json!({ "parts": [] }))])),
+        Reply::Answer(say(&format!("Listo {KEY}"))),
+    ]);
+    app.send(&server, &format!("mi clave es {KEY}"));
+    let text = app.chat.describe().expect("a conversation");
+    assert!(!text.contains(KEY));
+    let saved: Value = serde_json::from_str(&text).expect("JSON");
+    let request = &saved["requests"][0];
+    assert_eq!(request["reply"], "Listo [key]");
+    assert_eq!(request["tokens"]["input"], 200);
+    assert_eq!(request["errors"].as_array().map(Vec::len), Some(1));
+    assert_eq!(request["server"]["model"], "mock");
+    assert_eq!(request["messages"][0]["role"], "user");
+    assert!(saved["instructions"].is_string() && saved["tools"].is_array());
 }

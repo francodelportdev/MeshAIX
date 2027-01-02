@@ -69,10 +69,10 @@ Reference window 1280×800. Minimum 680×700, so it fits in half a screen.
 | Left panel | 232px wide, own scroll |
 | Inspector | 316px wide, own scroll |
 | Viewport | Remaining space |
-| Chat | Below the viewport, message log 72px high, input 48px |
+| Chat | Below the viewport, input 48px. Message log 72px high while there is little to read, and 180px with ideas or messages |
 
 - Under 1024px wide, the inspector goes below the left panel, in one 316px column, and the theme switch shows only its icons.
-- Until the chat arrives in stage 2, the viewport takes its space.
+- The chat never covers the model: the viewport keeps at least 200px of height.
 - Buttons and inputs: 40 to 48px high. Icon buttons: 44×44px.
 - Radius: 8px controls, 10px chat input and option cards, 12px menus, 16px dialogs.
 - Panel side padding: 16px. Gap between related controls: 6 to 8px.
@@ -117,7 +117,7 @@ Parts on top, Library below.
 
 - Drag orbits, drag with the right button pans, the wheel zooms toward the pointer, click selects. A drag under 5px counts as a click.
 - "Fit view" keeps the direction the user is looking from.
-- Opening a model and "Fit view" frame it whole, whatever its size, with a margin and clear of the panels. Editing a part does not move the camera.
+- Opening a model and "Fit view" frame it whole, whatever its size, with a margin and clear of the panels. Editing a part does not move the camera. What the agent builds in an empty project stays framed, until the user moves the view.
 - The selected part shows its outline and its sharp edges in `--selection`, not every line of the mesh. Do not tint its surface: the user is judging its color.
 - While a texture is dragged over the viewport, the part under the pointer is highlighted before dropping.
 - Top left: part and triangle count. Top right: zoom in, zoom out, fit view, auto-rotate.
@@ -208,9 +208,16 @@ The `?` button shows one short note per open section. The choice is remembered.
 - Each message shows who wrote it: You or Agent. The log scrolls to the newest one.
 - `@` opens the texture list above the input. Plain words that match a texture show a suggestion; it is never applied by itself.
 - While the agent works, Send becomes Cancel.
-- Progress shows as one line in the log, in plain words: "Building the hull".
+- The upper edge of the chat changes the height of the log: by dragging it, or with the arrows, Home and End. A double click goes back to the usual one. It is remembered.
+- Enter sends and Shift+Enter makes a line. The field grows with its text. After sending, while nothing else is written, `Ctrl+Z` undoes the request.
+- Progress shows as one line in the log, in plain words: "Building: Hull".
 - Tokens used appear in 12px `--muted` text below the reply, only when the provider reports them.
-- Errors use plain words. The technical message sits under "Details", collapsed.
+- Errors use plain words: what failed, what to do, which parts stayed in the model and a button to try again. The technical message sits under "Details", collapsed.
+- Warnings of the engine are one line in 13px `--muted`, below the reply.
+- If an answer was cut, the tokens say "More than", because the last ones are unknown.
+- An empty project shows ideas that are sent with a click. Without a connection, Send becomes "Connect a model", and what was written stays.
+- An icon at the top right of the log saves the conversation in a file.
+- Opening another project or closing the window while the agent works asks whether to cancel the request. Letting it finish is the main button.
 
 ## Connect model dialog
 

@@ -514,7 +514,7 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Deshacer y rehacer no mueven la cámara. La selección se conserva si la pieza todavía existe.
 - El historial guarda hasta 100 pasos y 256 MB, y se vacía al abrir otro proyecto. Siempre se puede deshacer al menos el último paso, aunque pase ese tamaño.
 - Atajos: `Ctrl+Z` deshace, `Ctrl+Shift+Z` rehace, `Ctrl+S` guarda, `Ctrl+O` abre y `Supr` elimina la pieza seleccionada. En macOS, con `Cmd`. `W`, `E` y `R` eligen mover, girar o escalar con los controles de la pieza.
-- Mientras se escribe en un campo, solo actúan `Ctrl+S` y `Ctrl+O`; `Ctrl+Z`, `Supr` y las letras son del campo. Antes de guardar o abrir se confirma lo escrito. Si no es válido, se guarda el resto y el campo sigue mostrando su aviso.
+- Mientras se escribe en un campo, solo actúan `Ctrl+S` y `Ctrl+O`; `Ctrl+Z`, `Supr` y las letras son del campo. En el chat, recién enviado un mensaje y sin nada nuevo escrito, `Ctrl+Z` deshace el pedido. Antes de guardar o abrir se confirma lo escrito. Si no es válido, se guarda el resto y el campo sigue mostrando su aviso.
 
 ## 7. Proveedores de IA
 
@@ -593,7 +593,7 @@ Además:
 - **Ventana:** sin la barra del sistema. El encabezado la reemplaza: se arrastra desde sus zonas vacías, y doble clic maximiza o restaura. A la derecha van minimizar, maximizar o restaurar y cerrar; en macOS se usan los botones nativos. La ventana se achica desde los bordes y se acomoda a los costados. Si la página no carga, vuelve la barra del sistema, para poder cerrarla.
 - **Vista:** arrastrar la gira y arrastrar con el botón derecho la desplaza. La ruedita acerca hacia donde está el cursor. Hay botones para acercar, alejar y centrar. El giro automático empieza apagado, con un botón para prenderlo y frenarlo.
 - **Controles en la pieza:** la pieza elegida muestra controles para moverla, girarla y escalarla con el mouse, con X, Y y Z en los colores del diseño. La escala es uniforme. Actúan sobre todo el grupo, se ve en vivo y cada arrastre es un solo paso de deshacer. Con Ctrl, se ajustan de a 5 cm, 15° y 10 %. Escape cancela el arrastre. Usan los mismos comandos que el inspector.
-- **Encuadre:** al abrir un modelo o tocar "Centrar la vista", la cámara lo encuadra entero, sea una espada o una casa, con margen y sin que lo tapen los paneles. Editar una pieza no mueve la cámara.
+- **Encuadre:** al abrir un modelo o tocar "Centrar la vista", la cámara lo encuadra entero, sea una espada o una casa, con margen y sin que lo tapen los paneles. Editar una pieza no mueve la cámara. Lo que el agente arma en un proyecto vacío queda encuadrado, hasta que el usuario mueve la vista.
 - **Luz:** neutra, como de estudio de fotos. Los colores del modelo se ven fieles y no cambian con el tema, que solo cambia el fondo. Los metales reflejan paneles de luz, y en las caras planas se ve un degradado que cambia al girar la vista. La cuadrícula del piso se desvanece con la distancia. Hay sombra suave donde el modelo toca el piso y sombras de unas partes sobre otras.
 - **Temas:** claro y oscuro. La primera vez usa el del sistema; después recuerda el que elija el usuario.
 - **Ocultar pieza:** deja de verse en el visor sin borrarse, y la lista de piezas lo indica. No se exporta, salvo que el usuario lo pida.

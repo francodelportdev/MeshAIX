@@ -35,6 +35,8 @@ pub enum Reason {
     /// There is a network, but not that server.
     Unreachable,
     TimedOut,
+    /// It was answering, and the answer did not reach its end.
+    ConnectionLost,
     /// It may work later.
     Busy,
     Other,
@@ -71,10 +73,16 @@ impl Reason {
         if error.is_connect() {
             return Self::of_connection(error, is_local);
         }
+        if !is_local && !has_network() {
+            return Self::NoInternet;
+        }
         if error.is_timeout() {
             return Self::TimedOut;
         }
-        Self::Other
+        if error.is_builder() {
+            return Self::Other;
+        }
+        Self::ConnectionLost
     }
 
     fn of_connection(error: &reqwest::Error, is_local: bool) -> Self {

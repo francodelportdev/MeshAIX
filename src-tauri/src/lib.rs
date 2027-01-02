@@ -1,3 +1,4 @@
+mod chat;
 mod connections;
 mod crash;
 mod ending;
@@ -8,11 +9,17 @@ mod project;
 mod provider;
 mod scene;
 #[cfg(test)]
+// The same provider as in the tests of the agent, and not all of it is for these.
+#[allow(dead_code)]
+#[path = "../../crates/meshaix-agent/tests/agent/server.rs"]
+mod server;
+#[cfg(test)]
 mod tests;
 mod window;
 
 use std::sync::Arc;
 
+use chat::Chat;
 use connections::Connections;
 use crash::CrashRecord;
 use ending::Ending;
@@ -30,6 +37,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(queue)
+        .manage(Chat::default())
         .manage(PickedFile::default())
         .manage(PageReady::default())
         .setup(|app| {
@@ -56,6 +64,10 @@ pub fn run() {
             project::abandoned_draft,
             project::discard_draft,
             project::close_without_saving,
+            chat::watch_chat,
+            chat::send_message,
+            chat::cancel_message,
+            chat::save_conversation,
             provider::list_connections,
             provider::save_connection,
             provider::choose_connection,

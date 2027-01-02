@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use meshaix_agent::{Client, Usage, check_connection};
+use meshaix_agent::{Client, Connection, Usage, check_connection};
 use serde::Serialize;
 use tauri::{State, async_runtime};
 use tokio::task::AbortHandle;
@@ -39,6 +39,11 @@ impl ConnectionDesk {
         task: impl FnOnce(&mut Connections) -> Result<T, Failure> + Send + 'static,
     ) -> Result<T, Failure> {
         use_connections(self.connections.clone(), task).await
+    }
+
+    /// Prepares the connection in use, with its key.
+    pub async fn chosen(&self) -> Result<Connection, Failure> {
+        self.ask(|connections| connections.prepare_chosen()).await
     }
 
     /// Runs a question to a server, in place of the one that was running.

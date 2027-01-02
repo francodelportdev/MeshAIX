@@ -8,8 +8,8 @@ The agent goes before stage 1c, to measure as soon as possible how well a model 
 | 2 | `feat/agent-undo-step` | A request is one step to undo. Cancelling goes back to the exact point and keeps what could be redone. Rust refuses the changes of the user meanwhile | Done |
 | 3 | `feat/model-updates` | The changes that start in Rust reach the page once and in order. The selection goes with the message | Done |
 | 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | Done |
-| 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | In review |
-| 6 | `feat/chat` | The chat, as described below | |
+| 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | Done |
+| 6 | `feat/chat` | The chat, as described below | In review |
 | 7 | `feat/live-parts` | Each part shows as soon as its recipe is complete | |
 | 8 | `feat/render-preview` | The agent sees the model from 4 sides, if it accepts images. The test of the connection finds out if it does, and the note of what is sent mentions the pictures | |
 | 9 | `feat/history-memory-limit` | The history keeps up to 256 MB, and always the last step | |
@@ -33,12 +33,13 @@ The order changed after the first task, so the owner can measure the quality fro
 - The tools are a closed list: `get_scene`, `set_parts`, `delete_part`, `set_material` and `transform_part`, and `render_preview` from task 8.
 - A part shown live is provisional. It enters the model only when the whole `set_parts` is valid.
 - The project is saved once, at the end of a request.
-- While the agent works, opening another project is refused too. From the chat on, the app asks whether to cancel the request.
+- While the agent works, opening another project is refused too. The app asks first whether to cancel the request.
 - While the agent works, everything that changes the model is blocked, and a notice says why. Selecting and moving the camera still work.
 - What the user is dragging or typing when the agent starts is dropped, as with Escape. What was confirmed before stays, and goes before the work of the agent.
 - Until stage 2b, a model without tools does not work, and the window to connect shows only servers compatible with OpenAI and local models.
 - Three failures in a row of `set_parts` end a request.
 - The warnings of the engine are one plain line under the answer of the agent.
+- The model remembers the earlier requests as a short list with what was asked, answered and changed, and not as the whole conversation. Sending every recipe again would spend most of the limit, and DeepSeek refuses old answers without their reasoning. The current state of the model always goes whole.
 - The conversation is not saved in the project, only in a file if the user asks, and is cleared when another one opens.
 - Without a keychain, the key is kept only until the app closes, and the app says so.
 

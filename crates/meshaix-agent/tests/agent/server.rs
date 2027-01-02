@@ -14,6 +14,10 @@ pub enum Reply {
     Answer(Value),
     /// A status, more headers and a body.
     Raw(u16, String, String),
+    /// Bytes that arrive one by one, without saying how many there are.
+    Stream(String),
+    /// Like `Stream`, but the connection breaks before the end.
+    Broken(String),
     Silence,
 }
 
@@ -47,6 +51,10 @@ impl Server {
                     Some(Reply::Answer(body)) => write(&mut stream, 200, "", &body.to_string()),
                     Some(Reply::Raw(status, headers, body)) => {
                         write(&mut stream, status, &headers, &body);
+                    }
+                    Some(Reply::Stream(body)) => write_slowly(&mut stream, "", &body),
+                    Some(Reply::Broken(body)) => {
+                        write_slowly(&mut stream, "content-length: 1000000\r\n", &body);
                     }
                     // Dropping it would close the connection.
                     Some(Reply::Silence) => silent.push(stream),
@@ -106,6 +114,17 @@ fn write(stream: &mut TcpStream, status: u16, headers: &str, body: &str) {
         stream,
         "HTTP/1.1 {status} Test\r\nconnection: close\r\ncontent-length: {length}\r\n{headers}\r\n{body}"
     );
+}
+
+fn write_slowly(stream: &mut TcpStream, headers: &str, body: &str) {
+    stream.set_nodelay(true).expect("no delay");
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 Test\r\nconnection: close\r\n{headers}\r\n"
+    );
+    for byte in body.as_bytes() {
+        let _ = stream.write_all(&[*byte]);
+    }
 }
 
 /// An answer without tools, which ends the request.

@@ -44,6 +44,8 @@ export interface Draft {
 
 /** What Rust knows before opening another project. */
 interface Leaving {
+  /** Nothing else can open until its request ends. */
+  is_agent_working: boolean;
   is_lost: boolean;
   /** Opening fails if something else was asked after this. */
   since: number;
@@ -60,6 +62,8 @@ export interface Project {
   showProblem: (isShown: boolean) => void;
   /** The question about the changes that would be lost, while it waits for an answer. */
   leaving: { answer: (answer: Answer) => void } | null;
+  /** The question about the request of the agent that is running, while it waits for an answer. */
+  interrupting: { answer: (isCancelled: boolean) => void } | null;
   draft: Draft | null;
   recoverDraft: () => void;
   discardDraft: () => void;
@@ -97,6 +101,7 @@ export function useProject({
   const [error, setError] = useState<SceneError | null>(null);
   const [isProblemShown, showProblem] = useState(false);
   const [leaving, setLeaving] = useState<Project["leaving"]>(null);
+  const [interrupting, setInterrupting] = useState<Project["interrupting"]>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const name = status.name ?? t("project.untitled");
 
@@ -144,7 +149,15 @@ export function useProject({
 
   /** Asks if something would be lost. Gives what opening needs, or null if the project stays. */
   const leave = useCallback(async () => {
-    const { is_lost, since } = await findLosses();
+    let losses = await findLosses();
+    if (losses.is_agent_working) {
+      const isCancelled = await new Promise<boolean>((answer) => setInterrupting({ answer }));
+      setInterrupting(null);
+      if (!isCancelled) return null;
+      await invoke("cancel_message");
+      losses = await findLosses();
+    }
+    const { is_lost, since } = losses;
     if (!is_lost) return since;
     const answer = await new Promise<Answer>((answer) => setLeaving({ answer }));
     setLeaving(null);
@@ -259,8 +272,8 @@ export function useProject({
     run(async () => {
       // Names that the user may have changed stay as they are.
       if (!shownExample.current || latest.current.isEdited) return;
-      const { is_lost, since } = await findLosses();
-      if (!is_lost) await showExample(shownExample.current, true, since);
+      const { is_agent_working, is_lost, since } = await findLosses();
+      if (!is_lost && !is_agent_working) await showExample(shownExample.current, true, since);
     });
   }, [findLosses, hasOpenModel, language, offerDraft, run, showExample]);
 
@@ -315,5 +328,15 @@ export function useProject({
       write,
     ],
   );
-  return { name, status, error, isProblemShown, showProblem, leaving, draft, ...actions };
+  return {
+    name,
+    status,
+    error,
+    isProblemShown,
+    showProblem,
+    leaving,
+    interrupting,
+    draft,
+    ...actions,
+  };
 }

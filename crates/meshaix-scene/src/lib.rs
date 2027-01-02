@@ -32,6 +32,7 @@ pub use queue::{ChangeKind, Checkpoint, OpenRequest, Opening, Response, SceneQue
 pub use request::{ErrorCode, SceneError};
 pub use saved::{Progress, SavedModel, SavedPart, SavedShape, SavedTransform};
 pub use scene::{
-    Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartPose, PartSummary, Scene,
+    Adjustment, ChangedParts, Extent, Follower, Limits, Part, PartChanges, PartPose, PartSummary,
+    Scene,
 };
 pub use work::Work;

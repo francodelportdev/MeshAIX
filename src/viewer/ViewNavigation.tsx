@@ -9,6 +9,7 @@ export function ViewNavigation({
   navigationRef,
   parts,
   openedModels,
+  isAgentWorking,
   isRotating,
   onPick,
 }: {
@@ -16,12 +17,15 @@ export function ViewNavigation({
   navigationRef: RefObject<Navigation | null>;
   parts: ScenePart[];
   openedModels: number;
+  /** What the agent builds from nothing stays in view, until the user moves it. */
+  isAgentWorking: boolean;
   isRotating: boolean;
   onPick: (partId: string | null) => void;
 }) {
   const getState = useThree((state) => state.get);
   const size = useThree((state) => state.size);
   const framedModel = useRef(0);
+  const isFollowing = useRef(false);
 
   useLayoutEffect(() => {
     const { camera, gl, scene, invalidate } = getState();
@@ -41,15 +45,17 @@ export function ViewNavigation({
   }, [getState, navigationRef, onPick]);
 
   useLayoutEffect(() => {
+    isFollowing.current = isAgentWorking && (isFollowing.current || parts.length === 0);
     if (framedModel.current === openedModels) {
       navigationRef.current?.setParts(parts);
+      if (isFollowing.current) navigationRef.current?.keepFramed();
       return;
     }
     framedModel.current = openedModels;
     navigationRef.current?.openView(parts);
-  }, [navigationRef, parts, openedModels, onPick]);
+  }, [navigationRef, parts, openedModels, isAgentWorking, onPick]);
 
-  useEffect(() => navigationRef.current?.handleResize(), [navigationRef, size]);
+  useEffect(() => navigationRef.current?.keepFramed(), [navigationRef, size]);
 
   useEffect(() => {
     if (isRotating) getState().invalidate();

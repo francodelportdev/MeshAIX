@@ -288,6 +288,21 @@ struct Entry {
     place: Option<Place>,
 }
 
+/// The names of the parts that are different between two models.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct PartChanges {
+    /// Also the new ones.
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+}
+
+impl PartChanges {
+    /// Tells whether both models have the same.
+    pub fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.deleted.is_empty()
+    }
+}
+
 impl Scene {
     /// Lists the parts in the order they were created.
     pub fn parts(&self) -> &[Part] {
@@ -656,6 +671,26 @@ impl Scene {
                 .iter()
                 .zip(&other.parts)
                 .all(|(part, other)| part.is_like(other))
+    }
+
+    /// Names the parts that someone changed or deleted since an older model.
+    ///
+    /// The ones that only moved with their base are not there.
+    pub fn changes_since(&self, old: &Self) -> PartChanges {
+        let is_same = |part: &Part, parts: &[Part]| {
+            let same = parts.iter().find(|other| other.id == part.id);
+            same.is_some_and(|other| other.is_like(part))
+        };
+        let names = |parts: &[Part], is_named: &dyn Fn(&Part) -> bool| {
+            let named = parts.iter().filter(|part| is_named(part));
+            named.map(|part| part.name.clone()).collect()
+        };
+        PartChanges {
+            changed: names(&self.parts, &|part| !is_same(part, &old.parts)),
+            deleted: names(&old.parts, &|part| {
+                self.parts.iter().all(|other| other.id != part.id)
+            }),
+        }
     }
 
     /// Deletes a part. The ones placed on it stay where they are, without a base.

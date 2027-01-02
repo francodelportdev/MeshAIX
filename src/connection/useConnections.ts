@@ -15,6 +15,7 @@ export type ProblemCode =
   | "invalid_address"
   | "invalid_key"
   | "timed_out"
+  | "connection_lost"
   | "busy"
   | "other"
   | "incomplete"

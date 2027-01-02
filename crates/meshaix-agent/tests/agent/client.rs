@@ -1,7 +1,10 @@
 use std::future::pending;
+use std::sync::LazyLock;
 use std::time::Duration;
 
-use meshaix_agent::{Client, Connection, Ending, Limits, Request, Run, one_line, run_request};
+use meshaix_agent::{
+    Client, Connection, Ending, Limits, Memory, Request, Run, one_line, run_request,
+};
 use meshaix_scene::SceneQueue;
 use serde_json::json;
 
@@ -21,9 +24,11 @@ fn ask(client: &Client) -> Run {
 }
 
 pub fn say_only(text: &str) -> Request<'_> {
+    static NOTHING: LazyLock<Memory> = LazyLock::new(Memory::default);
     Request {
         text,
         selected_part: None,
+        memory: &NOTHING,
     }
 }
 

@@ -97,9 +97,12 @@ When the page loads again, it gets the model that the engine has, with the versi
 
 ## Agent
 
-`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. The message has the text, the selected part if it still exists, and a summary of the model. All of it is one `Work`, and it can be cancelled at any moment, also while it waits for the server. The app does not use it yet: for now, only the `quality` command does. See [how to connect a model](providers.md).
+`run_request` in `crates/meshaix-agent` sends a request of the user to a model and runs the tools it asks for, until it answers without tools. The message has the text, the selected part if it still exists, and a summary of the model. All of it is one `Work`, and it can be cancelled at any moment, also while it waits for the server. The app and the `quality` command share it. See [how to connect a model](providers.md).
 
 - `client.rs` talks to a server with the chat format of OpenAI. It hides the key in everything that arrives, never follows redirects, and accepts `http://` only for the own computer. It tries again only if the server is busy or failed. See [decision 0005](decisions/0005-http-library.md).
+- `stream.rs` joins an answer that arrives in pieces. It accepts a whole one too, for servers that do not send pieces. An answer that ends without saying why is a lost connection, and its tools never run.
+- `activity.rs` says what the agent is doing, and with which part, also while the arguments of a tool are still arriving.
+- `memory.rs` keeps the earlier requests as a short list of texts, up to about 3,000 tokens, and forgets the oldest ones. The open model goes apart and is never cut.
 - `reason.rs` turns what a server answers, or why it does not, into a `Reason` that the interface can explain. Each provider has its own codes: OpenAI uses the status of a busy server for an account without balance, and OpenRouter can send an error inside a good answer.
 - `check.rs` tests a connection with a short message that asks for a tool. If the server refuses it without saying why, the list of models tells whether the name is wrong.
 - `tools.rs` has the closed list of tools. They go through the same queue, like the changes of the user. The answers leave out what only the viewer needs, to save tokens.
@@ -109,6 +112,15 @@ When the page loads again, it gets the model that the engine has, with the versi
 The text of a model is always data: it chooses a tool by name from the list, and never a file or a command. `one_line` removes the control characters before showing it in a terminal.
 
 The `quality` command sends the fixed requests of `SPEC.md` and saves each result as soon as it ends. It is not part of the app that users install.
+
+## Chat
+
+`chat.rs`, in `src-tauri`, keeps the conversation, runs one request at a time and saves its result once. The page only shows it: `watch_chat` sends everything when a request starts or ends, and in between only the text and the activity, at most 20 times per second. So the page can load again in the middle of a request.
+
+- `cancel_message` returns when the model is already as it was before. `would_lose_changes` tells whether a request is running, and the page asks before going on.
+- Opening another project clears the conversation and the memory of the model.
+- The file of the conversation has the requests with everything that was sent, the errors, the warnings and the tokens. The key is removed from each request when it ends, also if the user wrote it.
+- If the connection dies without notice, the HTTP library finds out in about a minute, because it asks the other side every 15 seconds.
 
 ## Connections
 

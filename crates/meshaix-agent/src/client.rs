@@ -7,6 +7,7 @@ use reqwest::{RequestBuilder, Response, Url, redirect};
 use serde_json::{Value, json};
 
 use crate::reason::Reason;
+use crate::stream::Stream;
 
 /// A busy server can take 10 minutes to start, and a model that thinks, a few more to answer.
 const MAX_WAIT: Duration = Duration::from_secs(20 * 60);
@@ -77,6 +78,16 @@ pub struct Usage {
     pub output: u64,
     /// Tells whether the server did not report some of them.
     pub is_estimated: bool,
+}
+
+/// What is known of an answer before it ends.
+pub enum Piece<'a> {
+    /// The server is busy, and the same question goes again.
+    Retry,
+    /// The whole text for the user until now.
+    Text(&'a str),
+    /// The tool that the model is writing, which may be cut anywhere.
+    Tool { name: &'a str, arguments: &'a str },
 }
 
 /// What a model answered.
@@ -226,12 +237,13 @@ impl Client {
         Ok(names)
     }
 
-    /// Sends the whole conversation, and waits for the answer.
+    /// Sends the whole conversation, and tells the answer as it arrives.
     pub(crate) async fn complete(
         &self,
         messages: &[Value],
         tools: &Value,
         max_tokens: Option<u64>,
+        mut on_piece: impl FnMut(Piece),
     ) -> Result<Answer, ProviderError> {
         let mut body = self.write_request(messages, tools);
         if let Some(max_tokens) = max_tokens {
@@ -240,13 +252,14 @@ impl Client {
         let body = body.to_string();
         let mut pause = self.retry_pause;
         for _ in 0..MAX_RETRIES {
-            match self.send(&body).await {
-                Err(error) if error.is_temporary() => tokio::time::sleep(pause).await,
+            match self.send(&body, &mut on_piece).await {
+                Err(error) if error.is_temporary() => on_piece(Piece::Retry),
                 result => return result,
             }
+            tokio::time::sleep(pause).await;
             pause *= 4;
         }
-        self.send(&body).await
+        self.send(&body, &mut on_piece).await
     }
 
     /// Sends a conversation without trying again if the server is busy.
@@ -255,43 +268,102 @@ impl Client {
         messages: &[Value],
         tools: &Value,
     ) -> Result<Answer, ProviderError> {
-        self.send(&self.write_request(messages, tools).to_string())
+        self.send(&self.write_request(messages, tools).to_string(), |_| {})
             .await
     }
 
     fn write_request(&self, messages: &[Value], tools: &Value) -> Value {
-        json!({ "model": self.model, "messages": messages, "tools": tools, "stream": false })
+        json!({
+            "model": self.model, "messages": messages, "tools": tools,
+            // Without the option, most servers do not tell what was used.
+            "stream": true, "stream_options": { "include_usage": true }
+        })
     }
 
     fn url(&self, path: &str) -> String {
         format!("{}/{path}", self.base)
     }
 
-    async fn send(&self, body: &str) -> Result<Answer, ProviderError> {
+    async fn send(
+        &self,
+        body: &str,
+        mut on_piece: impl FnMut(Piece),
+    ) -> Result<Answer, ProviderError> {
         let request = self
             .http
             .post(self.url("chat/completions"))
             .header(CONTENT_TYPE, "application/json")
             .body(body.to_owned());
-        read_answer(&self.fetch(request).await?, body)
+        let mut response = self.open(request).await?;
+        let mut stream = Stream::default();
+        while let Some(bytes) = self.next_bytes(&mut response).await? {
+            let growth = stream
+                .add(&bytes)
+                .map_err(|error| self.hide_key_in(error))?;
+            if growth.has_text {
+                on_piece(Piece::Text(&self.hide_key(stream.text())));
+            }
+            if growth.has_tool
+                && let Some((name, arguments)) = stream.tool()
+            {
+                on_piece(Piece::Tool { name, arguments });
+            }
+            if stream.is_done() {
+                break;
+            }
+        }
+        let text = stream.finish().map_err(|error| self.hide_key_in(error))?;
+        // Before reading it, so the key cannot reach the conversation.
+        read_answer(&self.hide_key(&text), body)
     }
 
-    async fn fetch(&self, mut request: RequestBuilder) -> Result<String, ProviderError> {
+    async fn fetch(&self, request: RequestBuilder) -> Result<String, ProviderError> {
+        let response = self.open(request).await?;
+        self.read_text(response).await
+    }
+
+    /// Sends a request, and fails if the server refuses it.
+    async fn open(&self, mut request: RequestBuilder) -> Result<Response, ProviderError> {
         if let Some(authorization) = &self.authorization {
             request = request.header(AUTHORIZATION, authorization.clone());
         }
-        let response = request.send().await.map_err(|error| {
-            let reason = Reason::of_failure(&error, self.is_local);
-            ProviderError::new(reason, self.hide_key(&describe(&error)))
-        })?;
+        let response = request.send().await.map_err(|error| self.explain(&error))?;
         let status = response.status();
-        // Before reading it, so the key cannot reach the conversation.
-        let text = self.hide_key(&read_text(response).await?);
-        if !status.is_success() {
-            let answer = serde_json::from_str(&text).unwrap_or_default();
-            return Err(read_refusal(status.as_u16(), &answer, &text));
+        if status.is_success() {
+            return Ok(response);
         }
-        Ok(text)
+        let text = self.read_text(response).await?;
+        let answer = serde_json::from_str(&text).unwrap_or_default();
+        Err(read_refusal(status.as_u16(), &answer, &text))
+    }
+
+    async fn read_text(&self, mut response: Response) -> Result<String, ProviderError> {
+        let mut text = Vec::new();
+        while let Some(bytes) = self.next_bytes(&mut response).await? {
+            if text.len() + bytes.len() > MAX_ANSWER {
+                return Err(ProviderError::new(Reason::Other, "the answer is too long"));
+            }
+            text.extend_from_slice(&bytes);
+        }
+        Ok(self.hide_key(&String::from_utf8_lossy(&text)))
+    }
+
+    async fn next_bytes(&self, response: &mut Response) -> Result<Option<Vec<u8>>, ProviderError> {
+        let bytes = response.chunk().await;
+        let bytes = bytes.map_err(|error| self.explain(&error))?;
+        Ok(bytes.map(Into::into))
+    }
+
+    fn explain(&self, error: &reqwest::Error) -> ProviderError {
+        let reason = Reason::of_failure(error, self.is_local);
+        ProviderError::new(reason, self.hide_key(&describe(error)))
+    }
+
+    fn hide_key_in(&self, error: ProviderError) -> ProviderError {
+        ProviderError {
+            problem: self.hide_key(&error.problem),
+            ..error
+        }
     }
 }
 
@@ -348,21 +420,6 @@ fn read_key(key: &str) -> Result<HeaderValue, ProviderError> {
     Ok(value)
 }
 
-async fn read_text(mut response: Response) -> Result<String, ProviderError> {
-    let mut bytes = Vec::new();
-    while let Some(piece) = response
-        .chunk()
-        .await
-        .map_err(|error| ProviderError::new(Reason::of_failure(&error, false), describe(&error)))?
-    {
-        if bytes.len() + piece.len() > MAX_ANSWER {
-            return Err(ProviderError::new(Reason::Other, "the answer is too long"));
-        }
-        bytes.extend_from_slice(&piece);
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
 /// The error of the library only says that it failed. The reason is in its causes.
 fn describe(error: &reqwest::Error) -> String {
     if error.is_timeout() {
@@ -377,7 +434,7 @@ fn describe(error: &reqwest::Error) -> String {
     problem
 }
 
-fn read_refusal(status: u16, answer: &Value, text: &str) -> ProviderError {
+pub(crate) fn read_refusal(status: u16, answer: &Value, text: &str) -> ProviderError {
     let error = &answer["error"];
     // Ollama can send only the message.
     let message = error["message"].as_str().or(error.as_str()).unwrap_or(text);

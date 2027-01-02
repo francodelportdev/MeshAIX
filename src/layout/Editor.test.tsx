@@ -12,7 +12,7 @@ import { Editor } from "./Editor";
 
 interface Payload {
   model: { request: string; names: Record<string, string>; name: string };
-  updates: { answer: (update: ProjectStatus | ModelUpdate) => void };
+  updates: { answer: (update: object) => void };
   outcome: {
     answer: (outcome: { Ok: number } | { Err: { code: string; detail: string } }) => void;
   };
@@ -35,6 +35,9 @@ interface Engine {
   refusals: string[];
   /** Sends a status like the part of the app that saves. */
   tell: (changes: Partial<ProjectStatus>) => void;
+  /** Sends a change of the conversation to the page. */
+  tellChat: (update: object) => void;
+  connections: { chosen: string | null; connections: { id: string; name: string }[] };
   /** Asks to close the window. */
   close: () => void;
 }
@@ -52,6 +55,8 @@ const engine = vi.hoisted((): Engine => ({
   draft: null,
   refusals: [],
   tell: () => {},
+  tellChat: () => {},
+  connections: { chosen: null, connections: [] },
   close: () => {},
 }));
 
@@ -104,9 +109,21 @@ function answerAboutProject(command: string, payload?: Payload): Promise<unknown
       return Promise.resolve();
     }
     case "would_lose_changes":
-      return Promise.resolve({ is_lost: engine.wouldLose, since: 7 });
+      return Promise.resolve({
+        is_agent_working: engine.isAgentWorking,
+        is_lost: engine.wouldLose,
+        since: 7,
+      });
     case "list_connections":
-      return Promise.resolve({ chosen: null, connections: [] });
+      return Promise.resolve(engine.connections);
+    case "watch_chat":
+      engine.tellChat = (update) => payload?.updates.answer(update);
+      return Promise.resolve();
+    case "cancel_message":
+      engine.isAgentWorking = false;
+      return Promise.resolve();
+    case "send_message":
+      return Promise.resolve();
     case "abandoned_draft":
       return Promise.resolve(engine.draft);
     case "pick_project":
@@ -236,11 +253,20 @@ describe("editor", () => {
     engine.wouldLose = false;
     engine.draft = null;
     engine.refusals = [];
+    engine.connections = { chosen: null, connections: [] };
     engine.invoke.mockReset().mockImplementation((command: string, payload: Payload) => {
       if (command === "preview_transform") return Promise.resolve([]);
       if (command === "part_mesh") return Promise.resolve(new ArrayBuffer(1));
       return answerAboutProject(command, payload) ?? answer(command, payload);
     });
+    // jsdom does not have it, and nothing changes its size there.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
     vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
     vi.spyOn(navigator, "language", "get").mockReturnValue("es-AR");
   });
@@ -892,14 +918,80 @@ describe("editor", () => {
       expect(requests("open_parts")).toEqual([]);
     });
 
-    it("explains why another project does not open", async () => {
+    it("asks whether to cancel the request before opening another project", async () => {
       await openLid();
       await setWorking(true);
-      engine.refusals = ["agent_working"];
       fireEvent.click(button("Cofre del tesoro"));
       await finish(() => fireEvent.click(button("Nuevo")));
-      expect(screen.getByRole("alert").textContent).toContain("Espera a que termine");
-      expect(screen.getByText("Tapa")).toBeDefined();
+      expect(screen.getByRole("dialog").textContent).toContain("¿Cancelar el pedido?");
+      await finish(() => fireEvent.click(button("Dejar que termine")));
+      expect(requests("cancel_message")).toHaveLength(0);
+      expect(requests("open_project")).toHaveLength(0);
+
+      fireEvent.click(button("Cofre del tesoro"));
+      await finish(() => fireEvent.click(button("Nuevo")));
+      engine.wouldLose = true;
+      await finish(() => fireEvent.click(button("Cancelar el pedido")));
+      expect(requests("cancel_message")).toHaveLength(1);
+      // What was there before the request still has to be saved.
+      expect(screen.getByRole("dialog").textContent).toContain("¿Guardar los cambios?");
+      await finish(() => fireEvent.click(button("No guardar")));
+      expect(requests("open_project")).toHaveLength(1);
     });
+
+    it("asks whether to cancel the request before closing the window", async () => {
+      await openLid();
+      await setWorking(true);
+      await finish(() => engine.close());
+      await finish(() => fireEvent.click(button("Cancelar el pedido")));
+      expect(requests("cancel_message")).toHaveLength(1);
+      expect(requests("close_without_saving")).toHaveLength(1);
+    });
+
+    it("does not translate an example while the agent works on it", async () => {
+      openEditor();
+      await screen.findByText("Tapa");
+      engine.isAgentWorking = true;
+      fireEvent.click(button("Cofre del tesoro"));
+      await finish(() => fireEvent.click(button("English")));
+      expect(requests("open_parts")).toHaveLength(1);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("undoes a request from the chat, but leaves Ctrl+Z to what is being written", async () => {
+    engine.isEdited = true;
+    engine.connections = { chosen: "a", connections: [{ id: "a", name: "Prueba" }] };
+    openEditor();
+    await screen.findByText("Tapa");
+    fireEvent.click(screen.getByTestId("viewer"));
+    const field = screen.getByRole("textbox", { name: "Pedido para el agente" });
+    const undo = () => finish(() => fireEvent.keyDown(field, { key: "z", ctrlKey: true }));
+    fireEvent.change(field, { target: { value: "más alto" } });
+    await undo();
+    expect(requests("undo")).toHaveLength(0);
+    await finish(() => fireEvent.keyDown(field, { key: "Enter" }));
+    expect(requests("send_message")).toEqual([
+      ["send_message", { text: "más alto", selectedPart: expect.stringMatching(/_3$/) as string }],
+    ]);
+    fireEvent.keyDown(field, { key: "Delete" });
+    await undo();
+    expect(requests("undo")).toHaveLength(1);
+    expect(requests("edit_scene")).toHaveLength(0);
+  });
+
+  it("keeps what was written when there is no model to send it to", async () => {
+    openEditor();
+    await screen.findByText("Tapa");
+    const field = screen.getByRole("textbox", { name: "Pedido para el agente" });
+    fireEvent.change(field, { target: { value: "más alto" } });
+    await finish(() => fireEvent.keyDown(field, { key: "Enter" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Conecta tu modelo");
+    const closes = screen.getAllByRole("button", { name: "Cerrar" });
+    // The first one is the one of the window.
+    fireEvent.click(closes[closes.length - 1]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByDisplayValue("más alto")).toBe(field);
+    expect(requests("send_message")).toHaveLength(0);
   });
 });

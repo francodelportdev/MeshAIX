@@ -1,6 +1,6 @@
 use std::future::pending;
 
-use meshaix_agent::{Ending, Limits, Request, Run, run_request};
+use meshaix_agent::{Ending, Event, Limits, Memory, Request, Run, run_request};
 use meshaix_scene::{ErrorCode, SceneQueue};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -281,7 +281,8 @@ fn cancelling_stops_waiting_for_the_model_and_restores_the_scene() {
         say_only("un cubo"),
         Limits::default(),
         cancel,
-        |step| {
+        |event| {
+            let Event::Step(step) = event else { return };
             assert_eq!((step.tool, step.problem), ("set_parts", None));
             let stop = stop.take().expect("only one step");
             stop.send(()).expect("stop");
@@ -331,6 +332,7 @@ fn sends_the_selected_part_only_if_it_exists() {
         let request = Request {
             text: "agranda esto",
             selected_part: Some(selected),
+            memory: &Memory::default(),
         };
         let limits = Limits::default();
         let client = server.client();
