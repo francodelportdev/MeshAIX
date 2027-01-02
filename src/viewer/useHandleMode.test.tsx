@@ -5,8 +5,8 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import { HandleModeButtons } from "./HandleModeButtons";
 import { useHandleMode } from "./useHandleMode";
 
-function Modes() {
-  const [mode, setMode] = useHandleMode();
+function Modes({ canEdit = true }: { canEdit?: boolean }) {
+  const [mode, setMode] = useHandleMode(canEdit);
   return (
     <>
       <input aria-label="field" />
@@ -35,4 +35,13 @@ it("changes with the buttons and with W, E and R, but not while typing", () => {
   expect(pressed()).toEqual(["R"]);
   fireEvent.click(screen.getAllByRole("button")[0]);
   expect(pressed()).toEqual(["W"]);
+});
+
+it("keeps the mode while there are no handles", () => {
+  const { rerender } = render(<Modes canEdit={false} />, { wrapper: I18nProvider });
+  fireEvent.keyDown(document.body, { key: "e" });
+  expect(pressed()).toEqual(["W"]);
+  rerender(<Modes />);
+  fireEvent.keyDown(document.body, { key: "e" });
+  expect(pressed()).toEqual(["E"]);
 });

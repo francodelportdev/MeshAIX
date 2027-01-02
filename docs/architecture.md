@@ -88,7 +88,7 @@ These commands only add to the queue, because Tauri may start async commands out
 
 ### How the changes reach the page
 
-Every change that works gets the next version number, whoever made it, and goes to the page through a single channel, once and in order. `SceneQueue::watch` sends the whole model first, from the same thread that applies the changes, so nothing can fall between both. The end of the work of the agent tells only the new steps, because each of its changes was already told.
+Every change that works gets the next version number, whoever made it, and goes to the page through a single channel, once and in order. `SceneQueue::watch` sends the whole model first, from the same thread that applies the changes, so nothing can fall between both. The start and the end of the work of the agent are versions too, without parts, because each of its changes is told apart. Every version says whether the agent works, also the whole model that a page gets when it loads, so the page cannot miss the start or the end.
 
 `ModelFeed`, in `src/viewer/modelFeed.ts`, shows the versions one by one. It asks for the whole model again when a number is missing, when a change cannot be shown, or when the version of an answer does not arrive in 5 seconds. The meshes that are already on screen are not read again. If the whole model fails too, it explains the error and tries again with the next change.
 
@@ -152,11 +152,26 @@ A `.meshaix` file is a ZIP with two texts. `save_project` and `read_project` are
 
 `crash.rs`, in `src-tauri`, leaves a text file in `crashes/`, inside the data folder of the app. On Linux that is `~/.local/share/com.francodelport.meshaix/crashes`.
 
-- The file is created when the app starts and deleted when it closes well, so it stays after any other ending. At first it says that the cause is unknown, because a library that fails, or the system stopping the app, gives no time to write. In that case, look for the cause in the records of the system, such as `coredumpctl` on Linux. Ending the session or a power cut may leave one too.
+- The file is created when the app starts and deleted when it closes well, so it stays after any other ending. At first it says that the cause is unknown, because a library that fails, or the system stopping the app, gives no time to write. In that case, look for the cause in the records of the system, such as `coredumpctl` on Linux. A power cut or `kill -9` may leave one too.
 - A failure of our code replaces that text with the message, the place in the code, the thread and the calls. The message is written only if it is a fixed text of the code. One that was built with data is left out, because it could have a key or a name of the project.
 - The installed app has no names of functions, so its calls say `<unknown>`. The place is always there.
 - Only the 10 newest files stay, and the ones of the apps that are open.
+- The end of the session is not a failure, and leaves no file. See below.
 - It does not cover the process of the page, which can fail without closing the app.
+
+## When the session ends
+
+`ending.rs`, in `src-tauri`, closes the app in order: it waits up to 3 seconds for the changes that were asked, writes them and deletes the crash record. Nobody can answer a question by then, so what is not in a file stays in its draft, and the app offers it the next time. The work of the agent that did not end is left out.
+
+- **Windows and macOS** tell the window library, which ends the app with `RunEvent::Exit`, as when the window closes.
+- **Linux** sends a signal, and may also take the display away first. `SIGTERM`, `SIGHUP` and `SIGINT` close the app. Without a display, GTK writes a message and ends the app at once, so `follow_display` listens to that message. If GTK changes its words, only a crash record with an unknown cause is left.
+
+## While the agent works
+
+`useScene` gives `isAgentWorking`, and `Editor` puts it in `EditingContext`. Each control asks `useCanEdit`, instead of blocking whole panels with `inert`, because selecting, scrolling and reading the values still work.
+
+- When the agent starts, the previews are cancelled, the handles are removed, which cancels their drag, and the fields forget what was typed.
+- The engine is the one that decides. A change that arrives between the start and the moment when the page knows it is refused with `agent_working`, and the page drops it without an error.
 
 ## MAIX format, version 1
 

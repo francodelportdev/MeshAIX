@@ -8,6 +8,8 @@ export interface ModelUpdate extends ChangedParts {
   kind: "change" | "opened" | "whole";
   can_undo: boolean;
   can_redo: boolean;
+  /** Tells whether only the agent can change the model from this version on. */
+  is_agent_working: boolean;
 }
 
 /** Asks for the whole model and every change after it. Fails if the engine cannot be reached. */

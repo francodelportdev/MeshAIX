@@ -8,10 +8,11 @@ const MODE_KEYS = new Map<string, HandleMode>([
   ["r", "scale"],
 ]);
 
-/** Keeps what the handles do, and changes it with W, E and R. */
-export function useHandleMode(): [HandleMode, (mode: HandleMode) => void] {
+/** Keeps what the handles do, and changes it with W, E and R while there are handles. */
+export function useHandleMode(canEdit: boolean): [HandleMode, (mode: HandleMode) => void] {
   const [mode, setMode] = useState<HandleMode>("move");
   useEffect(() => {
+    if (!canEdit) return;
     const handleKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
       const next = MODE_KEYS.get(event.key.toLowerCase());
@@ -19,6 +20,6 @@ export function useHandleMode(): [HandleMode, (mode: HandleMode) => void] {
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, []);
+  }, [canEdit]);
   return [mode, setMode];
 }

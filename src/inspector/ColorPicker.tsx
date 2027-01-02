@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useI18n } from "../i18n/I18nContext";
+import { useCanEdit } from "../layout/EditingContext";
 import { toHex, toHsv, type Hsv } from "./color";
 import { Slider, type LiveChange } from "./Slider";
 
@@ -23,11 +24,14 @@ export function ColorPicker({
   onCommit,
 }: LiveChange<string> & { color: string }) {
   const { t } = useI18n();
+  const canEdit = useCanEdit();
   const [picked, setPicked] = useState<Hsv>(() => toHsv(color));
   // Grays have no hue, so the picked one is kept while it gives the same color.
   const shown = toHex(picked) === color ? picked : toHsv(color);
 
   const pick = (change: Partial<Hsv>) => {
+    // A drag may still be going on when the agent starts.
+    if (!canEdit) return;
     const next = { ...shown, ...change };
     setPicked(next);
     onPreview(toHex(next));
@@ -52,10 +56,11 @@ export function ColorPicker({
       <div
         role="slider"
         tabIndex={0}
+        aria-disabled={!canEdit}
         aria-label={t("color.shade")}
         aria-valuenow={Math.round(shown.saturation * 100)}
         aria-valuetext={`${percent(shown.saturation)}, ${percent(shown.value)}`}
-        className="relative h-32 cursor-crosshair touch-none rounded-lg border border-line"
+        className="relative h-32 touch-none rounded-lg border border-line not-aria-disabled:cursor-crosshair aria-disabled:opacity-50"
         style={{
           background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${shown.hue} 100% 50%))`,
         }}

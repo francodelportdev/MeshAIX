@@ -24,6 +24,7 @@ export type ErrorCode =
   | "too_large"
   | "invalid_project"
   | "cancelled"
+  | "agent_working"
   | "engine_stopped";
 
 /** Why a project file could not be opened or saved. */
@@ -107,6 +108,8 @@ export interface SceneView {
   parts: ScenePart[];
   /** How many models were opened, not counting the ones that kept the view. */
   openedModels: number;
+  /** Tells whether only the agent can change the model. */
+  isAgentWorking: boolean;
   selectedId: string | null;
   /** Selects a part, or none with null. */
   selectPart: (partId: string | null) => void;
@@ -126,7 +129,11 @@ export interface SceneView {
   openProject: (origin: Origin, since: number) => Promise<Ending>;
   /** Waits for the engine, and tells whether it has a model, as when the page loads again. */
   hasOpenModel: () => Promise<boolean>;
-  /** Queues a change of the model. Tells whether it is on screen. */
+  /**
+   * Queues a change of the model. Tells whether it went well.
+   *
+   * One that arrives after the agent starts is dropped, and that is not a failure.
+   */
   edit: (edit: Edit, request: object) => Promise<boolean>;
   /** Asks where `transform_part` would leave the parts, without changing them. Null if it fails. */
   previewTransform: (request: object) => Promise<PartPose[] | null>;
@@ -144,6 +151,7 @@ function fetchMesh(meshId: number): Promise<ArrayBuffer> {
 
 /** The code to explain why a model did not open. A file explains it better than the engine. */
 function openingCode(command: Command, code: SceneError["code"]): SceneError["code"] {
+  if (code === "agent_working") return code;
   if (command === "open_parts") return "not_opened";
   return code === "too_large" ? "too_large_file" : code;
 }
@@ -204,6 +212,7 @@ export function useScene(): SceneView {
   const [selectedId, selectPart] = useState<string | null>(null);
   const [error, setError] = useState<SceneError | null>(null);
   const [steps, setSteps] = useState(NO_STEPS);
+  const [isAgentWorking, setIsAgentWorking] = useState(false);
   const [opening, setOpening] = useState<Opening | null>(null);
   const [pendingEdits, setPendingEdits] = useState(0);
   const [feed] = useState(() => new ModelFeed(followModel));
@@ -227,6 +236,7 @@ export function useScene(): SceneView {
     previous.forEach((geometry) => geometry.dispose());
     setPartList(shown.current);
     setSteps({ canUndo: update.can_undo, canRedo: update.can_redo });
+    setIsAgentWorking(update.is_agent_working);
     // When the page loads again, the model was already open but the camera never saw it.
     const isFirst = shownVersion.current === null && version > 0;
     const keepsView = opened ? opened.keepsView : !isAnother && !isFirst;
@@ -252,6 +262,8 @@ export function useScene(): SceneView {
       const fail = ({ code, detail }: SceneError): Ending => {
         // The user asked for it, or for another model, so there is nothing to explain.
         if (ownModel !== model.current || code === "cancelled") return "cancelled";
+        // The notice of the agent already explains it.
+        if (code === "agent_working" && !isOpening) return "cancelled";
         setError({ code: isOpening ? openingCode(command, code) : code, detail });
         return "failed";
       };
@@ -318,7 +330,7 @@ export function useScene(): SceneView {
   );
   const edit = useCallback(
     async (kind: Edit, request: object) =>
-      (await send("edit_scene", { edit: kind, request: JSON.stringify(request) })) === "shown",
+      (await send("edit_scene", { edit: kind, request: JSON.stringify(request) })) !== "failed",
     [send],
   );
   const previewTransform = useCallback(async (request: object) => {
@@ -345,6 +357,7 @@ export function useScene(): SceneView {
   return {
     parts,
     openedModels,
+    isAgentWorking,
     selectedId,
     selectPart,
     error,

@@ -507,7 +507,7 @@ La pata crece hacia abajo y no atraviesa el tablero, pero queda 35 cm bajo el pi
 - Cada cambio manual es un paso. Arrastrar un control cuenta como uno, al soltarlo. Ocultar o mostrar una pieza también es un paso.
 - Al empezar un pedido, la app guarda el estado. Cancelar vuelve exactamente a ese punto.
 - Si el pedido termina con error, se conserva lo que se aplicó bien y se avisa. El usuario puede deshacerlo en un paso.
-- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Tampoco abrir otro modelo. Si el usuario abre otro proyecto, crea uno nuevo o cierra la ventana, la app pregunta si quiere cancelar el pedido. Se puede mover la cámara y seleccionar piezas.
+- Mientras el agente trabaja, no se puede cambiar el modelo: ni con el inspector, ni con los controles del visor, ocultar, eliminar, deshacer o los atajos. Rust también rechaza esos cambios. Tampoco abrir otro modelo. Si el usuario abre otro proyecto, crea uno nuevo o cierra la ventana, la app pregunta si quiere cancelar el pedido. Se puede mover la cámara y seleccionar piezas. Un aviso corto explica el bloqueo. Lo que el usuario estaba arrastrando o escribiendo sin confirmar se descarta, como con Escape.
 - El proyecto se guarda una vez, al terminar el pedido, y no después de cada herramienta.
 - Un pedido que falla, se cancela o no cambia nada no agrega un paso, ni borra lo que se podía rehacer.
 - Deshacer una eliminación devuelve la pieza con su ID, su material y su lugar en el grupo, y las que la seguían la vuelven a seguir.
@@ -665,7 +665,7 @@ mi-barco.meshaix
 - **El archivo puede venir de otra persona:** se lee en memoria y nunca se extrae al disco. Se rechaza si tiene adentro algo que no sea de la estructura, y todo lo que dice se controla como un pedido del agente. Si está dañado, el error lo explica y el modelo abierto no cambia.
 - **Límites del modelo:** 2.000 piezas y 2.000.000 de triángulos contando las copias. Se aplican al crear o cambiar, con un error claro, así que todo modelo abierto se puede guardar.
 - **Límites del archivo:** 64 MB en total y 16 MB cada texto. El total hay que revisarlo cuando lleguen las texturas.
-- **Guardado automático:** después de cada cambio, si el proyecto ya tiene archivo. Si no tiene, o si no se pudo guardar, los cambios van a un borrador interno. Si la app se cierra de golpe, al volver ofrece recuperarlo.
+- **Guardado automático:** después de cada cambio, si el proyecto ya tiene archivo. Si no tiene, o si no se pudo guardar, los cambios van a un borrador interno. Si la app se cierra de golpe o termina la sesión del sistema, al volver ofrece recuperarlo.
 - **Nunca se pisa en silencio:** si otro programa borró o cambió el archivo, la app no lo toca, explica qué pasó y ofrece "Guardar como" o reemplazarlo. Lo mismo si el disco está lleno o no hay permiso: los cambios siguen abiertos y se puede reintentar.
 - **Avisar solo si se pierde algo:** Nuevo, Abrir, un ejemplo y cerrar la ventana preguntan solo si hay cambios que no están en un archivo.
 

@@ -3,6 +3,7 @@ import type { TransformPreview } from "../inspector/useTransformPreview";
 import { useMemo, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { MathUtils } from "three";
+import { useCanEdit } from "../layout/EditingContext";
 import { AdaptiveResolution } from "./AdaptiveResolution";
 import { DragReadout, type Readout } from "./DragReadout";
 import { HandleModeButtons } from "./HandleModeButtons";
@@ -70,13 +71,16 @@ export function Viewer({
   selectedId: string | null;
   onSelect: (partId: string | null) => void;
 }) {
+  const canEdit = useCanEdit();
   const [isRotating, setIsRotating] = useState(false);
-  const [handleMode, setHandleMode] = useHandleMode();
+  const [handleMode, setHandleMode] = useHandleMode(canEdit);
   const [isDragging, setIsDragging] = useState(false);
   const [readout, setReadout] = useState<Readout | null>(null);
   const { parts, preview, cancel, release } = transform;
   const visibleParts = useMemo(() => parts.filter((part) => part.isVisible), [parts]);
   const selected = visibleParts.find((part) => part.id === selectedId);
+  // Without its handles, a drag that was going on is cancelled.
+  const adjustable = canEdit ? selected : undefined;
   const endDrag = (isCancelled: boolean) => {
     setIsDragging(false);
     setReadout(null);
@@ -110,11 +114,11 @@ export function Viewer({
           isRotating={isRotating && !isDragging}
           onPick={onSelect}
         />
-        {selected && (
+        {adjustable && (
           <group rotation={Z_UP_TO_Y_UP}>
             <PartHandles
               mode={handleMode}
-              part={selected}
+              part={adjustable}
               parts={parts}
               onStart={() => setIsDragging(true)}
               onDrag={(partId, axis, { change, amount }, pointer) => {
@@ -128,7 +132,7 @@ export function Viewer({
         <AdaptiveResolution key={openedModels} model={visibleParts} />
       </Canvas>
       <ModelSummary parts={parts} />
-      {selected && <HandleModeButtons mode={handleMode} onChange={setHandleMode} />}
+      {adjustable && <HandleModeButtons mode={handleMode} onChange={setHandleMode} />}
       {readout && <DragReadout {...readout} />}
       <ViewButtons
         navigationRef={navigationRef}

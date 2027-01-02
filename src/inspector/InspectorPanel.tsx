@@ -1,6 +1,7 @@
 import { CircleQuestionMark, Eye, EyeOff, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../i18n/I18nContext";
+import { useCanEdit } from "../layout/EditingContext";
 import { readPreference, savePreference } from "../preferences";
 import type { Material, ScenePart } from "../viewer/scene";
 import { DraftField } from "./DraftField";
@@ -12,7 +13,7 @@ import type { TransformPreview } from "./useTransformPreview";
 
 const HELP_PREFERENCE = "inspector.help";
 const ICON_BUTTON =
-  "grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text aria-pressed:bg-accent-soft aria-pressed:text-text";
+  "grid size-11 shrink-0 place-items-center rounded-lg text-muted enabled:hover:bg-raised enabled:hover:text-text disabled:opacity-40 aria-pressed:bg-accent-soft aria-pressed:text-text";
 
 interface PartEdits {
   /** Changes the name. Tells whether the engine took it. */
@@ -47,6 +48,7 @@ function PartInspector({
   onSelect,
 }: PartEdits & { part: ScenePart; parts: ScenePart[] }) {
   const { t } = useI18n();
+  const canEdit = useCanEdit();
   const [isHelpOn, setIsHelpOn] = useState(() => readPreference(HELP_PREFERENCE, ["on"]) === "on");
   const { id, name, isVisible, material } = part;
   const VisibilityIcon = isVisible ? Eye : EyeOff;
@@ -76,6 +78,7 @@ function PartInspector({
           <button
             aria-label={visibilityLabel}
             title={visibilityLabel}
+            disabled={!canEdit}
             className={ICON_BUTTON}
             onClick={() => onSetVisibility(id, !isVisible)}
           >
@@ -119,7 +122,8 @@ function PartInspector({
       <GeometrySection part={part} isHelpOn={isHelpOn} />
       <div className="mt-auto p-4">
         <button
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-line font-semibold text-danger hover:bg-raised"
+          disabled={!canEdit}
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-line font-semibold text-danger enabled:hover:bg-raised disabled:opacity-50"
           onClick={() => onDelete(id)}
         >
           <Trash2 size={18} aria-hidden="true" />

@@ -6,8 +6,8 @@ The agent goes before stage 1c, to measure as soon as possible how well a model 
 |---|---|---|---|
 | 1 | `feat/agent-quality-command` | A terminal command that sends the fixed requests to a model, and saves what it builds | Done |
 | 2 | `feat/agent-undo-step` | A request is one step to undo. Cancelling goes back to the exact point and keeps what could be redone. Rust refuses the changes of the user meanwhile | Done |
-| 3 | `feat/model-updates` | The changes that start in Rust reach the page once and in order. The selection goes with the message | In review |
-| 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | |
+| 3 | `feat/model-updates` | The changes that start in Rust reach the page once and in order. The selection goes with the message | Done |
+| 4 | `feat/read-only-while-working` | Nothing in the interface changes the model while the agent works | In review |
 | 5 | `feat/connect-model` | The window to connect a model, with the key in the keychain and a test of the connection | |
 | 6 | `feat/chat` | The chat, as described below | |
 | 7 | `feat/live-parts` | Each part shows as soon as its recipe is complete | |
@@ -34,7 +34,8 @@ The order changed after the first task, so the owner can measure the quality fro
 - A part shown live is provisional. It enters the model only when the whole `set_parts` is valid.
 - The project is saved once, at the end of a request.
 - While the agent works, opening another project is refused too. From the chat on, the app asks whether to cancel the request.
-- While the agent works, everything that changes the model is blocked. Selecting and moving the camera still work.
+- While the agent works, everything that changes the model is blocked, and a notice says why. Selecting and moving the camera still work.
+- What the user is dragging or typing when the agent starts is dropped, as with Escape. What was confirmed before stays, and goes before the work of the agent.
 - Until stage 2b, a model without tools does not work, and the window to connect shows only servers compatible with OpenAI and local models.
 - Three failures in a row of `set_parts` end a request.
 - The warnings of the engine are one plain line under the answer of the agent.

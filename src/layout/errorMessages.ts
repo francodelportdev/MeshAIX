@@ -10,6 +10,7 @@ export const ERROR_MESSAGES: Record<SceneError["code"], MessageKey> = {
   unknown_part: "error.unknownPart",
   too_large: "error.tooLarge",
   cancelled: "error.cancelled",
+  agent_working: "error.agentWorking",
   engine_stopped: "error.engine",
   not_a_project: "error.notAProject",
   newer_version: "error.newerVersion",

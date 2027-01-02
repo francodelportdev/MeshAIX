@@ -24,6 +24,7 @@ const engine = vi.hoisted(() => ({
   version: 0,
   parts: [] as PartSummary[],
   can_undo: false,
+  is_agent_working: false,
   watchers: [] as ((update: ModelUpdate) => void)[],
   isReachable: true,
 }));
@@ -74,9 +75,10 @@ function holdMesh(meshId: number): () => Promise<void> {
 const wait = () => new Promise((resolve) => setTimeout(resolve));
 
 function wholeModel(): ModelUpdate {
-  const { version, parts, can_undo } = engine;
+  const { version, parts, can_undo, is_agent_working } = engine;
   const order = parts.map((part) => part.part_id);
-  return { version, kind: "whole", parts, order, can_undo, can_redo: !can_undo };
+  const steps = { can_undo, can_redo: !can_undo, is_agent_working };
+  return { version, kind: "whole", parts, order, ...steps };
 }
 
 /** Changes the model in the engine, and gives the update that tells it. */
@@ -90,7 +92,8 @@ function change(
   engine.version += 1;
   engine.parts = order.flatMap((id) => known.get(id) ?? []);
   engine.can_undo = can_undo;
-  return { version: engine.version, kind, parts, order, can_undo, can_redo: !can_undo };
+  const steps = { can_undo, can_redo: !can_undo, is_agent_working: engine.is_agent_working };
+  return { version: engine.version, kind, parts, order, ...steps };
 }
 
 /** Sends an update to the page, through its last connection. */
@@ -124,6 +127,7 @@ describe("edited scene", () => {
     sent.length = 0;
     meshes.clear();
     Object.assign(engine, { version: 0, parts: [], can_undo: false, watchers: [] });
+    engine.is_agent_working = false;
     engine.isReachable = true;
   });
 
@@ -431,5 +435,48 @@ describe("edited scene", () => {
     await tell(change([], ["hull"]));
     expect(scene.current.parts.map((part) => part.id)).toEqual(["hull"]);
     expect(scene.current).toMatchObject({ selectedId: null, openedModels: 2, opening: null });
+  });
+
+  it("knows when the agent works, also if it misses the start or the end", async () => {
+    const scene = await openScene();
+    for (const isWorking of [true, false]) {
+      engine.is_agent_working = isWorking;
+      await tell(change([], ["body", "lid"]));
+      expect(scene.current.isAgentWorking).toBe(isWorking);
+    }
+    for (const isWorking of [true, false]) {
+      engine.is_agent_working = isWorking;
+      change([], ["body", "lid"]);
+      await tell(change([], ["body", "lid"]));
+      expect(scene.current.isAgentWorking).toBe(isWorking);
+    }
+  });
+
+  it("drops a change that arrives after the agent starts, without an error", async () => {
+    const scene = await openScene();
+    const refusal = { Err: { code: "agent_working" as const, detail: "working" } };
+    let isFine: boolean | undefined;
+    await act(async () => {
+      const edit = scene.current.edit("set_parts", { part_id: "lid" });
+      sent.shift()?.answer(refusal);
+      isFine = await edit;
+    });
+    expect(isFine).toBe(true);
+    expect(scene.current.error).toBeNull();
+
+    await act(async () => {
+      const opening = scene.current.openProject({ from: "new" }, 0);
+      sent.shift()?.answer(refusal);
+      expect(await opening).toBe("failed");
+    });
+    expect(scene.current.error?.code).toBe("agent_working");
+
+    const example = { content: {}, materials: [], names: {}, projectName: "Chest" };
+    await act(async () => {
+      const opening = scene.current.openModel(example, false, 0);
+      sent.shift()?.answer(refusal);
+      expect(await opening).toBe("failed");
+    });
+    expect(scene.current.error?.code).toBe("agent_working");
   });
 });

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
 import type { ScenePart } from "../viewer/scene";
+import { EditingContext } from "./EditingContext";
 import { PartsPanel } from "./PartsPanel";
 
 const PARTS = Array.from(
@@ -135,4 +136,20 @@ it("frames a part with a double click or Enter", () => {
   press("Enter");
   expect(onFrame.mock.calls).toEqual([[PARTS[4]], [PARTS[5]]]);
   expect(selectedRow()).toBe("Part 5");
+});
+
+it("does not hide parts while the agent works, but still goes down their column", () => {
+  cleanup();
+  render(
+    <EditingContext value={false}>
+      <Panel />
+    </EditingContext>,
+  );
+  const eye = (index: number) => screen.getByTitle(new RegExp(`: Part ${index}$`));
+  eye(0).focus();
+  press("ArrowDown");
+  expect(document.activeElement).toBe(eye(1));
+  expect(selectedRow()).toBe("Part 1");
+  fireEvent.click(eye(1));
+  expect(onSetVisibility).not.toHaveBeenCalled();
 });

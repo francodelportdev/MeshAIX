@@ -15,7 +15,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::failure::Failure;
 use crate::keeper::Keeper;
-use crate::project::{Origin, find_losses, read, settle, show};
+use crate::project::{Origin, find_losses, finish_pending, read, settle, show};
 use crate::scene::{Outcome, finish_change, send_changes, show_new};
 
 /// Far more than any of these requests needs.
@@ -266,6 +266,38 @@ fn closing_waits_for_the_last_change() {
     let change = app.add_slowly("Lid", || {});
     assert!(app.close(), "the change would be lost");
     assert!(next(&change)["Ok"].is_u64());
+}
+
+#[test]
+fn ending_writes_the_last_change() {
+    let app = App::start();
+    app.open_example();
+    let _answer = app.add_slowly("Lid", || {});
+    assert!(finish_pending(&app.queue, &app.keeper, PATIENCE));
+    // As the system would leave it, without asking anything else to the app.
+    let drafts = fs::read_dir(app.folder.join("drafts")).expect("drafts");
+    let [draft] = &drafts.collect::<Vec<_>>()[..] else {
+        panic!("one draft");
+    };
+    let path = draft.as_ref().expect("draft").path().join("draft.meshaix");
+    let (saved, _) = read_project(&path).expect("a model");
+    let written = Scene::from_saved(&saved, &Default::default(), &|_| {}).expect("a model");
+    assert_eq!(written.parts().len(), 2);
+}
+
+#[test]
+fn ending_does_not_wait_forever() {
+    let app = App::start();
+    let (free, blocked) = channel::<()>();
+    app.queue.after_pending(move || {
+        let _ = blocked.recv();
+    });
+    assert!(!finish_pending(
+        &app.queue,
+        &app.keeper,
+        Duration::from_millis(50)
+    ));
+    drop(free);
 }
 
 #[test]
